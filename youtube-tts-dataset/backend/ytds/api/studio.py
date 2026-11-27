@@ -27,7 +27,7 @@ from starlette.requests import ClientDisconnect
 
 from .. import models
 from ..pipeline import STAGES
-from ..pipeline.cut import BadCuts, keep_from_removed, merge_removed, to_orig
+from ..pipeline.cut import BadCuts, keep_from_removed, to_orig
 from ..pipeline.download import expand_urls
 from ..runner import audio_path, cut_dir, video_dir
 from .jobs import _video_or_404, dataset_or_404
@@ -263,7 +263,14 @@ def start_video(dataset_id: str, video_id: str, body: StartBody, request: Reques
             keep = [[s, e] for s, e in keep_from_removed(removed, duration)]
         except BadCuts as e:
             raise _err(422, str(e)) from e
-        removed = [[s, e] for s, e in merge_removed(removed, duration)]
+        # what is not processed: the complement of the kept parts, so dropped short leftovers count as removed
+        removed, pos = [], 0.0
+        for s, e in keep:
+            if s > pos:
+                removed.append([pos, s])
+            pos = e
+        if pos < duration:
+            removed.append([pos, float(duration)])
     for slot in ("a", "b"):
         ok, where = models.available(models.current(store, slot), settings)
         if not ok:
@@ -289,17 +296,11 @@ def video_clips(dataset_id: str, video_id: str, request: Request) -> list[dict]:
         cmap = json.loads(map_file.read_text(encoding="utf-8")) if map_file.is_file() else None
     except ValueError:
         cmap = None
-    # legacy maps (keep ranges joined with 2 s of silence) have gaps: clip padding can reach into the gap
-    # before its range, so clamp to the clip's own range there. New maps are gapless and every clip is range 0.
-    gapped = bool(cmap) and any(b["cut_start_s"] > a["cut_end_s"] + 1e-6 for a, b in zip(cmap, cmap[1:]))
+    # to_orig maps a start in a splice or a legacy 2 s gap forward and an end backward: same path for both maps
     out = []
     for c in store.clips(dataset_id, video_id=video_id):
         start, end = c["start_s"], c["end_s"]
         if cmap and start is not None and end is not None:
-            own = next((m for m in cmap if m["range_idx"] == c.get("range_idx")), None) if gapped else None
-            if own:
-                start = min(max(start, own["cut_start_s"]), own["cut_end_s"])
-                end = min(max(end, own["cut_start_s"]), own["cut_end_s"])
             o_start, o_end = to_orig(start, cmap), to_orig(end, cmap, end=True)
         else:
             o_start, o_end = start, end

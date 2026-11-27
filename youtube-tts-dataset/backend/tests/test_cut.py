@@ -133,6 +133,22 @@ def test_to_orig_on_splice():
     assert to_orig(0.0, cmap, end=True) == pytest.approx(1.0)
 
 
+def test_to_orig_in_a_gap_of_a_legacy_map():
+    """Legacy maps joined keep ranges with 2 s silence: a start in a gap maps to the next part, an end to the
+    previous one."""
+    cmap = [{"range_idx": 0, "cut_start_s": 0.0, "cut_end_s": 10.0, "orig_start_s": 0.0},
+            {"range_idx": 1, "cut_start_s": 12.0, "cut_end_s": 22.0, "orig_start_s": 30.0}]
+    assert to_orig(11.0, cmap) == pytest.approx(30.0)
+    assert to_orig(11.0, cmap, end=True) == pytest.approx(10.0)
+    assert to_orig(10.0, cmap) == pytest.approx(30.0)  # a start at a part's end: next part
+    assert to_orig(10.0, cmap, end=True) == pytest.approx(10.0)
+    assert to_orig(12.0, cmap, end=True) == pytest.approx(10.0)  # an end at a part's start: previous part
+    assert to_orig(14.0, cmap) == pytest.approx(32.0)
+    assert to_orig(20.0, cmap, end=True) == pytest.approx(38.0)
+    assert to_orig(-1.0, cmap, end=True) == pytest.approx(0.0)
+    assert to_orig(99.0, cmap) == pytest.approx(40.0)
+
+
 def test_range_spans_is_one_continuous_span():
     cmap = [{"range_idx": 0, "cut_start_s": 0.0, "cut_end_s": 2.0, "orig_start_s": 1.0},
             {"range_idx": 1, "cut_start_s": 2.0, "cut_end_s": 4.0, "orig_start_s": 6.0}]

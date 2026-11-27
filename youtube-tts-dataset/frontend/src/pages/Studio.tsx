@@ -75,7 +75,13 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
   function skipDeleted(el: HTMLVideoElement) {
     if (el.paused) return;
     const hit = deletedAt(ranges, el.currentTime);
-    if (hit) el.currentTime = hit[1];
+    if (!hit) return;
+    // a deleted range up to the end: stop there instead of seeking to the end again and again
+    if (hit[1] >= (el.duration || duration) - 0.05) {
+      el.pause();
+      return;
+    }
+    el.currentTime = hit[1];
   }
 
   async function start() {

@@ -114,21 +114,25 @@ def cut_audio(audio_wav: Path, out_dir: Path, cuts) -> list[dict]:
     return cmap
 
 
-def to_orig(t: float, cmap: list[dict], end: bool = False) -> float:
-    """Original-video time of cut time `t`, clamped to the kept parts, so it never lands in a deleted range.
-    A time exactly on a splice maps to the start of the next kept part (right for a clip start); with
-    `end=True` it maps to the end of the previous one (right for a clip end).
+def _orig_end(m: dict) -> float:
+    return m["orig_start_s"] + (m["cut_end_s"] - m["cut_start_s"])
 
-    Legacy maps (keep ranges joined with 2 s silence) still work: a time in a gap maps to the end of the part
-    before it."""
-    cur = None
+
+def to_orig(t: float, cmap: list[dict], end: bool = False) -> float:
+    """Original-video time of cut time `t`, never inside a deleted range.
+
+    A clip start (default) on a splice, or inside a gap of a legacy map (keep ranges joined with 2 s silence),
+    maps to the start of the next kept part; a clip end (`end=True`) maps to the end of the previous one.
+    Before the first part: its start; after the last: its end."""
+    prev = None
     for m in cmap:
-        if t < m["cut_start_s"] or (end and cur is not None and t <= m["cut_start_s"]):
-            break
-        cur = m
-    if cur is None:
-        return cmap[0]["orig_start_s"]
-    return cur["orig_start_s"] + min(t - cur["cut_start_s"], cur["cut_end_s"] - cur["cut_start_s"])
+        before = t <= m["cut_start_s"] if (end and prev is not None) else t < m["cut_start_s"]
+        if before:
+            return _orig_end(prev) if end and prev is not None else m["orig_start_s"]
+        if t < m["cut_end_s"] or ((end or m is cmap[-1]) and t <= m["cut_end_s"]):
+            return m["orig_start_s"] + (t - m["cut_start_s"])
+        prev = m
+    return _orig_end(cmap[-1])
 
 
 def segments(cmap) -> list[tuple[int, float, float]]:

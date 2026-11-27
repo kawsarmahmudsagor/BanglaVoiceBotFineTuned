@@ -66,6 +66,26 @@ test("playing preview skips deleted ranges", async () => {
   expect(video.currentTime).toBe(25);
 });
 
+test("a deleted range reaching the end pauses instead of seeking", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, removed: [[90, 100]] }]);
+  const { container } = renderStudio();
+  await screen.findByRole("button", { name: "Process remaining video" });
+  const video = container.querySelector("video") as HTMLVideoElement;
+  let paused = false;
+  Object.defineProperty(video, "paused", { configurable: true, get: () => paused });
+  Object.defineProperty(video, "duration", { configurable: true, get: () => 100 });
+  const pause = vi.fn(() => {
+    paused = true;
+  });
+  video.pause = pause;
+  video.currentTime = 95;
+  fireEvent.timeUpdate(video);
+  expect(pause).toHaveBeenCalled();
+  expect(video.currentTime).toBe(95);
+  fireEvent.timeUpdate(video);
+  expect(pause).toHaveBeenCalledTimes(1);
+});
+
 test("paused preview can sit inside a deleted range", async () => {
   vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, removed: [[10, 20]] }]);
   const { container } = renderStudio();
