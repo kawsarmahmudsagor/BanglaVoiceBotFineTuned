@@ -162,7 +162,9 @@ def test_old_db_gains_columns_and_keeps_rows(tmp_path):
     assert s.get_clip("ds", "v1_0000")["text_a"] == "x"
     s.update_clip("ds", "v1_0000", flag="disagree", text_pick="b", score_a=0.5, score_b=0.9, range_idx=1)
     assert s.get_clip("ds", "v1_0000")["text_pick"] == "b"
-    s.update_video("ds", "v1", origin="studio", source="local", cuts="[[0,1]]", media="m", model_a="a", model_b="b")
+    s.update_video("ds", "v1", origin="studio", source="local", cuts="[[0,1]]", media="m", model_a="a", model_b="b",
+                   removed="[[1,2]]")
+    assert s.list_videos("ds")[0]["removed"] == "[[1,2]]"
 
 
 def test_stage_marks_migrated(tmp_path):

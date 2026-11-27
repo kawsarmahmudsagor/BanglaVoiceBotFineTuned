@@ -164,3 +164,11 @@ def test_tail_split_before_broken_piece():
 def test_start_never_negative():
     clips = group_pieces([P(0, 0, 20, END)], TH, True)
     assert clips[0]["start_s"] == 0.0
+
+
+def test_clip_spans_a_splice():
+    """All pieces of a cut video are range 0 (one continuous recording): a clip may run across a splice."""
+    ps = chain(8, 2.5, {7: END})  # 0..19.5 s; a splice at 10 s is invisible to grouping
+    cs = group_pieces(ps, TH, punctuated=True)
+    assert len(cs) == 1 and cs[0]["range_idx"] == 0
+    assert cs[0]["start_s"] < 10.0 < cs[0]["end_s"]

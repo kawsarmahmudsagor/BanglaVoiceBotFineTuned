@@ -25,7 +25,7 @@ DropReason = Literal["length", "dnsmos", "other_speaker", "bad_stt"]
 
 VIDEO_COLS = (
     "url", "title", "channel", "upload_date", "duration_s", "license", "status", "error", "warning",
-    "origin", "source", "cuts", "media", "model_a", "model_b",
+    "origin", "source", "cuts", "media", "model_a", "model_b", "removed",
 )
 CLIP_COLS = (
     "video_id", "idx", "start_s", "end_s", "dnsmos", "speaker_sim", "drop_reason", "text_a",
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS datasets(
 CREATE TABLE IF NOT EXISTS videos(
   dataset_id TEXT, id TEXT, url TEXT, title TEXT, channel TEXT, upload_date TEXT,
   duration_s REAL, license TEXT, status TEXT DEFAULT 'queued', error TEXT, warning TEXT,
-  origin TEXT, source TEXT, cuts TEXT, media TEXT, model_a TEXT, model_b TEXT,
+  origin TEXT, source TEXT, cuts TEXT, media TEXT, model_a TEXT, model_b TEXT, removed TEXT,
   PRIMARY KEY(dataset_id, id));
 CREATE TABLE IF NOT EXISTS stages(
   dataset_id TEXT, video_id TEXT, stage TEXT, done INTEGER, updated REAL,
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 
 _NEW_VIDEO_COLS = (
     ("origin", "TEXT"), ("source", "TEXT"), ("cuts", "TEXT"), ("media", "TEXT"),
-    ("model_a", "TEXT"), ("model_b", "TEXT"),
+    ("model_a", "TEXT"), ("model_b", "TEXT"), ("removed", "TEXT"),
 )
 _NEW_CLIP_COLS = (
     ("flag", "TEXT"), ("text_pick", "TEXT"), ("score_a", "REAL"), ("score_b", "REAL"), ("range_idx", "INTEGER"),
