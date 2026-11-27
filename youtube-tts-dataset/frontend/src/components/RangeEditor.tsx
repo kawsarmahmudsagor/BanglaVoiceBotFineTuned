@@ -17,7 +17,7 @@ export function mergeRanges(ranges: Range[]): Range[] {
 
 /** The merged deleted range containing `t` (end excluded), or null. */
 export function deletedAt(ranges: Range[], t: number): Range | null {
-  return mergeRanges(ranges).find(([s, e]) => t >= s && t < e) ?? null;
+  return mergeRanges(ranges).find(([s, e]) => t >= s && t < e - 0.001) ?? null;
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -27,12 +27,13 @@ const PREVIEW_LEAD_S = 2; // Preview starts this long before a deleted range, so
 interface Props {
   duration: number;
   playhead: number;
+  getTime?: () => number; // live player time; falls back to `playhead`
   ranges: Range[];
   onChange: (r: Range[]) => void;
   onSeek: (t: number) => void;
 }
 
-export function RangeEditor({ duration, playhead, ranges, onChange, onSeek }: Props) {
+export function RangeEditor({ duration, playhead, getTime, ranges, onChange, onSeek }: Props) {
   const [pending, setPending] = useState<number | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const clamp = (t: number) => Math.min(duration, Math.max(0, Number.isFinite(t) ? t : 0));
@@ -45,7 +46,7 @@ export function RangeEditor({ duration, playhead, ranges, onChange, onSeek }: Pr
   function markOut() {
     if (pending === null) return;
     const a = round1(pending);
-    const b = round1(clamp(playhead));
+    const b = round1(clamp(getTime ? getTime() : playhead));
     onChange([...ranges, a <= b ? [a, b] : [b, a]]);
     setPending(null);
   }
@@ -85,7 +86,7 @@ export function RangeEditor({ duration, playhead, ranges, onChange, onSeek }: Pr
         <span className="ranges__head" style={{ left: `${pct(playhead)}%` }} />
       </div>
       <div className="ranges__actions">
-        <button type="button" className="btn btn--small" onClick={() => setPending(round1(clamp(playhead)))}>
+        <button type="button" className="btn btn--small" onClick={() => setPending(round1(clamp(getTime ? getTime() : playhead)))}>
           Delete from
         </button>
         <button type="button" className="btn btn--small" disabled={pending === null} onClick={markOut}>

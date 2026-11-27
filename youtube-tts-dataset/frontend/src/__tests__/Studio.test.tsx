@@ -43,16 +43,144 @@ test("awaiting_cut shows the video and posts the merged deleted ranges on Start"
   vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, removed: [[5, 8], [1, 3], [7, 10]] }]);
   vi.mocked(api.startStudioVideo).mockResolvedValue({ ok: true, cuts: [], removed: [] });
   const { container } = renderStudio();
-  await screen.findByRole("button", { name: "Process remaining video" });
+  await screen.findByRole("button", { name: "Preview edited video" });
   expect(container.querySelector("video")?.getAttribute("src")).toBe("/media/v1");
-  fireEvent.click(screen.getByRole("button", { name: "Process remaining video" }));
+  fireEvent.click(screen.getByRole("button", { name: "Preview edited video" }));
+  expect(api.startStudioVideo).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "Prepare TTS dataset" }));
   await waitFor(() => expect(api.startStudioVideo).toHaveBeenCalledWith("d1", "v1", [[1, 3], [5, 10]]));
+});
+
+async function openCut(removed: [number, number][] | null = null, over: Partial<StudioVideo> = {}) {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, removed, ...over }]);
+  const r = renderStudio();
+  await screen.findByRole("button", { name: "Preview edited video" });
+  return r;
+}
+
+test("Preview edited video shows the preview step without calling the server; Back keeps the ranges", async () => {
+  vi.mocked(api.startStudioVideo).mockClear();
+  const { container } = await openCut([[10, 30]]);
+  fireEvent.click(screen.getByRole("button", { name: "Preview edited video" }));
+  expect(api.startStudioVideo).not.toHaveBeenCalled();
+  expect(screen.getByText("This is the video that will be turned into the dataset. Joins are where you removed something.")).toBeTruthy();
+  expect(screen.getByText("Deleted 0:20 · Remaining 1:20 of 1:40 · 1 join")).toBeTruthy();
+  expect(screen.getByText("0:00 / 1:20")).toBeTruthy();
+  expect(container.querySelector("video")?.hasAttribute("controls")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Back to editing" }));
+  expect(screen.getByText("Mark the parts to remove. Everything else is split into 15–25 s clips.")).toBeTruthy();
+  expect((screen.getByLabelText("Start of deleted range 1") as HTMLInputElement).value).toBe("10");
+  expect((screen.getByLabelText("End of deleted range 1") as HTMLInputElement).value).toBe("30");
+});
+
+test("a 422 from Prepare shows its error text", async () => {
+  vi.mocked(api.startStudioVideo).mockRejectedValue(new api.ApiError(422, { detail: "Nothing left to process" }));
+  await openCut();
+  fireEvent.click(screen.getByRole("button", { name: "Preview edited video" }));
+  fireEvent.click(screen.getByRole("button", { name: "Prepare TTS dataset" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Nothing left to process");
+});
+
+test("without media the preview step is the summary only", async () => {
+  const { container } = await openCut([[0, 10]], { media_ready: false });
+  fireEvent.click(screen.getByRole("button", { name: "Preview edited video" }));
+  expect(container.querySelector("video")).toBeNull();
+  expect(screen.getByText("Deleted 0:10 · Remaining 1:30 of 1:40 · 0 joins")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Prepare TTS dataset" })).toBeTruthy();
+});
+
+test("preview player jumps over deleted parts and maps the scrubber to original time", async () => {
+  const { container } = await openCut([[10, 20]]);
+  fireEvent.click(screen.getByRole("button", { name: "Preview edited video" }));
+  const video = container.querySelector("video") as HTMLVideoElement;
+  Object.defineProperty(video, "paused", { configurable: true, get: () => false });
+  video.currentTime = 12;
+  fireEvent.timeUpdate(video);
+  expect(video.currentTime).toBe(20);
+  expect(screen.getByText("0:10 / 1:30")).toBeTruthy();
+  fireEvent.change(screen.getByRole("slider"), { target: { value: "15" } });
+  expect(video.currentTime).toBe(25);
+  expect(container.querySelectorAll(".preview__join")).toHaveLength(1);
+});
+
+test("a deleted tail stops the preview instead of looping", async () => {
+  const { container } = await openCut([[90, 100]]);
+  fireEvent.click(screen.getByRole("button", { name: "Preview edited video" }));
+  const video = container.querySelector("video") as HTMLVideoElement;
+  Object.defineProperty(video, "paused", { configurable: true, get: () => false });
+  Object.defineProperty(video, "duration", { configurable: true, get: () => 100 });
+  const pause = vi.fn();
+  video.pause = pause;
+  video.currentTime = 95;
+  fireEvent.timeUpdate(video);
+  expect(pause).toHaveBeenCalled();
+  expect(video.currentTime).toBe(95);
+});
+
+function timeAt(video: HTMLVideoElement, t: number) {
+  video.currentTime = t;
+  fireEvent.timeUpdate(video);
+}
+const segs = (c: HTMLElement) => c.querySelectorAll(".segs__seg");
+
+test("Split at the playhead creates two segments", async () => {
+  const { container } = await openCut();
+  expect(segs(container)).toHaveLength(1);
+  timeAt(container.querySelector("video") as HTMLVideoElement, 30);
+  fireEvent.click(screen.getByRole("button", { name: "✂ Split" }));
+  expect(segs(container)).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "✂ Split" })); // same point again: ignored
+  expect(segs(container)).toHaveLength(2);
+});
+
+test("Delete segment adds its range; Restore segment removes it", async () => {
+  const { container } = await openCut();
+  timeAt(container.querySelector("video") as HTMLVideoElement, 30);
+  fireEvent.click(screen.getByRole("button", { name: "✂ Split" }));
+  fireEvent.click(segs(container)[1]);
+  fireEvent.click(screen.getByRole("button", { name: "Delete segment" }));
+  expect((screen.getByLabelText("Start of deleted range 1") as HTMLInputElement).value).toBe("30");
+  expect((screen.getByLabelText("End of deleted range 1") as HTMLInputElement).value).toBe("100");
+  expect(segs(container)[1].className).toContain("segs__seg--deleted");
+  fireEvent.click(screen.getByRole("button", { name: "Restore segment" }));
+  expect(screen.queryByLabelText("Start of deleted range 1")).toBeNull();
+});
+
+test("Split inside a deleted range is ignored", async () => {
+  const { container } = await openCut([[10, 20]]);
+  timeAt(container.querySelector("video") as HTMLVideoElement, 15);
+  fireEvent.click(screen.getByRole("button", { name: "✂ Split" }));
+  expect(segs(container)).toHaveLength(1);
+});
+
+test("Live preview off does not skip deleted parts", async () => {
+  const { container } = await openCut([[10, 20]]);
+  const video = container.querySelector("video") as HTMLVideoElement;
+  Object.defineProperty(video, "paused", { configurable: true, get: () => false });
+  const toggle = screen.getByLabelText("Live preview") as HTMLInputElement;
+  expect(toggle.checked).toBe(true);
+  fireEvent.click(toggle);
+  timeAt(video, 12);
+  expect(video.currentTime).toBe(12);
+  fireEvent.click(toggle);
+  timeAt(video, 12);
+  expect(video.currentTime).toBe(20);
+});
+
+test("keyboard: S splits, Delete deletes the selected segment", async () => {
+  const { container } = await openCut();
+  timeAt(container.querySelector("video") as HTMLVideoElement, 40);
+  fireEvent.keyDown(document.body, { key: "s" });
+  expect(segs(container)).toHaveLength(2);
+  fireEvent.click(segs(container)[0]);
+  fireEvent.keyDown(screen.getByTestId("segments"), { key: "Delete" });
+  expect((screen.getByLabelText("End of deleted range 1") as HTMLInputElement).value).toBe("40");
 });
 
 test("playing preview skips deleted ranges", async () => {
   vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, removed: [[10, 20]] }]);
   const { container } = renderStudio();
-  await screen.findByRole("button", { name: "Process remaining video" });
+  await screen.findByRole("button", { name: "Preview edited video" });
   const video = container.querySelector("video") as HTMLVideoElement;
   Object.defineProperty(video, "paused", { configurable: true, get: () => false });
   video.currentTime = 12;
@@ -69,7 +197,7 @@ test("playing preview skips deleted ranges", async () => {
 test("a deleted range reaching the end pauses instead of seeking", async () => {
   vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, removed: [[90, 100]] }]);
   const { container } = renderStudio();
-  await screen.findByRole("button", { name: "Process remaining video" });
+  await screen.findByRole("button", { name: "Preview edited video" });
   const video = container.querySelector("video") as HTMLVideoElement;
   let paused = false;
   Object.defineProperty(video, "paused", { configurable: true, get: () => paused });
@@ -89,7 +217,7 @@ test("a deleted range reaching the end pauses instead of seeking", async () => {
 test("paused preview can sit inside a deleted range", async () => {
   vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, removed: [[10, 20]] }]);
   const { container } = renderStudio();
-  await screen.findByRole("button", { name: "Process remaining video" });
+  await screen.findByRole("button", { name: "Preview edited video" });
   const video = container.querySelector("video") as HTMLVideoElement;
   video.currentTime = 12;
   fireEvent.seeked(video);
@@ -145,4 +273,47 @@ test("an upload finishing after a dataset switch does not select or keep progres
   finish({ video_id: "v9" });
   await new Promise((r) => setTimeout(r, 20));
   expect(screen.getByText(/Add a YouTube URL/)).toBeTruthy();
+});
+
+test("Split uses the live player time, not the last timeupdate", async () => {
+  const { container } = await openCut();
+  const video = container.querySelector("video") as HTMLVideoElement;
+  video.currentTime = 45; // no timeupdate fired yet
+  fireEvent.click(screen.getByRole("button", { name: "✂ Split" }));
+  fireEvent.click(segs(container)[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Delete segment" }));
+  expect((screen.getByLabelText("End of deleted range 1") as HTMLInputElement).value).toBe("45");
+});
+
+test("Back to editing restores the playhead on the new video; errors clear when switching steps", async () => {
+  vi.mocked(api.startStudioVideo).mockRejectedValue(new api.ApiError(422, { detail: "boom" }));
+  const { container } = await openCut();
+  timeAt(container.querySelector("video") as HTMLVideoElement, 33);
+  fireEvent.click(screen.getByRole("button", { name: "Preview edited video" }));
+  fireEvent.click(screen.getByRole("button", { name: "Prepare TTS dataset" }));
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Back to editing" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  const video = container.querySelector("video") as HTMLVideoElement;
+  fireEvent.loadedMetadata(video);
+  expect(video.currentTime).toBe(33);
+  fireEvent.click(screen.getByRole("button", { name: "Preview edited video" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("while playing, an animation-frame loop skips deleted parts", async () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  try {
+    const { container } = await openCut([[10, 20]]);
+    const video = container.querySelector("video") as HTMLVideoElement;
+    Object.defineProperty(video, "paused", { configurable: true, get: () => false });
+    video.currentTime = 11;
+    fireEvent.play(video);
+    frames.shift()?.(0);
+    expect(video.currentTime).toBe(20);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
