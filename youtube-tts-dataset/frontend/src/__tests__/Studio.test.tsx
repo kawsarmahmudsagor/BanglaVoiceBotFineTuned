@@ -30,7 +30,7 @@ const dataset: DatasetSummary = { id: "d1", name: "D", speaker: "s", created: 0,
 const stages = {} as StudioVideo["stages"];
 const base: StudioVideo = {
   id: "v1", title: "Video one", url: "u", source: "youtube", status: "awaiting_cut", error: null, warning: null,
-  duration_s: 100, media_ready: true, cuts: null, stages, clips: { total: 0, kept: 0, flagged: 0, dropped: 0 },
+  duration_s: 100, media_ready: true, cuts: null, removed: null, stages, clips: { total: 0, kept: 0, flagged: 0, dropped: 0 },
 };
 
 function renderStudio() {
@@ -39,14 +39,41 @@ function renderStudio() {
   );
 }
 
-test("awaiting_cut shows the video and posts merged ranges on Start", async () => {
-  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, cuts: [[5, 8], [1, 3], [7, 10]] }]);
-  vi.mocked(api.startStudioVideo).mockResolvedValue({ ok: true, cuts: [] });
+test("awaiting_cut shows the video and posts the merged deleted ranges on Start", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, removed: [[5, 8], [1, 3], [7, 10]] }]);
+  vi.mocked(api.startStudioVideo).mockResolvedValue({ ok: true, cuts: [], removed: [] });
   const { container } = renderStudio();
-  await screen.findByRole("button", { name: "Start processing" });
+  await screen.findByRole("button", { name: "Process remaining video" });
   expect(container.querySelector("video")?.getAttribute("src")).toBe("/media/v1");
-  fireEvent.click(screen.getByRole("button", { name: "Start processing" }));
+  fireEvent.click(screen.getByRole("button", { name: "Process remaining video" }));
   await waitFor(() => expect(api.startStudioVideo).toHaveBeenCalledWith("d1", "v1", [[1, 3], [5, 10]]));
+});
+
+test("playing preview skips deleted ranges", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, removed: [[10, 20]] }]);
+  const { container } = renderStudio();
+  await screen.findByRole("button", { name: "Process remaining video" });
+  const video = container.querySelector("video") as HTMLVideoElement;
+  Object.defineProperty(video, "paused", { configurable: true, get: () => false });
+  video.currentTime = 12;
+  fireEvent.timeUpdate(video);
+  expect(video.currentTime).toBe(20);
+  video.currentTime = 15;
+  fireEvent.seeked(video);
+  expect(video.currentTime).toBe(20);
+  video.currentTime = 25;
+  fireEvent.timeUpdate(video);
+  expect(video.currentTime).toBe(25);
+});
+
+test("paused preview can sit inside a deleted range", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, removed: [[10, 20]] }]);
+  const { container } = renderStudio();
+  await screen.findByRole("button", { name: "Process remaining video" });
+  const video = container.querySelector("video") as HTMLVideoElement;
+  video.currentTime = 12;
+  fireEvent.seeked(video);
+  expect(video.currentTime).toBe(12);
 });
 
 test("fetching row shows a progress bar", async () => {

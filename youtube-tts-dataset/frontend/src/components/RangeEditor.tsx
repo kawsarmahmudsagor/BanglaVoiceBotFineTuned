@@ -15,8 +15,15 @@ export function mergeRanges(ranges: Range[]): Range[] {
   return out;
 }
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
+/** The merged deleted range containing `t` (end excluded), or null. */
+export function deletedAt(ranges: Range[], t: number): Range | null {
+  return mergeRanges(ranges).find(([s, e]) => t >= s && t < e) ?? null;
+}
 
+const round1 = (n: number) => Math.round(n * 10) / 10;
+const PREVIEW_LEAD_S = 2; // Preview starts this long before a deleted range, so the join is heard
+
+/** `ranges` are the parts to DELETE (CapCut style); everything else is processed as one recording. */
 interface Props {
   duration: number;
   playhead: number;
@@ -61,13 +68,16 @@ export function RangeEditor({ duration, playhead, ranges, onChange, onSeek }: Pr
     window.addEventListener("pointerup", up);
   }
 
-  const kept = mergeRanges(ranges).reduce((n, [s, e]) => n + Math.max(0, e - s), 0);
+  const deleted = mergeRanges(ranges).reduce(
+    (n, [s, e]) => n + Math.max(0, Math.min(e, duration) - Math.max(s, 0)),
+    0,
+  );
 
   return (
     <div className="ranges">
       <div className="ranges__bar" ref={barRef} aria-hidden="true">
         {ranges.map(([s, e], i) => (
-          <span key={i} className="ranges__span" style={{ left: `${pct(s)}%`, width: `${Math.max(0, pct(e) - pct(s))}%` }}>
+          <span key={i} className="ranges__span ranges__span--deleted" style={{ left: `${pct(s)}%`, width: `${Math.max(0, pct(e) - pct(s))}%` }}>
             <i className="ranges__edge ranges__edge--start" onPointerDown={(ev) => drag(i, 0, ev)} />
             <i className="ranges__edge ranges__edge--end" onPointerDown={(ev) => drag(i, 1, ev)} />
           </span>
@@ -76,27 +86,29 @@ export function RangeEditor({ duration, playhead, ranges, onChange, onSeek }: Pr
       </div>
       <div className="ranges__actions">
         <button type="button" className="btn btn--small" onClick={() => setPending(round1(clamp(playhead)))}>
-          Mark in
+          Delete from
         </button>
         <button type="button" className="btn btn--small" disabled={pending === null} onClick={markOut}>
-          Mark out
+          Delete to
         </button>
-        {pending !== null && <span className="muted">In at {formatDuration(pending)}</span>}
+        {pending !== null && <span className="muted">Deleting from {formatDuration(pending)}</span>}
         <span className="ranges__total">
-          Kept: {formatDuration(kept)} of {formatDuration(duration)}
+          Deleted: {formatDuration(deleted)} · Remaining: {formatDuration(Math.max(0, duration - deleted))} of{" "}
+          {formatDuration(duration)}
         </span>
       </div>
-      {ranges.length === 0 && <p className="muted">No ranges yet. Mark in and out while the video plays.</p>}
+      <p className="muted">Mark the parts to remove. Everything else is split into 15–25 s clips.</p>
       <ul className="ranges__list">
         {ranges.map(([s, e], i) => (
           <li key={i} className="ranges__row">
+            <span className="ranges__label">Deleted</span>
             <input
               className="input num"
               type="number"
               min={0}
               max={duration}
               step={0.1}
-              aria-label={`Start of range ${i + 1}`}
+              aria-label={`Start of deleted range ${i + 1}`}
               value={s}
               onChange={(ev) => setEdge(i, 0, ev.target.valueAsNumber)}
             />
@@ -106,15 +118,15 @@ export function RangeEditor({ duration, playhead, ranges, onChange, onSeek }: Pr
               min={0}
               max={duration}
               step={0.1}
-              aria-label={`End of range ${i + 1}`}
+              aria-label={`End of deleted range ${i + 1}`}
               value={e}
               onChange={(ev) => setEdge(i, 1, ev.target.valueAsNumber)}
             />
-            <button type="button" className="btn btn--small" onClick={() => onSeek(s)}>
-              Play
+            <button type="button" className="btn btn--small" onClick={() => onSeek(Math.max(0, s - PREVIEW_LEAD_S))}>
+              Preview
             </button>
-            <button type="button" className="btn btn--small btn--danger" onClick={() => onChange(ranges.filter((_, k) => k !== i))}>
-              Delete
+            <button type="button" className="btn btn--small" onClick={() => onChange(ranges.filter((_, k) => k !== i))}>
+              Restore
             </button>
           </li>
         ))}

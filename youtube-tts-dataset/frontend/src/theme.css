@@ -1347,12 +1347,19 @@ kbd {
 .ranges__edge--end {
   right: -4px;
 }
+.ranges__span--deleted {
+  background: repeating-linear-gradient(135deg, var(--danger-soft) 0 6px, transparent 6px 10px);
+  border-color: var(--danger);
+}
+.ranges__span--deleted .ranges__edge {
+  background: var(--danger);
+}
 .ranges__head {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 2px;
-  background: var(--danger);
+  background: var(--ink);
 }
 .ranges__actions {
   display: flex;
@@ -1375,6 +1382,11 @@ kbd {
   display: flex;
   gap: var(--sp-2);
   align-items: center;
+}
+.ranges__label {
+  color: var(--danger);
+  text-decoration: line-through;
+  min-width: 4.5em;
 }
 .ranges__row .input {
   width: 100px;

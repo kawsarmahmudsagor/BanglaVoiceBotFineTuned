@@ -320,7 +320,10 @@ export interface StudioVideo {
   warning: string | null;
   duration_s: number | null;
   media_ready: boolean;
+  /** Kept parts the pipeline ran on (joined with no gap). */
   cuts: [number, number][] | null;
+  /** The ranges the user deleted (merged); null = not started from the Studio yet. */
+  removed: [number, number][] | null;
   stages: Record<Stage, boolean>;
   clips: { total: number; kept: number; flagged: number; dropped: number };
 }
