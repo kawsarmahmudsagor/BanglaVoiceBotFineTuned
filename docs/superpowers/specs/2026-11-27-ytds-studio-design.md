@@ -79,7 +79,8 @@ The dashboard Settings page (not Studio) gets a **Transcription models** section
 |---|---|---|
 | `origin` | TEXT | `dashboard` (default) or `studio` |
 | `source` | TEXT | `youtube` (default) or `local` |
-| `cuts` | TEXT | JSON list of `[start_s, end_s]` keep ranges in original-video seconds; NULL means whole video |
+| `cuts` | TEXT | JSON list of `[start_s, end_s]` keep ranges (the parts left after the user's deletions) in original-video seconds; NULL means whole video |
+| `removed` | TEXT | JSON list of the merged `[start_s, end_s]` ranges the user deleted in the Studio (display only); NULL for dashboard videos |
 | `media` | TEXT | relative path of the playable preview file (Studio only), NULL otherwise |
 | `model_a`, `model_b` | TEXT | option ids of the models that transcribed the video (§2.2) |
 
@@ -144,15 +145,15 @@ Pieces are cut where the `pieces` stage cuts them: at pauses, or, for unbroken s
 
 ### 4.2 Cut
 
-- Input: `download/audio.wav` and `cuts` (NULL means one range covering the whole file).
-- Ranges are sorted, clamped to the file length, and overlapping ranges merged. Ranges under 1 s are dropped.
-- Output audio: the kept ranges joined in order with 2.0 s of silence between them.
-- `map.json`: list of `{range_idx, cut_start_s, cut_end_s, orig_start_s}`. A cut-timeline time `t` in range `r` maps to `orig_start_s + (t - cut_start_s)`.
-- Pieces and clips carry `range_idx`; grouping never joins pieces from different ranges.
+- The Studio user marks ranges to **delete** (CapCut style). `/start` sorts, clamps and merges them and takes the complement within the video: the keep ranges. Kept parts under 1 s are dropped; nothing left is a 422. No deleted ranges means the whole video.
+- Input: `download/audio.wav` and `cuts` = the keep ranges (NULL means one range covering the whole file).
+- Output audio: the kept parts joined in order with **no gap**, as one continuous recording. Each splice gets a 10 ms linear fade-out on the part before it and a 10 ms fade-in on the part after it, against clicks.
+- `map.json`: one `{range_idx, cut_start_s, cut_end_s, orig_start_s}` per kept part (`cut_start_s` of part k = sum of the lengths before it). A cut time `t` in part k maps to `orig_start_s + (t - cut_start_s)`. A time exactly on a splice maps to the start of the next part for a clip start, and to the end of the previous part for a clip end, so a shown time never falls in a deleted range.
+- Pieces and grouping run over the whole cut audio as ONE range (`range_idx` 0): a piece or a clip may span a splice (speech just before a deleted part joins speech just after it). Legacy maps (keep ranges joined with 2 s silence) still map back correctly.
 
 ### 4.3 Grouping
 
-Per keep range, walk the pieces in order and grow the current clip:
+Over the whole cut audio (one range), walk the pieces in order and grow the current clip:
 
 1. A piece "ends a sentence" when its punctuated text, stripped, ends in `।`, `?`, `!` or `.`.
 2. Add the next piece while the clip stays ≤ `clip_max_s` (span from the first piece's start to the last piece's end).
@@ -229,7 +230,7 @@ All under `/api/datasets/{dataset_id}`.
 | POST | `/studio/upload` | Multipart file, streamed to disk in 1 MB chunks. Video id `local_<first 11 hex of sha1>`; same file again is a duplicate (409 with the existing id). Title is the file name. Status `fetching`. |
 | GET | `/studio/videos` | Studio videos of the dataset with status, stages and clip counts. |
 | GET | `/videos/{video_id}/media` | The preview file, with HTTP Range support (FileResponse). 404 until ready. |
-| POST | `/videos/{video_id}/start` | Body `{cuts: [[start_s, end_s], ...]}`. Only in `awaiting_cut` (409 otherwise). Validates ranges (start < end, within duration). Empty list means whole video. |
+| POST | `/videos/{video_id}/start` | Body `{cuts: [[start_s, end_s], ...]}` = the ranges to DELETE. Only in `awaiting_cut` (409 otherwise). Validates ranges (finite numbers, start < end); everything deleted is a 422. Empty list means whole video. Stores the merged deleted ranges in `removed` and starts the runner with the keep ranges; answers `{ok, cuts: keep ranges, removed}`. |
 | GET | `/videos/{video_id}/clips` | All clips of the video (every status, dropped included), each with `reason`, `flag`, `orig_start_s`, `orig_end_s`. |
 
 Clip text edits and approve/reject use the existing `PATCH /clips/{clip_id}`. Clip audio uses the existing `/clips/{clip_id}/audio`. Export uses the existing `POST /export`.
@@ -243,7 +244,7 @@ Preview proxy: if a local file is not `.mp4`/`.webm`, or ffprobe reports a video
 - Left column: dataset picker with "New dataset", a URL box, a drop zone (also click-to-browse), and the session list of Studio videos in the chosen dataset with status, current stage and progress from the existing WebSocket.
 - Main panel, by the selected video's status:
   - `fetching`: download or upload progress (upload progress from the browser's XHR upload events).
-  - `awaiting_cut`: `<video>` player with full controls and a range timeline under it. "Mark in" and "Mark out" buttons add a range at the playhead. Ranges can be dragged at both edges, selected, played, and deleted. Start/end times are also typed fields. Total kept duration is shown. **Start processing** calls `/start`.
+  - `awaiting_cut`: `<video>` player with full controls and a timeline under it. The marked ranges are parts to **delete** ("Mark the parts to remove. Everything else is split into 15–25 s clips."). "Delete from" and "Delete to" add a deleted range at the playhead; deleted ranges are drawn red and hatched, can be dragged at both edges, previewed (from 2 s before, so the join is heard), and restored. Start/end times are also typed fields; rows are labelled "Deleted". The summary reads "Deleted: m:ss · Remaining: m:ss of m:ss". While the preview plays it jumps over deleted ranges (on timeupdate and on a seek into one). **Process remaining video** posts the merged deleted ranges to `/start`; the rest is joined into one continuous recording and processed.
   - `queued`/`running`: stage list with per-stage progress, Stop button.
   - `done`: clip review list built from the existing `ReviewCard` (play clip audio, edit text, approve/reject). Filters: All, Needs attention (flagged, needs_review, pending_llm, any `flag`), Approved, Rejected, Dropped. Each card shows original-video times and the `flag` badge. An **Export dataset** button triggers the existing export and shows its result.
   - `failed`: the error and a Retry button.

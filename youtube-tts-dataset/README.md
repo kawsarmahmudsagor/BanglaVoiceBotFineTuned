@@ -104,11 +104,14 @@ Open http://127.0.0.1:8765/studio (or the **Studio** link, `#/studio`).
    the drop zone (or click it to browse). The same file dropped twice is refused as a duplicate. YouTube
    videos download at ≤720p for the preview; local files that a browser cannot play (for example `.mkv`, or
    a codec other than h264/vp8/vp9/av1) get a 720p H.264 preview proxy.
-3. When the preview is ready (`awaiting_cut`), play it and mark keep ranges: **Mark in** / **Mark out** at the
-   playhead, drag range edges, or type start/end times. No ranges means the whole video. Ranges are sorted,
-   clamped and merged on the server; ranges under 1 s are dropped.
-4. **Start processing**. The kept ranges are joined with 2 s of silence and the pipeline runs; a clip never
-   spans two ranges. You can queue several videos and come back to any of them.
+3. When the preview is ready (`awaiting_cut`), play it and mark the parts to **delete** (CapCut style):
+   **Delete from** / **Delete to** at the playhead, drag range edges, or type start/end times. Deleted ranges
+   are drawn red; **Restore** undoes one, **Preview** plays from 2 s before it. While the preview plays it
+   skips deleted ranges. No marks means the whole video. Deleted ranges are sorted, clamped and merged on the
+   server; a part left over that is under 1 s is dropped, and deleting everything is refused.
+4. **Process remaining video**. Everything not deleted is joined into one continuous recording (no gap, a
+   10 ms fade at each join) and split into 15–25 s clips as usual; a clip may run across a join. You can
+   queue several videos and come back to any of them.
 5. Review the clips of the video on the same page: play, edit text, approve/reject, **Use model A/B** on a
    `disagree` clip. Filters: All, Needs attention, Approved, Rejected, Dropped. Times shown are original-video
    times.
@@ -125,7 +128,7 @@ outputs are written, so a restart resumes where it stopped.
 | # | Stage | Does | Device |
 |---|---|---|---|
 | 1 | download | Dashboard: yt-dlp best audio. Studio: also the ≤720p video for the preview; a local upload is probed, its audio extracted and a preview proxy made if needed. 48 kHz mono WAV. | network / CPU |
-| 2 | cut | Keeps the Studio ranges (whole file for dashboard videos), joined with 2 s silence; writes the time map | CPU |
+| 2 | cut | Drops the Studio's deleted ranges and joins the rest with no gap (whole file for dashboard videos); writes the time map | CPU |
 | 3 | separate | Demucs `htdemucs` vocals stem, 7 s segments (halved on OOM) | GPU |
 | 4 | pieces | Silero VAD into speech pieces ≤ `piece_max_s` (10 s), split at pauses ≥ `piece_gap_s`, or at the quietest 20 ms frame | CPU |
 | 5 | transcribe_a | Model A (Qwen3-ASR, bf16) on every piece, batched | GPU |
@@ -140,7 +143,7 @@ outputs are written, so a restart resumes where it stopped.
 
 ### Clip length rules
 
-Per keep range, pieces are added to the current clip in order:
+Over the whole (joined) audio, pieces are added to the current clip in order:
 
 - A clip closes at the first piece that ends a sentence (`।`, `?`, `!`, `.`) once it is ≥ `clip_min_s` (15 s).
 - It never grows past `clip_max_s` (25 s). If no sentence end came by then, it closes at the last sentence end
@@ -251,7 +254,7 @@ Run the GPU tests one at a time. Both need network (YouTube) and the local Ollam
   the fine-tune ends the decode after one sentence, 121 tokens however many copies.)
 - `test_smoke_gpu.py` runs the real runner on two videos at once: the 123 s video in
   `backend/tests/data/smoke_url.txt` as a dashboard video, and a ~74 s mp4 made of `bn_clip.wav` copies as a
-  Studio upload, started with one range (2–64 s). It checks the clip rules (every kept clip 5–25 s, at least
+  Studio upload, started with one keep range (2–64 s). It checks the clip rules (every kept clip 5–25 s, at least
   half 15–25 s, each ends on a sentence or carries a flag or `no_punct`), exports the dashboard dataset
   (`metadata.csv`, `validate_audio`) and peak VRAM. It also prints, without asserting, the comparison check
   (model A on each whole clip vs its joined piece texts) and how fast Ollama frees its VRAM after the unload.
