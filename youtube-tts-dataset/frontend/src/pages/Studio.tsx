@@ -13,7 +13,10 @@ import {
 } from "../api";
 import { formatDuration } from "../components/ProgressRow";
 import { StudioReview } from "../components/StudioReview";
+import { EditedPlayer } from "../components/EditedPlayer";
 import { RangeEditor, deletedAt, mergeRanges } from "../components/RangeEditor";
+import { SegmentTimeline } from "../components/SegmentTimeline";
+import { editSummary } from "../components/editedTimeline";
 import { STAGES, type DatasetSummary, type Stage, type StudioVideo, type VideoState } from "../types";
 import { useJobEvents } from "../useJobEvents";
 
@@ -65,6 +68,9 @@ function Progress({ done, total, label }: { done?: number; total?: number; label
 function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: StudioVideo; onStarted: () => void }) {
   // the parts to DELETE; the rest of the video is joined into one recording and processed
   const [ranges, setRanges] = useState<[number, number][]>(video.removed ?? []);
+  const [splits, setSplits] = useState<number[]>([]);
+  const [live, setLive] = useState(true);
+  const [step, setStep] = useState<"edit" | "preview">("edit");
   const [playhead, setPlayhead] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +79,7 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
 
   // while playing, jump over deleted parts so the preview sounds like the joined result
   function skipDeleted(el: HTMLVideoElement) {
-    if (el.paused) return;
+    if (!live || el.paused) return;
     const hit = deletedAt(ranges, el.currentTime);
     if (!hit) return;
     // a deleted range up to the end: stop there instead of seeking to the end again and again
@@ -97,6 +103,36 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
     }
   }
 
+  const errorBox = error && (
+    <p className="notice notice--error" role="alert">
+      {error}
+    </p>
+  );
+
+  if (step === "preview") {
+    const merged = mergeRanges(ranges);
+    const sum = editSummary(duration, merged);
+    return (
+      <div className="studio-cut">
+        {video.media_ready && <EditedPlayer src={studioMediaUrl(datasetId, video.id)} duration={duration} deleted={merged} />}
+        <p className="ranges__total">
+          Deleted {formatDuration(sum.deleted)} · Remaining {formatDuration(sum.remaining)} of {formatDuration(duration)} ·{" "}
+          {sum.joins} {sum.joins === 1 ? "join" : "joins"}
+        </p>
+        <p className="muted">This is the video that will be turned into the dataset. Joins are where you removed something.</p>
+        {errorBox}
+        <div className="ranges__actions">
+          <button type="button" className="btn" disabled={saving} onClick={() => setStep("edit")}>
+            Back to editing
+          </button>
+          <button type="button" className="btn btn--primary" disabled={saving} onClick={() => void start()}>
+            Prepare TTS dataset
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="studio-cut">
       {video.media_ready ? (
@@ -114,6 +150,17 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
       ) : (
         <p className="notice">Preview unavailable — type the ranges.</p>
       )}
+      <label className="studio-live">
+        <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> Live preview
+      </label>
+      <SegmentTimeline
+        duration={duration}
+        playhead={playhead}
+        ranges={ranges}
+        onRanges={setRanges}
+        splits={splits}
+        onSplits={setSplits}
+      />
       <RangeEditor
         duration={duration}
         playhead={playhead}
@@ -132,13 +179,8 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
           setPlayhead(t);
         }}
       />
-      {error && (
-        <p className="notice notice--error" role="alert">
-          {error}
-        </p>
-      )}
-      <button type="button" className="btn btn--primary" disabled={saving} onClick={() => void start()}>
-        Process remaining video
+      <button type="button" className="btn btn--primary" onClick={() => setStep("preview")}>
+        Preview edited video
       </button>
     </div>
   );
