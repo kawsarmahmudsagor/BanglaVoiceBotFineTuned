@@ -23,7 +23,7 @@ const FIELDS: { key: keyof Thresholds; label: string; unit?: string; step: strin
   { key: "tail_min_s", label: "Shortest leftover clip", unit: "s", step: "0.5", hint: "Must not be longer than the shortest clip." },
   { key: "disagree_cer", label: "Model disagreement", step: "0.05",
     hint: "Models A and B differing by more than this flag the clip for review." },
-  { key: "tie_margin", label: "Tie margin", step: "0.01", hint: "Score gap under this counts as a tie; model B wins." },
+  { key: "tie_margin", label: "Tie margin", step: "0.01", hint: "Ties go to model A; model B is kept only when it scores more than this higher." },
   { key: "demucs_segment_s", label: "Demucs segment", unit: "s", step: "0.5",
     hint: "Shorter segments use less GPU memory." },
 ];

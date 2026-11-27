@@ -30,7 +30,7 @@ def score(text: str, duration_s: float, th: Thresholds, b_stats: dict | None = N
 
 
 def pick(score_a: float, score_b: float, th: Thresholds) -> Literal["a", "b"]:
-    return "a" if score_a > score_b + th.tie_margin else "b"
+    return "b" if score_b > score_a + th.tie_margin else "a"
 
 
 def _norm(text: str) -> str:
