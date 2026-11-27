@@ -9,6 +9,7 @@ const EPS = 0.05;
 interface Props {
   duration: number;
   playhead: number;
+  getTime?: () => number; // live player time; falls back to `playhead`
   ranges: Range[]; // parts to DELETE (shared with the range editor)
   onRanges: (r: Range[]) => void;
   splits: number[];
@@ -21,7 +22,7 @@ const isTyping = (t: EventTarget | null) => {
 };
 
 /** CapCut-style timeline: split at the playhead, then select a segment to delete or restore it. */
-export function SegmentTimeline({ duration, playhead, ranges, onRanges, splits, onSplits }: Props) {
+export function SegmentTimeline({ duration, playhead, getTime, ranges, onRanges, splits, onSplits }: Props) {
   const [sel, setSel] = useState<number | null>(null); // start time of the selected segment
   const segments = segmentsOf(duration, splits);
   const merged = mergeRanges(ranges);
@@ -31,7 +32,7 @@ export function SegmentTimeline({ duration, playhead, ranges, onRanges, splits, 
   const selectedDeleted = selected ? covered(selected) : false;
 
   function split() {
-    const t = Math.round(playhead * 100) / 100;
+    const t = Math.round((getTime ? getTime() : playhead) * 100) / 100;
     if (t <= EPS || t >= duration - EPS) return;
     if (splits.some((s) => Math.abs(s - t) < EPS)) return;
     if (deletedAt(ranges, t)) return;

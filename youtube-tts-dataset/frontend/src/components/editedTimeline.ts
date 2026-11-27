@@ -1,6 +1,7 @@
 import { mergeRanges } from "./RangeEditor";
 
 type Range = [number, number];
+const MIN_RANGE_S = 0.05;
 
 /** The parts of the media that remain after the deleted ranges are removed (sorted, clamped, merged). */
 export function keptParts(duration: number, deleted: Range[]): Range[] {
@@ -63,5 +64,5 @@ export function subtractRange(ranges: Range[], cut: Range): Range[] {
     if (s < cut[0]) out.push([s, cut[0]]);
     if (e > cut[1]) out.push([cut[1], e]);
   }
-  return out;
+  return out.filter(([s, e]) => e - s >= MIN_RANGE_S); // no invisible slivers
 }

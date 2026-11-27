@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { deletedAt } from "./RangeEditor";
 import { formatDuration } from "./ProgressRow";
+import { useSkipLoop } from "./useSkipLoop";
 import { keptParts, origToVirtual, virtualToOrig } from "./editedTimeline";
 
 type Range = [number, number];
@@ -34,6 +35,8 @@ export function EditedPlayer({ src, duration, deleted }: { src: string; duration
     setPos(origToVirtual(kept, el.currentTime));
   }
 
+  const loop = useSkipLoop(sync);
+
   function toggle() {
     const el = ref.current;
     if (!el) return;
@@ -63,9 +66,18 @@ export function EditedPlayer({ src, duration, deleted }: { src: string; duration
         src={src}
         onTimeUpdate={(e) => sync(e.currentTarget)}
         onSeeked={(e) => sync(e.currentTarget)}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
+        onPlay={(e) => {
+          setPlaying(true);
+          loop.start(e.currentTarget);
+        }}
+        onPause={() => {
+          setPlaying(false);
+          loop.stop();
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          loop.stop();
+        }}
       />
       <div className="preview__controls">
         <button type="button" className="btn btn--small" onClick={toggle}>
@@ -77,7 +89,7 @@ export function EditedPlayer({ src, duration, deleted }: { src: string; duration
             aria-label="Edited video position"
             min={0}
             max={total}
-            step={0.1}
+            step="any"
             value={Math.min(pos, total)}
             onChange={(e) => scrub(e.target.valueAsNumber)}
           />

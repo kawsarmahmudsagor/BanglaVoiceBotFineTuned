@@ -16,6 +16,7 @@ import { StudioReview } from "../components/StudioReview";
 import { EditedPlayer } from "../components/EditedPlayer";
 import { RangeEditor, deletedAt, mergeRanges } from "../components/RangeEditor";
 import { SegmentTimeline } from "../components/SegmentTimeline";
+import { useSkipLoop } from "../components/useSkipLoop";
 import { editSummary } from "../components/editedTimeline";
 import { STAGES, type DatasetSummary, type Stage, type StudioVideo, type VideoState } from "../types";
 import { useJobEvents } from "../useJobEvents";
@@ -90,6 +91,9 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
     el.currentTime = hit[1];
   }
 
+  const loop = useSkipLoop(skipDeleted);
+  const getTime = () => videoRef.current?.currentTime ?? playhead;
+
   async function start() {
     setSaving(true);
     setError(null);
@@ -122,7 +126,15 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
         <p className="muted">This is the video that will be turned into the dataset. Joins are where you removed something.</p>
         {errorBox}
         <div className="ranges__actions">
-          <button type="button" className="btn" disabled={saving} onClick={() => setStep("edit")}>
+          <button
+            type="button"
+            className="btn"
+            disabled={saving}
+            onClick={() => {
+              setError(null);
+              setStep("edit");
+            }}
+          >
             Back to editing
           </button>
           <button type="button" className="btn btn--primary" disabled={saving} onClick={() => void start()}>
@@ -146,6 +158,12 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
             setPlayhead(e.currentTarget.currentTime);
           }}
           onSeeked={(e) => skipDeleted(e.currentTarget)}
+          onLoadedMetadata={(e) => {
+            if (playhead > 0) e.currentTarget.currentTime = playhead; // coming back from the preview step
+          }}
+          onPlay={(e) => loop.start(e.currentTarget)}
+          onPause={loop.stop}
+          onEnded={loop.stop}
         />
       ) : (
         <p className="notice">Preview unavailable — type the ranges.</p>
@@ -156,6 +174,7 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
       <SegmentTimeline
         duration={duration}
         playhead={playhead}
+        getTime={getTime}
         ranges={ranges}
         onRanges={setRanges}
         splits={splits}
@@ -164,6 +183,7 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
       <RangeEditor
         duration={duration}
         playhead={playhead}
+        getTime={getTime}
         ranges={ranges}
         onChange={setRanges}
         onSeek={(t) => {
@@ -179,7 +199,10 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
           setPlayhead(t);
         }}
       />
-      <button type="button" className="btn btn--primary" onClick={() => setStep("preview")}>
+      <button type="button" className="btn btn--primary" onClick={() => {
+          setError(null);
+          setStep("preview");
+        }}>
         Preview edited video
       </button>
     </div>

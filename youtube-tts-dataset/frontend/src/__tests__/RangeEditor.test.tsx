@@ -80,3 +80,18 @@ test("deletedAt finds the deleted range containing a time", () => {
   expect(deletedAt([[10, 20], [15, 25]], 21)).toEqual([10, 25]);
   expect(deletedAt([[10, 20]], 5)).toBeNull();
 });
+
+test("deletedAt treats the very end of a range as outside", () => {
+  expect(deletedAt([[10, 20]], 19.9995)).toBeNull();
+  expect(deletedAt([[10, 20]], 19.9)).toEqual([10, 20]);
+});
+
+test("Delete from / to read the live player time", () => {
+  const onChange = vi.fn();
+  render(
+    <RangeEditor duration={100} playhead={0} getTime={() => 7.04} ranges={[]} onChange={onChange} onSeek={() => {}} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Delete from" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete to" }));
+  expect(onChange).toHaveBeenCalledWith([[7, 7]]);
+});

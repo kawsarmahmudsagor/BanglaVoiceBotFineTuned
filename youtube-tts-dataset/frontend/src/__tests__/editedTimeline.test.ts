@@ -57,3 +57,8 @@ test("subtractRange cuts a span out of the deleted ranges", () => {
   expect(subtractRange([[10, 40], [50, 60]], [10, 40])).toEqual([[50, 60]]);
   expect(subtractRange([[10, 40]], [0, 15])).toEqual([[15, 40]]);
 });
+
+test("subtractRange drops slivers shorter than 0.05 s", () => {
+  expect(subtractRange([[10, 40]], [10.02, 40])).toEqual([]);
+  expect(subtractRange([[10, 40]], [0, 39.98])).toEqual([]);
+});

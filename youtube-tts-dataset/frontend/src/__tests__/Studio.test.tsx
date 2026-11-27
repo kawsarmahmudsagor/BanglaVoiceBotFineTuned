@@ -274,3 +274,46 @@ test("an upload finishing after a dataset switch does not select or keep progres
   await new Promise((r) => setTimeout(r, 20));
   expect(screen.getByText(/Add a YouTube URL/)).toBeTruthy();
 });
+
+test("Split uses the live player time, not the last timeupdate", async () => {
+  const { container } = await openCut();
+  const video = container.querySelector("video") as HTMLVideoElement;
+  video.currentTime = 45; // no timeupdate fired yet
+  fireEvent.click(screen.getByRole("button", { name: "✂ Split" }));
+  fireEvent.click(segs(container)[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Delete segment" }));
+  expect((screen.getByLabelText("End of deleted range 1") as HTMLInputElement).value).toBe("45");
+});
+
+test("Back to editing restores the playhead on the new video; errors clear when switching steps", async () => {
+  vi.mocked(api.startStudioVideo).mockRejectedValue(new api.ApiError(422, { detail: "boom" }));
+  const { container } = await openCut();
+  timeAt(container.querySelector("video") as HTMLVideoElement, 33);
+  fireEvent.click(screen.getByRole("button", { name: "Preview edited video" }));
+  fireEvent.click(screen.getByRole("button", { name: "Prepare TTS dataset" }));
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Back to editing" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  const video = container.querySelector("video") as HTMLVideoElement;
+  fireEvent.loadedMetadata(video);
+  expect(video.currentTime).toBe(33);
+  fireEvent.click(screen.getByRole("button", { name: "Preview edited video" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("while playing, an animation-frame loop skips deleted parts", async () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  try {
+    const { container } = await openCut([[10, 20]]);
+    const video = container.querySelector("video") as HTMLVideoElement;
+    Object.defineProperty(video, "paused", { configurable: true, get: () => false });
+    video.currentTime = 11;
+    fireEvent.play(video);
+    frames.shift()?.(0);
+    expect(video.currentTime).toBe(20);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
