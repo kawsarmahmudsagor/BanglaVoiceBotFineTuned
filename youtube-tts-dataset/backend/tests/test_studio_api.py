@@ -141,7 +141,8 @@ def test_list_studio_videos(env):
     ds = _ds(store)
     store.add_video(ds, "dash", "https://y/dash")  # dashboard video: not listed
     _awaiting(store, ds, "vid1")
-    store.update_video(ds, "vid1", title="t", media="download/video.mp4", cuts=json.dumps([[0, 10]]))
+    store.update_video(ds, "vid1", title="t", media="download/video.mp4", cuts=json.dumps([[0, 10]]),
+                       removed=json.dumps([[10, 20]]))
     media = video_dir(settings.data_dir, ds, "vid1") / "download" / "video.mp4"
     media.parent.mkdir(parents=True)
     media.write_bytes(b"x")
@@ -159,9 +160,10 @@ def test_list_studio_videos(env):
     v1, v2 = out
     assert v1["media_ready"] is True and v2["media_ready"] is False
     assert v1["cuts"] == [[0, 10]] and v2["cuts"] is None
+    assert v1["removed"] == [[10, 20]] and v2["removed"] is None
     assert v1["stages"]["download"] is True and v1["stages"]["cut"] is False
     assert v1["clips"] == {"total": 4, "kept": 3, "flagged": 2, "dropped": 1}
-    assert {k for k in v1} >= {"id", "title", "status", "error", "warning", "duration_s", "media_ready", "cuts",
+    assert {k for k in v1} >= {"id", "title", "status", "error", "warning", "duration_s", "media_ready", "cuts", "removed",
                                "stages", "clips"}
 
 
@@ -206,8 +208,8 @@ def test_start_only_in_awaiting_cut(env):
     assert not [c for c in runner.calls if c[0] == "start_video"]
 
 
-@pytest.mark.parametrize("cuts", [[[5, 3]], [[3, 3]], [[70, 80]], [[0, 0.5]], [["a", 3]], [[1]], [[1, 2, 3]],
-                                  [[True, 3]], "x", [5]])
+@pytest.mark.parametrize("cuts", [[[5, 3]], [[3, 3]], [[0, 60]], [[-5, 80]], [[0.5, 60]], [["a", 3]], [[1]],
+                                  [[1, 2, 3]], [[True, 3]], "x", [5]])
 def test_start_rejects_bad_cuts(env, cuts):
     client, store, runner, _ = env
     ds = _ds(store)
@@ -237,13 +239,71 @@ def test_bad_cuts_error_message(env):
     assert "before end" in r.json()["detail"]["error"]
 
 
-def test_start_normalises_ranges(env):
+def test_start_cuts_are_removed_ranges(env):
+    client, store, runner, _ = env
+    ds = _ds(store)
+    _awaiting(store, ds)
+    r = _start(client, ds, [[10, 20]])
+    assert r.status_code == 200
+    assert runner.calls[-1] == ("start_video", ds, "vid1", [[0.0, 10.0], [20.0, 60.0]])
+    assert json.loads(_video(store, ds, "vid1")["removed"]) == [[10.0, 20.0]]
+    assert r.json()["removed"] == [[10.0, 20.0]] and r.json()["cuts"] == [[0.0, 10.0], [20.0, 60.0]]
+
+
+def test_start_merges_removed_ranges(env):
     client, store, runner, _ = env
     ds = _ds(store)
     _awaiting(store, ds, duration=50.0)
     r = _start(client, ds, [[40, 70], [15, 30], [10, 20], [3, 3.5], [45.2, 45.5]])
     assert r.status_code == 200
-    assert runner.calls[-1] == ("start_video", ds, "vid1", [[10.0, 30.0], [40.0, 50.0]])
+    assert runner.calls[-1] == ("start_video", ds, "vid1", [[0.0, 3.0], [3.5, 10.0], [30.0, 40.0]])
+    assert json.loads(_video(store, ds, "vid1")["removed"]) == [[3.0, 3.5], [10.0, 30.0], [40.0, 50.0]]
+
+
+def test_start_removed_includes_dropped_leftovers(env):
+    client, store, runner, _ = env
+    ds = _ds(store)
+    _awaiting(store, ds)
+    r = _start(client, ds, [[0.5, 30]])  # the 0.5 s left at the start is too short to keep
+    assert r.status_code == 200
+    assert runner.calls[-1] == ("start_video", ds, "vid1", [[30.0, 60.0]])
+    assert json.loads(_video(store, ds, "vid1")["removed"]) == [[0.0, 30.0]]
+    assert r.json()["removed"] == [[0.0, 30.0]]
+
+
+def test_start_everything_removed_is_422(env):
+    client, store, runner, _ = env
+    ds = _ds(store)
+    _awaiting(store, ds)
+    r = _start(client, ds, [[0, 30], [30, 60]])
+    assert r.status_code == 422
+    assert "nothing left" in r.json()["detail"]["error"]
+    assert not [c for c in runner.calls if c[0] == "start_video"]
+
+
+def test_start_unknown_duration_reads_the_audio(env):
+    import numpy as np
+    import soundfile as sf
+
+    from ytds.runner import audio_path
+
+    client, store, runner, settings = env
+    ds = _ds(store)
+    _awaiting(store, ds, duration=0.0)
+    wav = audio_path(settings.data_dir, ds, "vid1")
+    wav.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(wav, np.zeros(16000 * 30, dtype="float32"), 16000)
+    assert _start(client, ds, [[10, 20]]).status_code == 200
+    assert runner.calls[-1] == ("start_video", ds, "vid1", [[0.0, 10.0], [20.0, 30.0]])
+
+
+def test_start_unknown_duration_without_audio_is_422(env):
+    client, store, runner, _ = env
+    ds = _ds(store)
+    _awaiting(store, ds, duration=None)
+    r = _start(client, ds, [[10, 20]])
+    assert r.status_code == 422 and "duration" in r.json()["detail"]["error"]
+    assert _start(client, ds, []).status_code == 200  # whole video needs no duration
 
 
 def test_start_empty_means_whole_video(env):
@@ -317,6 +377,50 @@ def test_clips_orig_times_clamped_to_own_range(env):
     (d / "map.json").write_text(json.dumps(cmap), encoding="utf-8")
     c = client.get(f"/api/datasets/{ds}/videos/vid1/clips").json()[0]
     assert c["orig_start_s"] == 300.0 and c["orig_end_s"] == 308.0
+
+
+def test_clips_orig_times_across_a_splice(env):
+    client, store, _, settings = env
+    ds = _ds(store)
+    _awaiting(store, ds)
+    base = {"video_id": "vid1", "text_source": "stt", "text_final": "ক।", "status": "auto", "range_idx": 0}
+    store.replace_clips(ds, "vid1", [
+        {**base, "id": "vid1_0000", "idx": 0, "start_s": 5.0, "end_s": 15.0},   # spans the splice at 10
+        {**base, "id": "vid1_0001", "idx": 1, "start_s": 10.0, "end_s": 20.0},  # starts on it, ends at the end
+        {**base, "id": "vid1_0002", "idx": 2, "start_s": 0.0, "end_s": 10.0},   # ends on it
+        {**base, "id": "vid1_0003", "idx": 3, "start_s": 12.0, "end_s": 20.1},  # padding past the end
+    ])
+    # removed 10..20 of a 30 s video: keep 0..10 and 20..30, joined without a gap
+    cmap = [{"range_idx": 0, "cut_start_s": 0.0, "cut_end_s": 10.0, "orig_start_s": 0.0},
+            {"range_idx": 1, "cut_start_s": 10.0, "cut_end_s": 20.0, "orig_start_s": 20.0}]
+    d = cut_dir(settings.data_dir, ds, "vid1")
+    d.mkdir(parents=True)
+    (d / "map.json").write_text(json.dumps(cmap), encoding="utf-8")
+    t = {c["id"]: (c["orig_start_s"], c["orig_end_s"])
+         for c in client.get(f"/api/datasets/{ds}/videos/vid1/clips").json()}
+    assert t == {"vid1_0000": (5.0, 25.0), "vid1_0001": (20.0, 30.0), "vid1_0002": (0.0, 10.0),
+                 "vid1_0003": (22.0, 30.0)}
+
+
+def test_clips_orig_times_legacy_gapped_map_with_range_0_clips(env):
+    """A legacy gapped map whose clips were regrouped as range 0: no clamp to the first part."""
+    client, store, _, settings = env
+    ds = _ds(store)
+    _awaiting(store, ds)
+    base = {"video_id": "vid1", "text_source": "stt", "text_final": "ক।", "status": "auto", "range_idx": 0}
+    store.replace_clips(ds, "vid1", [
+        {**base, "id": "vid1_0000", "idx": 0, "start_s": 14.0, "end_s": 20.0},
+        {**base, "id": "vid1_0001", "idx": 1, "start_s": 8.0, "end_s": 11.0},   # ends in the gap
+        {**base, "id": "vid1_0002", "idx": 2, "start_s": 11.5, "end_s": 16.0},  # starts in the gap
+    ])
+    cmap = [{"range_idx": 0, "cut_start_s": 0.0, "cut_end_s": 10.0, "orig_start_s": 0.0},
+            {"range_idx": 1, "cut_start_s": 12.0, "cut_end_s": 22.0, "orig_start_s": 30.0}]
+    d = cut_dir(settings.data_dir, ds, "vid1")
+    d.mkdir(parents=True)
+    (d / "map.json").write_text(json.dumps(cmap), encoding="utf-8")
+    t = {c["id"]: (c["orig_start_s"], c["orig_end_s"])
+         for c in client.get(f"/api/datasets/{ds}/videos/vid1/clips").json()}
+    assert t == {"vid1_0000": (32.0, 38.0), "vid1_0001": (8.0, 10.0), "vid1_0002": (30.0, 34.0)}
 
 
 def test_clips_reason_of_new_pipeline_clip_ignores_its_cer(env):

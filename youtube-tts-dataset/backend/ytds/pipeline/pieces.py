@@ -1,4 +1,5 @@
-"""Pieces stage: Silero VAD regions -> speech pieces of at most piece_max_s, never crossing a kept range."""
+"""Pieces stage: Silero VAD regions -> speech pieces of at most piece_max_s, never crossing a span (the whole
+cut audio is one span, so a piece may run across a splice)."""
 from __future__ import annotations
 
 import threading

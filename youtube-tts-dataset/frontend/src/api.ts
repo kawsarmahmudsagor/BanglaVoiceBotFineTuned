@@ -100,8 +100,14 @@ export const addStudioUrl = (id: string, url: string) =>
 export const listStudioVideos = (id: string) => request<StudioVideo[]>("GET", `${ds(id)}/studio/videos`);
 /** URL for a <video>/<audio> element; the backend answers Range requests. */
 export const studioMediaUrl = (id: string, videoId: string) => `${vid(id, videoId)}/media`;
+/** `cuts` = the ranges to DELETE (merged). The server answers with the kept parts (`cuts`) and the stored
+ * deleted ranges (`removed`). */
 export const startStudioVideo = (id: string, videoId: string, cuts: [number, number][]) =>
-  request<{ ok: true; cuts: [number, number][] }>("POST", `${vid(id, videoId)}/start`, { cuts });
+  request<{ ok: true; cuts: [number, number][]; removed: [number, number][] }>(
+    "POST",
+    `${vid(id, videoId)}/start`,
+    { cuts },
+  );
 export const getVideoClips = (id: string, videoId: string) => request<StudioClip[]>("GET", `${vid(id, videoId)}/clips`);
 
 /** An upload failure. A 409 (file already in the dataset) carries the existing `video_id`. */

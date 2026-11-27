@@ -1,4 +1,4 @@
-"""Studio routes (spec 6): add one video by URL or upload, preview media, start with keep ranges, list clips.
+"""Studio routes (spec 6): add one video by URL or upload, preview media, start with the ranges to DELETE, list clips.
 
 Errors carry `detail: {error, ...}` like the rest of the API; duplicates add `video_id` (409).
 
@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+import soundfile as sf
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
@@ -26,9 +27,9 @@ from starlette.requests import ClientDisconnect
 
 from .. import models
 from ..pipeline import STAGES
-from ..pipeline.cut import BadCuts, normalize_ranges, to_orig
+from ..pipeline.cut import BadCuts, keep_from_removed, to_orig
 from ..pipeline.download import expand_urls
-from ..runner import cut_dir, video_dir
+from ..runner import audio_path, cut_dir, video_dir
 from .jobs import _video_or_404, dataset_or_404
 from .review import QUEUE_STATUSES, review_reason
 
@@ -192,7 +193,8 @@ def list_studio_videos(dataset_id: str, request: Request) -> list[dict]:
             "id": v["id"], "title": v["title"], "url": v["url"], "source": v["source"], "status": v["status"],
             "error": v["error"], "warning": v["warning"], "duration_s": v["duration_s"],
             "media_ready": _media_path(data_dir, dataset_id, v) is not None,
-            "cuts": _cuts(v.get("cuts")),
+            "cuts": _cuts(v.get("cuts")),  # kept parts the pipeline ran on
+            "removed": _cuts(v.get("removed")),  # what the user deleted
             "stages": {s: store.stage_done(dataset_id, v["id"], s) for s in STAGES},
             "clips": {
                 "total": len(mine),
@@ -231,25 +233,51 @@ def _check_cuts(cuts: Any) -> list[list[float]]:
     return out
 
 
+def _duration(data_dir: Path, dataset_id: str, v: dict) -> float | None:
+    """The video's length: from its metadata, else from the downloaded audio (ffprobe may have failed)."""
+    if v.get("duration_s"):
+        return float(v["duration_s"])
+    wav = audio_path(data_dir, dataset_id, v["id"])
+    try:
+        info = sf.info(str(wav))
+        return info.frames / info.samplerate if info.frames else None
+    except Exception:
+        return None
+
+
 @router.post("/{dataset_id}/videos/{video_id}/start")
 def start_video(dataset_id: str, video_id: str, body: StartBody, request: Request) -> dict:
+    """`cuts` = the ranges to DELETE (CapCut style; none = the whole video). The rest is joined into one
+    continuous recording; the runner gets the kept parts."""
     v = _video_or_404(request, dataset_id, video_id)
     if v["status"] != "awaiting_cut":
         raise _err(409, f"video is {v['status']}, not awaiting_cut")
-    cuts = _check_cuts(body.cuts)
-    if cuts:
-        duration = v["duration_s"] or math.inf  # unknown duration: no clamp at the end
+    removed = _check_cuts(body.cuts)
+    store, settings = request.app.state.store, request.app.state.settings
+    keep: list[list[float]] = []
+    if removed:
+        duration = _duration(settings.data_dir, dataset_id, v)
+        if duration is None:
+            raise _err(422, "the video's duration is unknown, so ranges cannot be removed; start without them")
         try:
-            cuts = [[s, e] for s, e in normalize_ranges(cuts, duration)]
+            keep = [[s, e] for s, e in keep_from_removed(removed, duration)]
         except BadCuts as e:
             raise _err(422, str(e)) from e
-    store, settings = request.app.state.store, request.app.state.settings
+        # what is not processed: the complement of the kept parts, so dropped short leftovers count as removed
+        removed, pos = [], 0.0
+        for s, e in keep:
+            if s > pos:
+                removed.append([pos, s])
+            pos = e
+        if pos < duration:
+            removed.append([pos, float(duration)])
     for slot in ("a", "b"):
         ok, where = models.available(models.current(store, slot), settings)
         if not ok:
             raise _err(422, f"model {slot.upper()} not found at {where}; fix it in Settings")
-    request.app.state.runner.start_video(dataset_id, video_id, cuts)
-    return {"ok": True, "cuts": cuts}
+    store.update_video(dataset_id, video_id, removed=json.dumps(removed))
+    request.app.state.runner.start_video(dataset_id, video_id, keep)
+    return {"ok": True, "cuts": keep, "removed": removed}
 
 
 # --- clips
@@ -268,16 +296,12 @@ def video_clips(dataset_id: str, video_id: str, request: Request) -> list[dict]:
         cmap = json.loads(map_file.read_text(encoding="utf-8")) if map_file.is_file() else None
     except ValueError:
         cmap = None
+    # to_orig maps a start in a splice or a legacy 2 s gap forward and an end backward: same path for both maps
     out = []
     for c in store.clips(dataset_id, video_id=video_id):
         start, end = c["start_s"], c["end_s"]
         if cmap and start is not None and end is not None:
-            # clip padding can reach into the gap before its range: clamp to the clip's own range
-            own = next((m for m in cmap if m["range_idx"] == c.get("range_idx")), None)
-            if own:
-                start = min(max(start, own["cut_start_s"]), own["cut_end_s"])
-                end = min(max(end, own["cut_start_s"]), own["cut_end_s"])
-            o_start, o_end = to_orig(start, cmap), to_orig(end, cmap)
+            o_start, o_end = to_orig(start, cmap), to_orig(end, cmap, end=True)
         else:
             o_start, o_end = start, end
         out.append({**c, "reason": _reason(c), "orig_start_s": o_start, "orig_end_s": o_end})

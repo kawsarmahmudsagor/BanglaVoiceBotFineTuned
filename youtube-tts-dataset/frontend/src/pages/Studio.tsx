@@ -13,7 +13,7 @@ import {
 } from "../api";
 import { formatDuration } from "../components/ProgressRow";
 import { StudioReview } from "../components/StudioReview";
-import { RangeEditor, mergeRanges } from "../components/RangeEditor";
+import { RangeEditor, deletedAt, mergeRanges } from "../components/RangeEditor";
 import { STAGES, type DatasetSummary, type Stage, type StudioVideo, type VideoState } from "../types";
 import { useJobEvents } from "../useJobEvents";
 
@@ -63,12 +63,26 @@ function Progress({ done, total, label }: { done?: number; total?: number; label
 }
 
 function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: StudioVideo; onStarted: () => void }) {
-  const [ranges, setRanges] = useState<[number, number][]>(video.cuts ?? []);
+  // the parts to DELETE; the rest of the video is joined into one recording and processed
+  const [ranges, setRanges] = useState<[number, number][]>(video.removed ?? []);
   const [playhead, setPlayhead] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const duration = video.duration_s ?? 0;
+
+  // while playing, jump over deleted parts so the preview sounds like the joined result
+  function skipDeleted(el: HTMLVideoElement) {
+    if (el.paused) return;
+    const hit = deletedAt(ranges, el.currentTime);
+    if (!hit) return;
+    // a deleted range up to the end: stop there instead of seeking to the end again and again
+    if (hit[1] >= (el.duration || duration) - 0.05) {
+      el.pause();
+      return;
+    }
+    el.currentTime = hit[1];
+  }
 
   async function start() {
     setSaving(true);
@@ -91,7 +105,11 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
           className="studio-video"
           controls
           src={studioMediaUrl(datasetId, video.id)}
-          onTimeUpdate={(e) => setPlayhead(e.currentTarget.currentTime)}
+          onTimeUpdate={(e) => {
+            skipDeleted(e.currentTarget);
+            setPlayhead(e.currentTarget.currentTime);
+          }}
+          onSeeked={(e) => skipDeleted(e.currentTarget)}
         />
       ) : (
         <p className="notice">Preview unavailable — type the ranges.</p>
@@ -120,7 +138,7 @@ function CutPanel({ datasetId, video, onStarted }: { datasetId: string; video: S
         </p>
       )}
       <button type="button" className="btn btn--primary" disabled={saving} onClick={() => void start()}>
-        Start processing
+        Process remaining video
       </button>
     </div>
   );

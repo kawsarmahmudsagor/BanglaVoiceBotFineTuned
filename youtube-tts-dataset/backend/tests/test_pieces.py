@@ -97,3 +97,16 @@ def test_tiny_piece_does_not_bridge_a_long_silence():
     assert _se(ps) == [(0, 0.5), (7.5, 9.0)]
     ps = plan_pieces([(0, 0.5), (1.1, 2.6)], [(0, 0.0, 20.0)], y, 10.0, 0.3)
     assert _se(ps) == [(0, 2.6)]
+
+
+def test_piece_may_straddle_a_splice(tmp_path, monkeypatch):
+    """Kept parts are joined into one recording: speech across a splice is one piece."""
+    wav = tmp_path / "v.wav"
+    wav.write_bytes(b"")
+    monkeypatch.setattr(pc, "load_16k", lambda p: _noise(20))
+    monkeypatch.setattr(pc, "vad_regions", lambda y: [(1.0, 4.0), (8.5, 11.5), (12.0, 14.0)])
+    cmap = [{"range_idx": 0, "cut_start_s": 0.0, "cut_end_s": 10.0, "orig_start_s": 0.0},
+            {"range_idx": 1, "cut_start_s": 10.0, "cut_end_s": 20.0, "orig_start_s": 30.0}]
+    ps = pc.pieces(wav, cmap, Thresholds())
+    assert (8.5, 11.5) in _se(ps) or (8.5, 14.0) in _se(ps)
+    assert {p["range_idx"] for p in ps} == {0}
