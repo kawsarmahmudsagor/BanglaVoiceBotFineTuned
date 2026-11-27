@@ -23,7 +23,7 @@ At the same time, change clip segmentation for every video (Studio and dashboard
 | Review edits | Text edit and approve/reject. No boundary edits, merges or splits. |
 | Clip length | 15–25 s, ending on complete sentences (one or more). Applies to Studio and dashboard videos. Already-processed videos keep their clips. |
 | Sentence detection | Approach A: short VAD pieces (≤10 s), transcribe, LLM punctuate, group into clips at sentence ends. |
-| Transcription | Two models on every piece: model A = local Qwen3-ASR 0.6B fine-tune on Bengali.AI 200h, model B = local Whisper large-v3-turbo-bn fine-tune `r-854260e0` on Bengali.AI 200h (CTranslate2). The better transcript of each clip is kept (§4.6). Ties go to model B. |
+| Transcription | Two models on every piece: model A = local Qwen3-ASR 0.6B fine-tune on Bengali.AI 200h, model B = local Whisper large-v3-turbo-bn fine-tune `r-854260e0` on Bengali.AI 200h (CTranslate2). The better transcript of each clip is kept (§4.6). Model A is preferred: ties go to model A; model B is kept only when it scores more than `tie_margin` higher. |
 | LLM | Punctuation only, as today. |
 | Translation | Removed from the pipeline for every video. A clip whose transcript looks broken (the checks that used to send it to translation) is dropped with `drop_reason=bad_stt`. |
 | Export | Unchanged. Studio's Export button calls the existing per-dataset export. |
@@ -112,7 +112,7 @@ New statuses: `fetching` and `awaiting_cut`. Full list: `fetching`, `awaiting_cu
 | `piece_gap_s` | — | 0.3 (minimum pause that may split pieces) |
 | `tail_min_s` | — | 5.0 |
 | `disagree_cer` | — | 0.25 (A/B CER above this flags the clip) |
-| `tie_margin` | — | 0.05 (score gap under this is a tie; model B wins) |
+| `tie_margin` | — | 0.05 (model B is kept only when it scores more than this higher than A; ties go to A) |
 
 Stored thresholds that still hold the old defaults (2.0 / 15.0) are moved to the new defaults on startup. Values the user changed are kept.
 
@@ -192,7 +192,7 @@ Each transcript (piece or clip) gets a score in [0, 1]; 0 means broken.
   - 0.1 per repeat above 2 in `longest_repeat`;
   - for a speaking rate outside 8–20 Bangla characters per second: 0.02 per char/s outside that band, at most 0.3;
   - model B only: 0.3 when any window's compression ratio > 2.4, and 0.2 when a window was flagged by P4 and its retry was not kept.
-- Clamp to [0, 1]. Keep the higher score. If the gap is under `tie_margin`, keep model B.
+- Clamp to [0, 1]. Model A is preferred: ties go to model A; model B is kept only when it scores more than `tie_margin` higher than A. A broken A scores 0 and so still loses.
 - At clip level, compute the CER between the two texts (`bn_normalize(..., mode="asr")`, punctuation removed). Above `disagree_cer`, set `flag=disagree` and status `flagged`, so the clip goes to review with both texts shown.
 - Review: the card shows model A and model B text side by side with the existing diff view (today used for `reason="cer"`), marks the kept one, and has **Use model A** / **Use model B**. That writes the chosen model's text into `text_final` and sets `text_pick`; approval stays with the reviewer.
 - Clips without `disagree` keep status `auto` and are exported as today.
@@ -272,7 +272,7 @@ Backend (pytest, no GPU unless marked):
 - `pieces`: split at pauses, max length, hard split.
 - `cut`: range normalisation, silence gaps, time map round trip.
 - Store: column migration on an old DB, stage-mark migration, threshold migration keeps user values.
-- Selection: score rules of §4.6 (each penalty, clamp, tie to model B); piece broken only when both texts are; clip `disagree` above `disagree_cer`; "Use model A/B" patch sets `text_final` and `text_pick`.
+- Selection: score rules of §4.6 (each penalty, clamp, tie to model A); piece broken only when both texts are; clip `disagree` above `disagree_cer`; "Use model A/B" patch sets `text_final` and `text_pick`.
 - Model B windowing: `plan_windows`, `join_overlap`, `_suspicious` unit tests ported with the code; marked GPU test for the P1 token cap (§4.5).
 - Routing: broken piece excluded from grouping and splits clips; broken clip dropped with `bad_stt`; no clip reaches `pending_llm`; `fallback` stage not in `STAGES`.
 - Runner: Studio video stops at `awaiting_cut`; `/start` resumes it; dashboard video runs straight through; LLM-down path flags `unsplit`.

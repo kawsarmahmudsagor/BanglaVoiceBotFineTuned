@@ -34,9 +34,11 @@ def test_b_penalties():
     assert score(GOOD, 3.0, TH, {"max_compression": 2.0, "retry_failed": False}) == pytest.approx(1.0)
 
 
-def test_tie_goes_to_b():
-    assert pick(0.90, 0.87, TH) == "b"
-    assert pick(0.95, 0.80, TH) == "a"
+def test_tie_goes_to_a():
+    assert pick(0.87, 0.90, TH) == "a"
+    assert pick(0.90, 0.87, TH) == "a"
+    assert pick(0.80, 0.95, TH) == "b"
+    assert pick(0.0, 0.5, TH) == "b"  # broken A loses
 
 
 def test_ab_cer():
@@ -62,5 +64,5 @@ def test_select_clip_both_broken_dropped():
 
 def test_select_clip_agree_still_needs_review():
     r = select_clip(_rows(GOOD, GOOD) + _rows(OTHER, OTHER), 6.0, TH)
-    assert r["status"] == "needs_review" and r["text_pick"] == "b" and r["flag"] is None
+    assert r["status"] == "needs_review" and r["text_pick"] == "a" and r["flag"] is None
     assert r["text_a"] == GOOD + " " + OTHER

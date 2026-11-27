@@ -143,7 +143,7 @@ outputs are written, so a restart resumes where it stopped.
 | 7 | punctuate_pieces | Per piece keep the better of the A/B texts; LLM punctuation, rejected if any word changes | GPU thread + LLM |
 | 8 | group | Builds 15–25 s clips that end on a sentence (rules below) | CPU |
 | 9 | quality | DNSMOS P.835 OVRL (drop < 3.0); ECAPA speaker similarity to the video centroid (drop < 0.60) | CPU / GPU |
-| 10 | select | Clip texts from its pieces' A and B texts; score both, keep the better (ties: B); every clip not dropped goes to review (`needs_review`, never auto-accepted); CER > `disagree_cer` → `flag=disagree`; both broken → dropped `bad_stt` | CPU |
+| 10 | select | Clip texts from its pieces' A and B texts; score both, keep the better (ties go to A; B only when it scores more than `tie_margin` higher); every clip not dropped goes to review (`needs_review`, never auto-accepted); CER > `disagree_cer` → `flag=disagree`; both broken → dropped `bad_stt` | CPU |
 | 11 | punctuate | LLM punctuation of the kept clip text, words locked (`no_punct` when rejected) | GPU thread + LLM |
 | — | review | manual, in the UI | — |
 | — | export | per dataset, on demand | CPU |

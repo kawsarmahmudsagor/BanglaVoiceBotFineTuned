@@ -253,7 +253,7 @@ def test_runs_all_stages_in_order(env):
         assert dur <= th.clip_max_s + 0.2
         assert dur >= th.clip_min_s or (dur >= th.tail_min_s and c["text_final"].endswith("।"))
         assert c["range_idx"] == 0 and c["flag"] is None and c["status"] == "needs_review"
-        assert c["text_pick"] == "b" and c["cer"] == 0.0 and c["text_source"] == "stt"
+        assert c["text_pick"] == "a" and c["cer"] == 0.0 and c["text_source"] == "stt"
         assert c["text_final"] == _kept(c) + "।" and c["no_punct"] == 0
         assert c["dnsmos"] == 3.5
     assert [e["stage"] for e in bus.of("stage_done")] == list(STAGES)

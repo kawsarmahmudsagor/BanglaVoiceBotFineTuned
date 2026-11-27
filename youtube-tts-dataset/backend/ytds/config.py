@@ -25,7 +25,7 @@ class Thresholds(BaseModel):
     piece_gap_s: float = 0.3         # minimum pause that may split pieces
     tail_min_s: float = 5.0
     disagree_cer: float = 0.25       # A/B CER above this flags the clip
-    tie_margin: float = 0.05         # score gap under this is a tie; model B wins
+    tie_margin: float = 0.05         # model B is kept only if it scores more than this higher than A; otherwise A
     demucs_segment_s: float = 7.0
 
 
