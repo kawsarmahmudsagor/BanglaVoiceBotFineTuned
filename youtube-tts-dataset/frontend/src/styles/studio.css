@@ -1,0 +1,504 @@
+/*
+ * Studio at /studio. Task 1 ports the existing Studio page classes to the new tokens;
+ * Task 2 rebuilds the shell (step header, rail drawer, stages) on top of these.
+ */
+
+/* App shell */
+.studio-app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+.studio-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 56px;
+  padding: var(--sp-2) var(--sp-5);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.studio-top__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.studio-top__end {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+.studio-app__main {
+  flex: 1;
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: var(--sp-5);
+}
+
+/* Page layout: video rail + stage */
+.studio {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+}
+.studio__side {
+  display: grid;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+}
+.studio__main {
+  min-height: 420px;
+  padding: var(--sp-5);
+  border-radius: var(--r-lg);
+}
+.studio__main h2 {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-lg);
+  overflow-wrap: anywhere;
+}
+.studio__side .select {
+  width: 100%;
+  min-width: 0;
+}
+
+/* New dataset disclosure */
+.studio__new {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.studio__new summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--hit);
+  padding: 0 var(--sp-3);
+  color: var(--muted);
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+.studio__new summary::-webkit-details-marker {
+  display: none;
+}
+.studio__new summary::before {
+  content: "+";
+  width: 1ch;
+  color: var(--accent);
+  font-weight: 600;
+}
+.studio__new[open] summary::before {
+  content: "\2212";
+}
+.studio__new summary:hover {
+  color: var(--ink);
+}
+.studio__new form {
+  display: grid;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-3) var(--sp-3);
+}
+.studio__new form .btn {
+  justify-self: start;
+}
+
+/* Add by URL */
+.studio__url {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-2);
+}
+.studio__url .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.dropzone {
+  padding: var(--sp-5) var(--sp-4);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.dropzone:hover {
+  border-color: var(--muted);
+  color: var(--ink);
+}
+.dropzone--over,
+.dropzone:focus-visible {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+/* Video list */
+.studio__list {
+  display: grid;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.studio__item {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--hit);
+  padding: 10px var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.studio__item:hover {
+  background: var(--surface-2);
+}
+.studio__item[aria-current="true"] {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+.studio__item[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.studio__item > .muted {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.studio__title {
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Stage: video and processing list */
+.studio-video {
+  display: block;
+  width: 100%;
+  max-height: 62vh;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-lg);
+  background: #000;
+  object-fit: contain;
+}
+.studio-stages {
+  display: grid;
+  margin: 0 0 var(--sp-4);
+  padding: 0;
+  list-style: none;
+}
+.studio-stage {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.studio-stage:last-child {
+  border-bottom: 0;
+}
+.studio-stage .muted {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.studio-stage--done,
+.studio-stage--done .muted {
+  color: var(--ok);
+}
+
+/* Edit and preview steps */
+.studio-cut {
+  display: grid;
+  gap: var(--sp-4);
+}
+.studio-cut > .btn {
+  justify-self: start;
+}
+.studio-cut > p {
+  margin: 0;
+}
+.studio-live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  justify-self: start;
+  min-height: var(--hit);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* Segment timeline: kept segments on --surface-2, deleted ones hatched in --deleted, marigold playhead. */
+.segs {
+  display: grid;
+  gap: var(--sp-3);
+}
+.segs__bar {
+  position: relative;
+  height: 56px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+}
+.segs__seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0;
+  border: 0;
+  border-right: 2px solid var(--bg);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease);
+}
+.segs__seg:hover {
+  background: var(--surface-3);
+}
+.segs__seg:last-of-type {
+  border-right: 0;
+}
+.segs__seg--deleted,
+.segs__seg--deleted:hover {
+  background: var(--deleted-soft);
+}
+.segs__seg--selected {
+  z-index: 1;
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.segs__seg:focus-visible {
+  z-index: 2;
+  outline-offset: -2px;
+}
+.segs__del {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-inline: 1px solid var(--deleted);
+  background: repeating-linear-gradient(135deg, var(--deleted) 0 1.5px, transparent 1.5px 7px);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+/* Exact ranges bar and rows */
+.ranges {
+  display: grid;
+  gap: var(--sp-3);
+}
+.ranges > p {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.ranges__bar {
+  position: relative;
+  height: 28px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  touch-action: none;
+}
+.ranges__span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+}
+.ranges__span--deleted {
+  border-color: var(--deleted);
+  background: repeating-linear-gradient(135deg, var(--deleted-soft) 0 5px, transparent 5px 9px), var(--deleted-soft);
+}
+.ranges__edge {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 10px;
+  border-radius: 3px;
+  background: var(--accent);
+  cursor: ew-resize;
+}
+.ranges__span--deleted .ranges__edge {
+  background: var(--deleted);
+}
+.ranges__edge--start {
+  left: -5px;
+}
+.ranges__edge--end {
+  right: -5px;
+}
+/* Playhead (also used inside the segment timeline). */
+.ranges__head {
+  position: absolute;
+  z-index: 3;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.ranges__head::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px 2px 50% 50%;
+  background: var(--accent);
+}
+.ranges__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ranges__actions > .muted {
+  font-size: var(--fs-sm);
+}
+.ranges__total {
+  margin: 0 0 0 auto;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.studio-cut > .ranges__total {
+  margin: 0;
+  color: var(--ink);
+}
+.ranges__list {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ranges__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ranges__label {
+  min-width: 4.5em;
+  color: var(--deleted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.ranges__row .input {
+  width: 110px;
+}
+
+/* Edited preview player */
+.preview {
+  display: grid;
+  gap: var(--sp-2);
+}
+.preview__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.preview__scrub {
+  position: relative;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.preview__scrub input {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+}
+.preview__join {
+  position: absolute;
+  top: 50%;
+  height: 16px;
+  width: 2px;
+  margin-left: -1px;
+  transform: translateY(-50%);
+  border-radius: 1px;
+  background: var(--deleted);
+  pointer-events: none;
+}
+
+/* Review inside the Studio */
+.studio-review {
+  display: grid;
+  gap: var(--sp-4);
+}
+.studio-review__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.studio-review__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.studio-review__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.studio-review__list .btn {
+  font-family: var(--font);
+}
+.studio-review__list .btn[aria-current="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.studio-review .ds-export__status {
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .studio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .studio__main {
+    min-height: 0;
+    padding: var(--sp-4);
+  }
+}
+@media (max-width: 560px) {
+  .studio-top {
+    padding: var(--sp-2) var(--sp-4);
+  }
+  .studio-app__main {
+    padding: var(--sp-4);
+  }
+  .ranges__total {
+    margin-left: 0;
+  }
+}
