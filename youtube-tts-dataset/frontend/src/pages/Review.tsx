@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getDataset, getReview, patchClip, retryLlm } from "../api";
+import { Icon } from "../components/Icon";
 import { REASON_LABEL, ReviewCard } from "../components/ReviewCard";
 import type { ClipStatus, DatasetSummary, ReviewClip, ReviewFilters, ReviewQueue, ReviewReason, Video } from "../types";
 
@@ -110,7 +111,12 @@ export function Review({ dataset }: { dataset: DatasetSummary | null }) {
     setFilters((f) => ({ ...f, [k]: v || undefined }));
 
   if (!dataset) {
-    return <div className="panel empty">Pick a dataset above, or start one on the Jobs page, to review its clips.</div>;
+    return (
+      <div className="panel empty">
+        <Icon name="listChecks" size={28} />
+        Pick a dataset above, or start one on the Jobs page, to review its clips.
+      </div>
+    );
   }
 
   const hasPendingLlm = clips.some((c) => c.status === "pending_llm");
@@ -139,7 +145,7 @@ export function Review({ dataset }: { dataset: DatasetSummary | null }) {
 
   return (
     <>
-      <div className="review-bar">
+      <div className="panel review-bar">
         <div className="review-filters" role="group" aria-label="Filters">
           <label className="field">
             Reason
@@ -179,13 +185,15 @@ export function Review({ dataset }: { dataset: DatasetSummary | null }) {
         {hasPendingLlm && (
           <div className="review-retry">
             <button type="button" className="btn" disabled={retrying} onClick={() => void retry()}>
+              <Icon name="refresh" size={18} />
               {retrying ? "Retrying…" : "Retry LLM"}
             </button>
           </div>
         )}
         <div className="review-count" aria-live="polite">
-          <p className="num">
-            <strong>{queue?.reviewed ?? 0}</strong> reviewed, <strong>{queue?.remaining ?? 0}</strong> remaining
+          <p>
+            <strong className="num">{queue?.reviewed ?? 0}</strong> reviewed,{" "}
+            <strong className="num">{queue?.remaining ?? 0}</strong> remaining
           </p>
           <div className="bar" role="progressbar" aria-label="Reviewed" aria-valuemin={0} aria-valuemax={100}
             aria-valuenow={pct}>
@@ -202,6 +210,7 @@ export function Review({ dataset }: { dataset: DatasetSummary | null }) {
       )}
       {error && (
         <div className="banner" role="alert">
+          <Icon name="alert" />
           <p>Could not load the review queue: {error}</p>
           <button type="button" className="btn btn--small" onClick={load}>
             Try again
@@ -211,6 +220,7 @@ export function Review({ dataset }: { dataset: DatasetSummary | null }) {
 
       {queue && clips.length === 0 ? (
         <div className="panel empty">
+          <Icon name={filters.status || filters.reason || filters.video ? "listChecks" : "check"} size={28} />
           {filters.status || filters.reason || filters.video
             ? "No clips match these filters."
             : "Nothing to review. Every clip in this dataset was accepted automatically or has been reviewed. To check the automatic ones, set Status to Auto-accepted."}

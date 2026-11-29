@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { exportDataset, getStats } from "../api";
+import { CardHead } from "../components/CardHead";
+import { Icon } from "../components/Icon";
 import { formatHours, plural, summaryText, unreviewedOf, UnreviewedDialog } from "../exportHelpers";
 import type { DatasetStats, DatasetSummary } from "../types";
 import { useJobEvents } from "../useJobEvents";
@@ -89,7 +91,12 @@ export function DatasetPage({ dataset }: { dataset: DatasetSummary | null }) {
   }
 
   if (!dataset) {
-    return <div className="panel empty">Pick a dataset above to see what it holds and export it.</div>;
+    return (
+      <div className="panel empty">
+        <Icon name="database" size={28} />
+        Pick a dataset above to see what it holds and export it.
+      </div>
+    );
   }
 
   const running = exportState.status === "running";
@@ -104,6 +111,7 @@ export function DatasetPage({ dataset }: { dataset: DatasetSummary | null }) {
     <>
       {statsError && (
         <div className="banner" role="alert">
+          <Icon name="alert" />
           <p>Could not load the dataset stats: {statsError}</p>
           <button type="button" className="btn btn--small" onClick={loadStats}>
             Try again
@@ -113,13 +121,13 @@ export function DatasetPage({ dataset }: { dataset: DatasetSummary | null }) {
 
       <div className="ds-grid">
         <section className="panel ds-kept" aria-labelledby="kept-title">
-          <h2 id="kept-title">Kept for training</h2>
+          <CardHead icon="check" id="kept-title">Kept for training</CardHead>
           <p className="overall__figure num">{stats ? formatHours(stats.hours_kept) : "–"}</p>
-          <p className="muted num">{stats ? plural(stats.clips_kept, "clip") : "Loading…"}</p>
+          <p className="muted ds-kept__clips">{stats ? plural(stats.clips_kept, "clip") : "Loading…"}</p>
         </section>
 
         <section className="panel" aria-labelledby="dropped-title">
-          <h2 id="dropped-title">Not kept</h2>
+          <CardHead icon="x" id="dropped-title">Not kept</CardHead>
           <ul className="drops">
             {droppedKeys.map((k) => {
               const n = stats?.dropped[k] ?? 0;
@@ -137,7 +145,7 @@ export function DatasetPage({ dataset }: { dataset: DatasetSummary | null }) {
         </section>
 
         <section className="panel ds-splits" aria-labelledby="splits-title">
-          <h2 id="splits-title">Split preview</h2>
+          <CardHead icon="listChecks" id="splits-title">Split preview</CardHead>
           <div className="splitbar" aria-hidden="true">
             {SPLITS.map((s) => (
               <span key={s} className={`splitbar__part splitbar__part--${s}`}
@@ -153,16 +161,16 @@ export function DatasetPage({ dataset }: { dataset: DatasetSummary | null }) {
                 <th scope="col">Share</th>
               </tr>
             </thead>
-            <tbody className="num">
+            <tbody>
               {SPLITS.map((s) => (
                 <tr key={s}>
                   <th scope="row">
                     <span className={`swatch swatch--${s}`} aria-hidden="true" />
                     {s}
                   </th>
-                  <td>{stats?.splits[s].clips ?? "–"}</td>
-                  <td>{stats ? formatHours(stats.splits[s].hours) : "–"}</td>
-                  <td>{stats && splitHours > 0 ? `${Math.round((stats.splits[s].hours / splitHours) * 100)}%` : "–"}</td>
+                  <td className="num">{stats?.splits[s].clips ?? "–"}</td>
+                  <td className="num">{stats ? formatHours(stats.splits[s].hours) : "–"}</td>
+                  <td className="num">{stats && splitHours > 0 ? `${Math.round((stats.splits[s].hours / splitHours) * 100)}%` : "–"}</td>
                 </tr>
               ))}
             </tbody>
@@ -171,7 +179,7 @@ export function DatasetPage({ dataset }: { dataset: DatasetSummary | null }) {
       </div>
 
       <section className="panel ds-export" aria-labelledby="export-title">
-        <h2 id="export-title">Export</h2>
+        <CardHead icon="download" id="export-title">Export</CardHead>
         <form className="ds-export__form" onSubmit={(e: FormEvent) => {
           e.preventDefault();
           void startExport(false);
@@ -188,6 +196,7 @@ export function DatasetPage({ dataset }: { dataset: DatasetSummary | null }) {
               aria-describedby={exportError ? "export-error" : undefined} />
           </label>
           <button ref={exportBtn} type="submit" className="btn btn--primary" disabled={running || starting}>
+            <Icon name="download" size={18} />
             {running ? "Exporting…" : starting ? "Starting…" : "Export"}
           </button>
         </form>
@@ -230,38 +239,47 @@ export function DatasetPage({ dataset }: { dataset: DatasetSummary | null }) {
         )}
       </section>
 
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th scope="col">Video</th>
-              <th scope="col">Status</th>
-              <th scope="col">Clips kept</th>
-              <th scope="col">Audio kept</th>
-              <th scope="col">Not kept</th>
-            </tr>
-          </thead>
-          <tbody>
-            {stats?.videos.map((v) => (
-              <tr key={v.video_id}>
-                <td className="prow__title">
-                  <span lang="bn">{v.title || v.video_id}</span>
-                  <span className="prow__meta">{v.video_id}</span>
-                </td>
-                <td>
-                  <span className={`pill pill--${v.status}`}>{v.status}</span>
-                </td>
-                <td className="num kept">{v.clips_kept}</td>
-                <td className="num">{formatHours(v.hours_kept)}</td>
-                <td className="muted">{dropText(v.dropped)}</td>
+      <section className="card card--table" aria-labelledby="ds-videos-title">
+        <CardHead icon="film" id="ds-videos-title"
+          aside={stats ? <span className="card__count num">{stats.videos.length}</span> : undefined}>
+          Videos
+        </CardHead>
+        <div className="table-wrap table-wrap--scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                <th scope="col">Video</th>
+                <th scope="col">Status</th>
+                <th scope="col">Clips kept</th>
+                <th scope="col">Audio kept</th>
+                <th scope="col">Not kept</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {stats && stats.videos.length === 0 && (
-          <p className="empty">No videos yet. Add YouTube URLs on the Jobs page.</p>
-        )}
-      </div>
+            </thead>
+            <tbody>
+              {stats?.videos.map((v) => (
+                <tr key={v.video_id}>
+                  <td className="prow__title">
+                    <span lang="bn">{v.title || v.video_id}</span>
+                    <span className="prow__meta">{v.video_id}</span>
+                  </td>
+                  <td>
+                    <span className={`pill pill--${v.status}`}>{v.status === "skipped" ? "stopped" : v.status}</span>
+                  </td>
+                  <td className="num kept">{v.clips_kept}</td>
+                  <td className="num">{formatHours(v.hours_kept)}</td>
+                  <td className="muted">{dropText(v.dropped)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {stats && stats.videos.length === 0 && (
+            <p className="empty">
+              <Icon name="film" size={28} />
+              No videos yet. Add YouTube URLs on the Jobs page.
+            </p>
+          )}
+        </div>
+      </section>
 
       {unreviewed !== null && (
         <UnreviewedDialog count={unreviewed} onClose={closeDialog} onSkip={() => void startExport(true)} />

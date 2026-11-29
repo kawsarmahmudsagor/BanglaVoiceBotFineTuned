@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, addVideos, createDataset, deleteVideo, getHealth, retryVideo, skipVideo } from "../api";
+import { CardHead } from "../components/CardHead";
+import { Icon } from "../components/Icon";
 import { ProgressRow, formatDuration } from "../components/ProgressRow";
 import { STAGES, type AddVideosResult, type DatasetSummary, type Health, type UrlError, type VideoState } from "../types";
 import { useJobEvents } from "../useJobEvents";
@@ -140,6 +142,7 @@ export function Jobs({ dataset, onDatasetCreated, onVideosChanged }: Props) {
     <>
       {health && !health.llm_ok && (
         <div className="banner" role="alert">
+          <Icon name="alert" />
           <p>
             The LLM is not reachable. Downloads, separation and transcription keep running; punctuation and
             translation wait until it is back. Check the host and model in Settings.
@@ -152,7 +155,9 @@ export function Jobs({ dataset, onDatasetCreated, onVideosChanged }: Props) {
 
       <div className="jobs-top">
         <section className="panel" aria-labelledby="jobs-form-title">
-          <h2 id="jobs-form-title">{adding ? `Add videos to ${dataset.name}` : "New dataset"}</h2>
+          <CardHead icon={adding ? "plus" : "database"} id="jobs-form-title">
+            {adding ? `Add videos to ${dataset.name}` : "New dataset"}
+          </CardHead>
           <form className="jobs-form" onSubmit={submit}>
             {!adding && (
               <>
@@ -204,7 +209,14 @@ export function Jobs({ dataset, onDatasetCreated, onVideosChanged }: Props) {
         </section>
 
         <section className="panel overall" aria-labelledby="overall-title">
-          <h2 id="overall-title">{dataset ? dataset.name : "No dataset selected"}</h2>
+          <CardHead icon="waveform" id="overall-title"
+            aside={
+              <span className={`conn${connected ? " conn--live" : ""}`}>
+                {dataset ? (connected ? "Live" : "Reconnecting…") : "Idle"}
+              </span>
+            }>
+            {dataset ? dataset.name : "No dataset selected"}
+          </CardHead>
           <p className="overall__figure num">
             {pct}% <small>complete</small>
           </p>
@@ -212,24 +224,24 @@ export function Jobs({ dataset, onDatasetCreated, onVideosChanged }: Props) {
             aria-valuenow={pct}>
             <span className="bar__fill" style={{ width: `${pct}%` }} />
           </div>
-          <dl className="num">
-            <dt>Videos</dt>
-            <dd>
-              {count("done")} done, {count("running")} running, {count("queued")} queued
-              {count("failed") > 0 && `, ${count("failed")} failed`}
-            </dd>
-            <dt>Audio</dt>
-            <dd>{formatDuration(totalS)}</dd>
-            <dt>Clips</dt>
-            <dd>
-              {kept} kept, {dropped} dropped
-            </dd>
-            <dt>Updates</dt>
-            <dd>
-              <span className={`conn${connected ? " conn--live" : ""}`}>
-                {dataset ? (connected ? "Live" : "Reconnecting…") : "Idle"}
-              </span>
-            </dd>
+          <dl className="overall__stats">
+            <div>
+              <dt>Videos</dt>
+              <dd>
+                {count("done")} done, {count("running")} running, {count("queued")} queued
+                {count("failed") > 0 && `, ${count("failed")} failed`}
+              </dd>
+            </div>
+            <div>
+              <dt>Audio</dt>
+              <dd className="num">{formatDuration(totalS)}</dd>
+            </div>
+            <div>
+              <dt>Clips</dt>
+              <dd>
+                <span className="kept">{kept}</span> kept, {dropped} dropped
+              </dd>
+            </div>
           </dl>
         </section>
       </div>
@@ -240,46 +252,55 @@ export function Jobs({ dataset, onDatasetCreated, onVideosChanged }: Props) {
         </p>
       )}
 
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th scope="col">Video</th>
-              <th scope="col">Current stage</th>
-              <th scope="col">
-                <span className="visually-hidden">Stages: </span>
-                <span className="strip-legend" aria-hidden="true" title={STAGES.join(", ")}>
-                  {STAGES.map((s) => (
-                    <span key={s} title={s}>
-                      {s.slice(0, 3)}
-                    </span>
-                  ))}
-                </span>
-              </th>
-              <th scope="col">Kept / dropped</th>
-              <th scope="col">ETA</th>
-              <th scope="col">Status</th>
-              <th scope="col">
-                <span className="visually-hidden">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {videos.map((v) => (
-              <ProgressRow key={v.id} video={v} busy={busyVideo === v.id} onRetry={onRetry} onStop={onStop}
-                onDelete={onDelete} />
-            ))}
-          </tbody>
-        </table>
-        {videos.length === 0 && (
-          <p className="empty">
-            {dataset ? "No videos in this dataset. Paste YouTube URLs above to add some." : "Paste YouTube URLs above and press Start to build a dataset."}
-          </p>
-        )}
-      </div>
+      <section className="card card--table" aria-labelledby="videos-title">
+        <CardHead icon="film" id="videos-title" aside={<span className="card__count num">{videos.length}</span>}>
+          Videos
+        </CardHead>
+        <div className="table-wrap table-wrap--scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                <th scope="col">Video</th>
+                <th scope="col">Current stage</th>
+                <th scope="col">
+                  <span className="visually-hidden">Stages: </span>
+                  <span className="strip-legend" aria-hidden="true" title={STAGES.join(", ")}>
+                    {STAGES.map((s) => (
+                      <span key={s} title={s}>
+                        {s.slice(0, 3)}
+                      </span>
+                    ))}
+                  </span>
+                </th>
+                <th scope="col">Kept / dropped</th>
+                <th scope="col">ETA</th>
+                <th scope="col">Status</th>
+                <th scope="col">
+                  <span className="visually-hidden">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {videos.map((v) => (
+                <ProgressRow key={v.id} video={v} busy={busyVideo === v.id} onRetry={onRetry} onStop={onStop}
+                  onDelete={onDelete} />
+              ))}
+            </tbody>
+          </table>
+          {videos.length === 0 && (
+            <p className="empty">
+              <Icon name="film" size={28} />
+              {dataset ? "No videos in this dataset. Paste YouTube URLs above to add some." : "Paste YouTube URLs above and press Start to build a dataset."}
+            </p>
+          )}
+        </div>
+      </section>
 
       <details className="log">
-        <summary>Live log ({log.length})</summary>
+        <summary>
+          <Icon name="chevronRight" size={16} className="log__chev" />
+          Live log ({log.length})
+        </summary>
         <pre aria-live="off">{log.length ? log.join("\n") : "No events yet."}</pre>
       </details>
     </>

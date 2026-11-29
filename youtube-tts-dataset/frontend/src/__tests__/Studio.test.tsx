@@ -418,3 +418,18 @@ test("the rail shows approved/total for the open done video and the clip count f
   expect(item("Older one").textContent).toContain("7 clips");
   expect(item("Older one").textContent).not.toContain("approved");
 });
+
+test("the review step has one Export dataset button and the card shows the video title", async () => {
+  const clip: StudioClip = {
+    dataset_id: "d1", id: "v1_0", video_id: "v1", idx: 0, start_s: 0, end_s: 16, dnsmos: 3, speaker_sim: 0.8,
+    drop_reason: null, text_a: "a0", text_b: null, cer: null, text_en: null, text_translated: null,
+    text_final: "final0", text_source: "stt", status: "needs_review", no_punct: 0, flag: null, text_pick: "a",
+    score_a: 0.9, score_b: null, reason: "review", orig_start_s: 0, orig_end_s: 16,
+  };
+  vi.mocked(api.getVideoClips).mockResolvedValue([clip]);
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, status: "done", title: "Talk title" }]);
+  const { container } = renderStudio();
+  await waitFor(() => expect(container.querySelector(".rcard__video")?.textContent).toBe("Talk title"));
+  expect(currentStep(container)).toBe("5Review");
+  expect(screen.getAllByRole("button", { name: "Export dataset" })).toHaveLength(1);
+});

@@ -102,22 +102,39 @@
 }
 .topbar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   flex-wrap: wrap;
-  gap: var(--sp-3);
+  gap: var(--sp-3) var(--sp-5);
   margin-bottom: var(--sp-5);
+  padding-bottom: var(--sp-4);
+  border-bottom: 1px solid var(--line);
+}
+.topbar__title {
+  flex: 1 1 320px;
+  min-width: 0;
 }
 .topbar h1 {
-  margin: 0 auto 0 0;
+  margin: 0;
   font-size: var(--fs-xl);
   font-weight: 600;
+  line-height: 1.2;
   letter-spacing: -0.01em;
+}
+.topbar__title p {
+  margin: var(--sp-1) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
 }
 .topbar__picker {
   flex-direction: row;
   align-items: center;
   gap: var(--sp-3);
   color: var(--muted);
+}
+.topbar__picker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .topbar__picker .select {
   color: var(--ink);
@@ -126,6 +143,8 @@
 @media (max-width: 760px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
+    /* the nav row keeps its own height when the page is shorter than the screen */
+    align-content: start;
   }
   .nav {
     position: static;
@@ -226,20 +245,28 @@
   letter-spacing: 0;
   color: var(--muted);
 }
-.overall dl {
+.overall__stats {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px var(--sp-4);
+  gap: 0;
   margin: var(--sp-4) 0 0;
   font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
 }
-.overall dt {
-  font-family: var(--font);
-  font-weight: 400;
+.overall__stats > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: var(--sp-3);
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.overall__stats dt {
   color: var(--muted);
 }
-.overall dd {
+.overall__stats dd {
   margin: 0;
+}
+.overall .card__head .conn {
+  font-size: var(--fs-xs);
 }
 
 /* Stage strip: one cell per pipeline stage, read left to right. done --ok, active --accent, idle --surface-2. */
@@ -325,8 +352,14 @@
 .prow__actions {
   white-space: nowrap;
 }
+.prow__actions {
+  text-align: right;
+}
 .prow__actions .btn + .btn {
   margin-left: var(--sp-1);
+}
+.prow__actions .btn--icon.btn--small {
+  vertical-align: top;
 }
 .prow--skipped td {
   color: var(--muted);
@@ -346,13 +379,24 @@
 .log summary {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: var(--hit);
+  list-style: none;
   color: var(--muted);
   font-weight: 500;
   cursor: pointer;
 }
+.log summary::-webkit-details-marker {
+  display: none;
+}
 .log summary:hover {
   color: var(--ink);
+}
+.log__chev {
+  transition: transform var(--dur) var(--ease);
+}
+.log[open] .log__chev {
+  transform: rotate(90deg);
 }
 .log pre {
   max-height: 280px;
@@ -374,6 +418,7 @@
   align-items: flex-end;
   gap: var(--sp-4);
   margin-bottom: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
 }
 .review-filters {
   display: flex;
@@ -607,7 +652,7 @@
 /* Settings page */
 .settings {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 26vw, 340px);
   gap: var(--sp-4);
   align-items: start;
 }
@@ -647,20 +692,30 @@
 .test-result--fail {
   color: var(--danger);
 }
+/* Save stays reachable while scrolling a long form. */
 .settings__save {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
+  margin: 0 calc(-1 * var(--sp-2));
+  padding: var(--sp-3) var(--sp-2);
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(8px);
   font-size: var(--fs-sm);
 }
 .settings-inline {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--sp-2);
 }
 .settings-inline .field {
-  flex: 1;
+  flex: 1 1 160px;
   min-width: 0;
 }
 .settings-hint {
@@ -681,7 +736,7 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-@media (max-width: 960px) {
+@media (max-width: 899px) {
   .settings {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -689,5 +744,28 @@
 @media (max-width: 560px) {
   .settings-pair {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+.settings-pair .select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.ds-kept__clips {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 560px) {
+  .review-filters {
+    display: grid;
+    width: 100%;
+    margin-right: 0;
+  }
+  .review-filters .select {
+    width: 100%;
+    min-width: 0;
+  }
+  .review-count {
+    flex: 1 1 100%;
+    min-width: 0;
   }
 }

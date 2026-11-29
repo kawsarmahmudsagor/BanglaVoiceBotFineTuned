@@ -9,11 +9,11 @@ import { THEME_ICON, useTheme } from "./useTheme";
 
 // Hash routes: the backend serves dist with StaticFiles(html=True), which 404s on deep paths.
 const PAGES = [
-  { path: "jobs", label: "Jobs", icon: "list" },
-  { path: "review", label: "Review", icon: "listChecks" },
-  { path: "dataset", label: "Dataset", icon: "database" },
-  { path: "settings", label: "Settings", icon: "settings" },
-] as const satisfies readonly { path: string; label: string; icon: IconName }[];
+  { path: "jobs", label: "Jobs", icon: "list", blurb: "Add YouTube videos and follow every video through the pipeline." },
+  { path: "review", label: "Review", icon: "listChecks", blurb: "Check flagged clips across the whole dataset." },
+  { path: "dataset", label: "Dataset", icon: "database", blurb: "What the dataset holds, how it splits, and the export." },
+  { path: "settings", label: "Settings", icon: "settings", blurb: "Quality thresholds, models, the LLM and YouTube cookies." },
+] as const satisfies readonly { path: string; label: string; icon: IconName; blurb: string }[];
 type PagePath = (typeof PAGES)[number]["path"];
 
 export function currentPage(): PagePath {
@@ -45,7 +45,7 @@ export function App() {
   const page = useHashPage();
   const [theme, cycleTheme] = useTheme();
   const { datasets, dataset, selectDataset, reloadDatasets, onDatasetCreated, loadError } = useDatasets();
-  const title = PAGES.find((p) => p.path === page)!.label;
+  const current = PAGES.find((p) => p.path === page)!;
 
   return (
     <div className="shell">
@@ -80,9 +80,15 @@ export function App() {
       </nav>
       <main className="main">
         <header className="topbar">
-          <h1>{title}</h1>
+          <div className="topbar__title">
+            <h1>{current.label}</h1>
+            <p>{current.blurb}</p>
+          </div>
           <label className="field topbar__picker">
-            Dataset
+            <span className="topbar__picker-label">
+              <Icon name="database" size={16} />
+              Dataset
+            </span>
             <select
               className="select"
               value={dataset?.id ?? ""}

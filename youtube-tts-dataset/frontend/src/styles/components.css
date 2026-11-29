@@ -446,6 +446,41 @@ input[type="checkbox"] {
 .card__head h2 {
   margin: 0 auto 0 0;
 }
+/* Icon tile in a card head: a quiet square that ties dashboard cards to the Studio's rail and steps. */
+.card__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--accent);
+}
+.card__count {
+  min-width: 28px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+/* A card whose body is a table: the table runs edge to edge under the head. */
+.card--table {
+  padding: 0;
+  overflow: hidden;
+}
+.card--table > .card__head {
+  margin: 0;
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--line);
+}
+.card--table > .table-wrap {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
 
 /* Banner: page-level problem with an action. */
 .banner {
@@ -645,6 +680,11 @@ input[type="checkbox"] {
   border-radius: var(--r-md);
   background: var(--surface);
 }
+/* Long tables scroll inside themselves so the header row stays in view. */
+.table-wrap--scroll {
+  max-height: max(360px, calc(100vh - 220px));
+  overflow: auto;
+}
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -653,6 +693,7 @@ input[type="checkbox"] {
 .table th {
   position: sticky;
   top: 0;
+  z-index: 1;
   padding: 10px var(--sp-3);
   border-bottom: 1px solid var(--line);
   background: var(--surface);
@@ -668,7 +709,8 @@ input[type="checkbox"] {
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
-.table tr:last-child td {
+.table tr:last-child td,
+.table tr:last-child th {
   border-bottom: 0;
 }
 .table tbody tr {
@@ -676,6 +718,9 @@ input[type="checkbox"] {
 }
 .table tbody tr:hover {
   background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+.table tbody tr:hover td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .table--compact th,
 .table--compact td {

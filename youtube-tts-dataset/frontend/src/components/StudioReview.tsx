@@ -70,15 +70,20 @@ interface Props {
   videoId: string;
   /** Called with the approved/total counts whenever the loaded clips change. */
   onCounts?: (counts: ReviewCounts) => void;
-  /** Opens the Studio's Export step instead of exporting from here. */
-  onExport?: () => void;
+  /** Title shown on the review card (falls back to the video id). */
+  videoTitle?: string | null;
+  /**
+   * Show the export button, its progress and the unreviewed dialog here. The Studio passes false: its top bar
+   * owns the export, so the review step does not show a second button.
+   */
+  inlineExport?: boolean;
 }
 
 /**
  * The clips of one video: filter chips with counts, the open clip's ReviewCard, and a grid of clip tiles.
  * Each clip is approved by hand; there is no bulk approve.
  */
-export function StudioReview({ datasetId, videoId, onCounts, onExport }: Props) {
+export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineExport = true }: Props) {
   const [clips, setClips] = useState<StudioClip[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter | null>(null);
@@ -86,8 +91,8 @@ export function StudioReview({ datasetId, videoId, onCounts, onExport }: Props) 
   const [exportError, setExportError] = useState<string | null>(null);
   const [unreviewed, setUnreviewed] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
-  // with onExport the Studio owns the export, so no second events socket here
-  const { exportState, markExportStarted } = useJobEvents(onExport ? null : datasetId);
+  // without the inline export the Studio owns it, so no second events socket here
+  const { exportState, markExportStarted } = useJobEvents(inlineExport ? datasetId : null);
   const exportBtn = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const tilesRef = useRef<HTMLUListElement>(null);
@@ -185,11 +190,13 @@ export function StudioReview({ datasetId, videoId, onCounts, onExport }: Props) 
             </button>
           ))}
         </div>
-        <button ref={exportBtn} type="button" className="btn btn--small studio-review__export"
-          disabled={running || starting} onClick={onExport ?? (() => void startExport(false))}>
-          <Icon name="download" size={18} />
-          Export dataset
-        </button>
+        {inlineExport && (
+          <button ref={exportBtn} type="button" className="btn btn--small studio-review__export"
+            disabled={running || starting} onClick={() => void startExport(false)}>
+            <Icon name="download" size={18} />
+            Export dataset
+          </button>
+        )}
       </div>
 
       {clips !== null && reviewable > 0 && (
@@ -278,7 +285,7 @@ export function StudioReview({ datasetId, videoId, onCounts, onExport }: Props) 
                 )}
               </div>
             ) : (
-              <ReviewCard key={current.id} clip={toReviewClip(current)!}
+              <ReviewCard key={current.id} clip={toReviewClip(current)!} videoTitle={videoTitle}
                 onApprove={async (text) =>
                   replace(merge(current, await patchClip(datasetId, current.id, { text_final: text, status: "approved" })))}
                 onReject={async () =>

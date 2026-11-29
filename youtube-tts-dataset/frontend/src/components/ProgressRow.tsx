@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { STAGES, type Stage, type VideoState } from "../types";
 
 /** Stages whose progress counts clips (n/N); the others report a percentage. */
@@ -97,12 +98,14 @@ export function ProgressRow({ video: v, onRetry, onStop, onDelete, busy = false 
         {v.status === "failed" && (
           <button type="button" className="btn btn--small" disabled={busy} aria-label={`Retry ${title}`}
             onClick={() => onRetry(v.id)}>
+            <Icon name="refresh" size={16} />
             Retry
           </button>
         )}
         {v.status === "skipped" && (
           <button type="button" className="btn btn--small" disabled={busy} aria-label={`Resume ${title}`}
             onClick={() => onRetry(v.id)}>
+            <Icon name="play" size={16} />
             Resume
           </button>
         )}
@@ -110,12 +113,13 @@ export function ProgressRow({ video: v, onRetry, onStop, onDelete, busy = false 
           <button type="button" className="btn btn--small" disabled={busy} aria-label={`Stop ${title}`}
             title="Stops the running stage now; Resume continues from the last finished stage"
             onClick={() => onStop(v.id)}>
+            <Icon name="stop" size={16} />
             Stop
           </button>
         )}
-        <button type="button" className="btn btn--small btn--danger" disabled={busy} aria-label={`Delete ${title}`}
-          onClick={() => onDelete(v.id)}>
-          Delete
+        <button type="button" className="btn btn--small btn--icon btn--danger" disabled={busy} aria-label={`Delete ${title}`}
+          title="Delete" onClick={() => onDelete(v.id)}>
+          <Icon name="trash" size={16} />
         </button>
       </td>
     </tr>

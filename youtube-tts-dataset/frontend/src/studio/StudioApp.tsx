@@ -301,7 +301,8 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
             datasetId={dataset.id}
             videoId={id}
             onCounts={(c) => setReviewCounts({ id, ...c })}
-            onExport={() => setWantExport(true)}
+            videoTitle={current.title}
+            inlineExport={false}
           />
         )}
         {step === "export" && <ExportPanel dataset={dataset} onBack={() => setWantExport(false)} />}
