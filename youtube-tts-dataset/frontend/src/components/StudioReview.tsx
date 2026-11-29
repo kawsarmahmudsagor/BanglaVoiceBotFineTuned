@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exportDataset, getVideoClips, patchClip } from "../api";
-import { summaryText, unreviewedOf, UnreviewedDialog } from "../pages/Dataset";
+import { summaryText, unreviewedOf, UnreviewedDialog } from "../exportHelpers";
 import type { ClipFlag, ReviewClip, StudioClip } from "../types";
 import { useJobEvents } from "../useJobEvents";
-import { ReviewCard } from "./ReviewCard";
+import { Icon } from "./Icon";
+import { ReviewCard, STATUS_LABEL } from "./ReviewCard";
 
 type Filter = "needs" | "all" | "approved" | "rejected" | "dropped";
 
@@ -28,13 +29,13 @@ const PREDICATE: Record<Filter, (c: StudioClip) => boolean> = {
   dropped: (c) => c.status === "dropped",
 };
 const LABEL: Record<Filter, string> = {
-  needs: "Needs attention",
+  needs: "Needs review",
   all: "All",
   approved: "Approved",
   rejected: "Rejected",
   dropped: "Dropped",
 };
-const ORDER: Filter[] = ["needs", "all", "approved", "rejected", "dropped"];
+const ORDER: Filter[] = ["needs", "approved", "rejected", "dropped", "all"];
 
 /** Seconds as m:ss.s (truncated to a tenth). */
 export function formatOrig(s: number): string {
@@ -52,7 +53,32 @@ function errText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
 
-export function StudioReview({ datasetId, videoId }: { datasetId: string; videoId: string }) {
+/** The text a tile previews: the final text, else the picked model's text. */
+function previewText(c: StudioClip): string {
+  return c.text_final ?? (c.text_pick === "b" ? c.text_b : c.text_a) ?? "";
+}
+
+export interface ReviewCounts {
+  /** Approved clips of the video. */
+  approved: number;
+  /** Clips that can be reviewed (all but the dropped ones). */
+  total: number;
+}
+
+interface Props {
+  datasetId: string;
+  videoId: string;
+  /** Called with the approved/total counts whenever the loaded clips change. */
+  onCounts?: (counts: ReviewCounts) => void;
+  /** Opens the Studio's Export step instead of exporting from here. */
+  onExport?: () => void;
+}
+
+/**
+ * The clips of one video: filter chips with counts, the open clip's ReviewCard, and a grid of clip tiles.
+ * Each clip is approved by hand; there is no bulk approve.
+ */
+export function StudioReview({ datasetId, videoId, onCounts, onExport }: Props) {
   const [clips, setClips] = useState<StudioClip[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter | null>(null);
@@ -60,8 +86,12 @@ export function StudioReview({ datasetId, videoId }: { datasetId: string; videoI
   const [exportError, setExportError] = useState<string | null>(null);
   const [unreviewed, setUnreviewed] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
-  const { exportState, markExportStarted } = useJobEvents(datasetId);
+  // with onExport the Studio owns the export, so no second events socket here
+  const { exportState, markExportStarted } = useJobEvents(onExport ? null : datasetId);
   const exportBtn = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const tilesRef = useRef<HTMLUListElement>(null);
+  const scrollTo = useRef<"card" | "tile" | null>(null);
 
   const load = useCallback(() => {
     setLoadError(null);
@@ -77,9 +107,27 @@ export function StudioReview({ datasetId, videoId }: { datasetId: string; videoI
     for (const f of ORDER) out[f] = (clips ?? []).filter(PREDICATE[f]).length;
     return out;
   }, [clips]);
+  const reviewable = clips ? clips.length - counts.dropped : 0;
+
+  const countsRef = useRef(onCounts);
+  countsRef.current = onCounts;
+  useEffect(() => {
+    if (clips) countsRef.current?.({ approved: counts.approved, total: reviewable });
+  }, [clips, counts.approved, reviewable]);
+
   const active: Filter = filter ?? (counts.needs > 0 ? "needs" : "all");
   const shown = useMemo(() => (clips ?? []).filter(PREDICATE[active]), [clips, active]);
   const current = shown.find((c) => c.id === selected) ?? shown[0] ?? null;
+
+  // keep what the reviewer looks at on screen: the card after a tile click, the tile after J/K
+  useEffect(() => {
+    const where = scrollTo.current;
+    scrollTo.current = null;
+    if (!where || !current) return;
+    const el =
+      where === "card" ? cardRef.current : tilesRef.current?.querySelector<HTMLElement>(`[data-clip="${current.id}"]`);
+    el?.scrollIntoView?.({ block: "nearest" });
+  }, [current]);
 
   function replace(updated: Partial<StudioClip> & { id: string }) {
     setClips((cs) => cs && cs.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
@@ -94,7 +142,14 @@ export function StudioReview({ datasetId, videoId }: { datasetId: string; videoI
     if (!current) return;
     const i = shown.findIndex((c) => c.id === current.id);
     const n = shown[Math.min(shown.length - 1, Math.max(0, i + d))];
-    if (n) setSelected(n.id);
+    if (n) {
+      scrollTo.current = "tile";
+      setSelected(n.id);
+    }
+  }
+  function open(id: string) {
+    scrollTo.current = "card";
+    setSelected(id);
   }
 
   async function startExport(skip: boolean) {
@@ -116,23 +171,38 @@ export function StudioReview({ datasetId, videoId }: { datasetId: string; videoI
   const running = exportState.status === "running";
   const pct = exportState.total > 0 ? Math.round((exportState.done / exportState.total) * 100) : 0;
   const readOnly = current != null && (current.status === "dropped" || current.status == null);
+  const position = current ? shown.findIndex((c) => c.id === current.id) + 1 : 0;
 
   return (
     <section className="studio-review" data-video-id={videoId} aria-label="Review clips">
       <div className="studio-review__bar">
         <div className="studio-review__filters" role="group" aria-label="Filter clips">
           {ORDER.map((f) => (
-            <button key={f} type="button" className={`btn btn--small${f === active ? " btn--primary" : ""}`}
-              aria-pressed={f === active} onClick={() => setFilter(f)}>
-              {`${LABEL[f]} (${counts[f]})`}
+            <button key={f} type="button" className="chip" aria-pressed={f === active}
+              aria-label={`${LABEL[f]} (${counts[f]})`} onClick={() => setFilter(f)}>
+              <span>{LABEL[f]}</span>
+              <span className="chip__count">{counts[f]}</span>
             </button>
           ))}
         </div>
-        <button ref={exportBtn} type="button" className="btn btn--primary" disabled={running || starting}
-          onClick={() => void startExport(false)}>
+        <button ref={exportBtn} type="button" className="btn btn--small studio-review__export"
+          disabled={running || starting} onClick={onExport ?? (() => void startExport(false))}>
+          <Icon name="download" size={18} />
           Export dataset
         </button>
       </div>
+
+      {clips !== null && reviewable > 0 && (
+        <div className="studio-review__progress">
+          <span className="bar bar--thin bar--ok" aria-hidden="true">
+            <span className="bar__fill" style={{ width: `${Math.round((counts.approved / reviewable) * 100)}%` }} />
+          </span>
+          <span className="muted">
+            <span className="num">{counts.approved}</span> of <span className="num">{reviewable}</span> approved
+          </span>
+        </div>
+      )}
+
       {exportError && (
         <p className="notice notice--error" role="alert">
           {exportError}
@@ -174,50 +244,87 @@ export function StudioReview({ datasetId, videoId }: { datasetId: string; videoI
         </div>
       )}
       {clips === null && !loadError && <p className="muted">Loading clips…</p>}
-      {clips !== null && shown.length === 0 && <p className="empty">No clips in this filter.</p>}
-
-      <ul className="studio-review__list">
-        {shown.map((c) => (
-          <li key={c.id}>
-            <button type="button" className="btn btn--small" aria-current={current?.id === c.id}
-              onClick={() => setSelected(c.id)}>
-              <span className="num">{`${formatOrig(c.orig_start_s)}–${formatOrig(c.orig_end_s)}`}</span>
-              {c.flag && <span className="pill">{FLAG_LABEL[c.flag]}</span>}
-              {c.status && <span className={`pill pill--${c.status}`}>{c.status}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-
-      {current && readOnly && (
-        <div className="panel">
-          {current.status === "dropped" ? (
-            <p>
-              Dropped: <strong>{DROP_LABEL[current.drop_reason ?? ""] ?? current.drop_reason ?? "unknown reason"}</strong>
-            </p>
-          ) : (
-            <p className="muted">Processing…</p>
-          )}
-          {current.text_a && (
-            <p lang="bn" className="muted">
-              {current.text_a}
-            </p>
-          )}
+      {clips !== null && shown.length === 0 && (
+        <div className="empty studio-review__empty">
+          <Icon name="listChecks" size={28} />
+          <p>No clips in this filter.</p>
         </div>
       )}
-      {current && !readOnly && (
-        <ReviewCard key={current.id} clip={toReviewClip(current)!}
-          onApprove={async (text) =>
-            replace(merge(current, await patchClip(datasetId, current.id, { text_final: text, status: "approved" })))}
-          onReject={async () =>
-            replace(merge(current, await patchClip(datasetId, current.id, { status: "rejected" })))}
-          onEdit={async (text) => {
-            // only text_final: a late response must not write an older status back
-            const r = await patchClip(datasetId, current.id, { text_final: text });
-            replace({ id: current.id, text_final: r.text_final });
-          }}
-          onSwapped={(r) => replace(merge(current, r))}
-          onNext={() => step(1)} onPrev={() => step(-1)} />
+
+      {current && (
+        <div className="studio-review__grid">
+          <div className="studio-review__card" ref={cardRef}>
+            <p className="studio-review__pos muted">
+              Clip <span className="num">{position}</span> of <span className="num">{shown.length}</span>
+              {active !== "all" && <> in {LABEL[active].toLowerCase()}</>}
+            </p>
+            {readOnly ? (
+              <div className="panel rcard rcard--readonly">
+                {current.status === "dropped" ? (
+                  <p className="rcard__dropped">
+                    <Icon name="x" size={18} />
+                    <span>
+                      Dropped:{" "}
+                      <strong>{DROP_LABEL[current.drop_reason ?? ""] ?? current.drop_reason ?? "unknown reason"}</strong>
+                    </span>
+                  </p>
+                ) : (
+                  <p className="muted">Processing…</p>
+                )}
+                {current.text_a && (
+                  <p lang="bn" className="rcard__readonly-text">
+                    {current.text_a}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <ReviewCard key={current.id} clip={toReviewClip(current)!}
+                onApprove={async (text) =>
+                  replace(merge(current, await patchClip(datasetId, current.id, { text_final: text, status: "approved" })))}
+                onReject={async () =>
+                  replace(merge(current, await patchClip(datasetId, current.id, { status: "rejected" })))}
+                onEdit={async (text) => {
+                  // only text_final: a late response must not write an older status back
+                  const r = await patchClip(datasetId, current.id, { text_final: text });
+                  replace({ id: current.id, text_final: r.text_final });
+                }}
+                onSwapped={(r) => replace(merge(current, r))}
+                onNext={() => step(1)} onPrev={() => step(-1)} />
+            )}
+          </div>
+
+          <ul className="studio-review__tiles" ref={tilesRef} aria-label="Clips">
+            {shown.map((c) => {
+              const text = previewText(c);
+              return (
+                <li key={c.id}>
+                  <button type="button" className={`rtile${c.status ? ` rtile--${c.status}` : ""}`} data-clip={c.id}
+                    aria-current={current.id === c.id} onClick={() => open(c.id)}>
+                    <span className="rtile__top">
+                      <span className="num rtile__time">{`${formatOrig(c.orig_start_s)}–${formatOrig(c.orig_end_s)}`}</span>
+                      {c.text_pick && (
+                        <span className={`rtile__model rtile__model--${c.text_pick}`}>
+                          <span className="visually-hidden">Model </span>
+                          {c.text_pick.toUpperCase()}
+                        </span>
+                      )}
+                      {c.status && <span className={`pill pill--${c.status}`}>{STATUS_LABEL[c.status]}</span>}
+                    </span>
+                    <span className="rtile__text" lang="bn">
+                      {text || <span className="muted">No text</span>}
+                    </span>
+                    {c.flag && (
+                      <span className="rtile__flag">
+                        <Icon name="alert" size={14} />
+                        {FLAG_LABEL[c.flag]}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
 
       {unreviewed !== null && (

@@ -135,17 +135,17 @@ test("word diff marks tokens only in A and only in B", () => {
   expect(b.filter((t) => t.changed).map((t) => t.text)).toEqual(["খেয়েছি"]);
 });
 
-test("a clip without text_pick shows no swap buttons and no kept pill", () => {
+test("a clip without text_pick shows no swap buttons and no in-use marker", () => {
   setup();
-  expect(screen.queryByRole("button", { name: "Use model A" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Use model B" })).toBeNull();
-  expect(screen.queryByText("kept")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use model A text" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use model B text" })).toBeNull();
+  expect(screen.queryByText("in use")).toBeNull();
 });
 
 test("Use model B is disabled when model B has no text", () => {
   setup({ ...base, text_pick: "a", text_b: null });
-  expect((screen.getByRole("button", { name: "Use model B" }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole("button", { name: "Use model A" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole("button", { name: "Use model B text" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Use model A text" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 test("a new-pipeline clip with no final text shows the picked model's text", () => {

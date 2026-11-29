@@ -689,17 +689,23 @@ input[type="checkbox"] {
   font-weight: 500;
 }
 
-/* Review card (dashboard Review page and Studio review share it). */
+/* Review card (dashboard Review page and Studio review share it).
+   The final Bangla text is the hero: serif, 20px, in a quiet well. Model A is marigold, model B sky.
+   --rc-bg / --rc-well let a host (the Studio stage is already a surface) flip card and well. */
 .rcard {
+  --rc-bg: var(--surface);
+  --rc-well: var(--bg);
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
   padding: var(--sp-5);
+  background: var(--rc-bg);
 }
 .rcard__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--sp-2) var(--sp-3);
 }
 .rcard__title {
@@ -707,41 +713,69 @@ input[type="checkbox"] {
   margin-right: auto;
 }
 .rcard .rcard__title h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--sp-2);
   margin: 0;
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.35;
 }
-.rcard__title h2 .muted {
+.rcard__time {
   font-size: var(--fs-sm);
-  font-weight: 400;
+  color: var(--muted);
 }
-.rcard__video {
-  display: block;
+.rcard__sep {
+  color: var(--line-strong);
+}
+.rcard__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--sp-4);
+  margin-top: 2px;
   font-size: var(--fs-xs);
   color: var(--muted);
-  overflow-wrap: anywhere;
+}
+.rcard__video {
+  max-width: 32ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rcard__metrics {
   display: flex;
-  gap: var(--sp-5);
+  flex-wrap: wrap;
+  gap: 2px var(--sp-3);
   margin: 0;
-  font-size: var(--fs-sm);
+}
+.rcard__metrics div {
+  display: flex;
+  gap: 5px;
 }
 .rcard__metrics dt {
-  font-family: var(--font);
-  font-size: var(--fs-xs);
   font-weight: 400;
-  color: var(--muted);
 }
 .rcard__metrics dd {
   margin: 0;
+  color: var(--ink);
+}
+.rcard__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .rcard__player {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
+  padding: 6px var(--sp-3) 6px 6px;
+  border-radius: 999px;
+  background: var(--rc-well);
+}
+.rcard__player .wave {
+  height: 48px;
 }
 .wave {
   position: relative;
@@ -762,90 +796,49 @@ input[type="checkbox"] {
   font-size: var(--fs-xs);
   color: var(--muted);
 }
-.rcard__compare {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-}
-.rcard__compare section {
-  min-width: 0;
-  padding: var(--sp-3) var(--sp-4);
-}
-.rcard__compare section + section {
-  border-left: 1px solid var(--line);
-}
-.rcard__compare h3 {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin: 0 0 var(--sp-2);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  color: var(--muted);
-}
-.rcard__compare p {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: 18px;
-  line-height: 1.75;
-  overflow-wrap: anywhere;
-}
-.rcard__compare p[lang="en"] {
-  font-family: var(--font);
-  font-size: var(--fs-md);
-}
-.rcard__compare--translated {
-  border-color: color-mix(in srgb, var(--model-b) 45%, var(--line));
-}
-.diff {
-  padding: 1px 2px;
-  border-radius: 3px;
-  color: inherit;
-  text-decoration: underline 2px;
-  text-underline-offset: 6px;
-}
-.diff--a {
-  background: var(--accent-soft);
-  text-decoration-color: var(--model-a);
-}
-.diff--b {
-  background: var(--model-b-soft);
-  text-decoration-color: var(--model-b);
-}
-.rcard__swap {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2) var(--sp-3);
-}
-.rcard__swap .field__hint {
-  margin: 0;
-  font-size: var(--fs-xs);
-}
-.rcard__note {
-  margin: 0;
-  padding: var(--sp-2) var(--sp-3);
-  border-left: 3px solid var(--warn);
-  border-radius: 0 var(--r-sm) var(--r-sm) 0;
-  background: var(--warn-soft);
-  font-size: var(--fs-sm);
+
+/* The hero: final text, editable, set in the transcript serif. */
+.rcard__final {
+  gap: 6px;
 }
 .rcard__final-label {
   display: flex;
   align-items: baseline;
   gap: var(--sp-3);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--muted);
 }
-.rcard__final .textarea {
-  min-height: 96px;
+.rcard__text {
+  display: block;
+  width: 100%;
+  min-height: calc(2lh + 2 * var(--sp-3));
+  field-sizing: content;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--rc-well);
+  color: var(--ink);
   font-family: var(--font-serif);
   font-size: var(--fs-transcript);
+  font-weight: 400;
   line-height: 1.7;
+  resize: vertical;
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.rcard__text:hover {
+  border-color: var(--line);
+}
+.rcard__text:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.rcard__text[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 .rcard__save {
-  font-size: var(--fs-xs);
   font-weight: 400;
-  color: var(--muted);
 }
 .rcard__save--saved {
   color: var(--ok);
@@ -856,32 +849,181 @@ input[type="checkbox"] {
 .rcard .rcard__error {
   margin: calc(-1 * var(--sp-2)) 0 0;
 }
+
+/* Model A / B side by side, each marked by its colour rule. */
+.rcard__compare {
+  display: grid;
+  gap: var(--sp-3);
+}
+.rcard__compare--two {
+  grid-template-columns: 1fr 1fr;
+}
+.rcard__src {
+  min-width: 0;
+  padding: var(--sp-1) 0 var(--sp-1) var(--sp-3);
+  border-left: 3px solid var(--line);
+}
+.rcard__src--a {
+  border-left-color: var(--model-a);
+}
+.rcard__src--b {
+  border-left-color: var(--model-b);
+}
+.rcard__src h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 2px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+.rcard__src--a h3 {
+  color: var(--model-a);
+}
+.rcard__src--b h3 {
+  color: var(--model-b);
+}
+.rcard__inuse {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.rcard__src--a .rcard__inuse {
+  background: var(--accent-soft);
+}
+.rcard__src--b .rcard__inuse {
+  background: var(--model-b-soft);
+}
+.rcard__src p {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 1.75;
+  color: color-mix(in srgb, var(--ink) 88%, var(--muted));
+  overflow-wrap: anywhere;
+}
+.rcard__src p[lang="en"] {
+  font-family: var(--font);
+  font-size: var(--fs-md);
+}
+.rcard__compare--translated .rcard__src {
+  border-left-color: color-mix(in srgb, var(--model-b) 45%, var(--line));
+}
+/* words only one model heard: a soft wash in that model's colour */
+.diff {
+  padding: 1px 3px;
+  border-radius: 4px;
+  color: var(--ink);
+}
+.diff--a {
+  background: var(--accent-soft);
+}
+.diff--b {
+  background: var(--model-b-soft);
+}
+.rcard__swap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: calc(-1 * var(--sp-1));
+}
+.rcard__use::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--model-a);
+}
+.rcard__use--b::before {
+  background: var(--model-b);
+}
+.rcard__use:disabled::before {
+  background: var(--line-strong);
+}
+.rcard__swap .field__hint {
+  margin: 0 0 0 var(--sp-1);
+  font-size: var(--fs-xs);
+}
+.rcard__note {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-left: 3px solid var(--warn);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  background: var(--warn-soft);
+  font-size: var(--fs-sm);
+}
+
+/* Decide: approve (filled ok), reject (quiet danger), then J/K. */
 .rcard__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--sp-2);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.rcard__approve {
+  min-width: 140px;
+}
+.rcard__reject {
+  color: var(--danger);
+}
+.rcard__reject:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .rcard__nav {
   display: flex;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
   margin-left: auto;
 }
 .rcard__hint {
-  margin: 0;
+  margin: calc(-1 * var(--sp-2)) 0 0;
   font-size: var(--fs-xs);
+}
+
+/* A dropped or still-processing clip: read only. */
+.rcard--readonly {
+  gap: var(--sp-3);
+}
+.rcard__dropped {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+}
+.rcard__dropped .icon {
+  color: var(--danger);
+}
+.rcard__readonly-text {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+@container (max-width: 560px) {
+  .rcard__compare--two {
+    grid-template-columns: 1fr;
+  }
+  .rcard__nav {
+    margin-left: 0;
+  }
+  .rcard__approve {
+    flex: 1;
+  }
 }
 @media (max-width: 640px) {
   .rcard {
     padding: var(--sp-4);
   }
-  .rcard__compare {
-    grid-template-columns: 1fr;
-  }
-  .rcard__compare section + section {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-  .rcard__nav {
-    margin-left: 0;
+  .rcard__hint {
+    display: none;
   }
 }

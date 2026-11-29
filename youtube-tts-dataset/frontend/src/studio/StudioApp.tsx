@@ -11,12 +11,12 @@ import {
 } from "../api";
 import { Icon } from "../components/Icon";
 import { formatDuration } from "../components/ProgressRow";
-import { StudioReview } from "../components/StudioReview";
+import { StudioReview, type ReviewCounts } from "../components/StudioReview";
 import { STAGES, type DatasetSummary, type StudioVideo, type VideoState } from "../types";
 import { useDatasets } from "../useDatasets";
 import { useJobEvents } from "../useJobEvents";
 import { EditStage } from "./EditStage";
-import { ExportPlaceholder } from "./StagePlaceholders";
+import { ExportPanel } from "./ExportPanel";
 import { PrepareProgress } from "./PrepareProgress";
 import { prepareState } from "./progressModel";
 import { StepHeader } from "./StepHeader";
@@ -67,6 +67,8 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
   const [upload, setUpload] = useState<Upload | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(false);
+  // approved/total of the open done video, reported by StudioReview once its clips are loaded
+  const [reviewCounts, setReviewCounts] = useState<(ReviewCounts & { id: string }) | null>(null);
 
   const seq = useRef(0);
   const datasetRef = useRef<string | null>(datasetId);
@@ -92,6 +94,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
     setMessage(null);
     setUpload(null);
     setActionError(null);
+    setReviewCounts(null);
     void reload();
   }, [reload]);
 
@@ -292,8 +295,16 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
             onRetry={() => void act(() => retryVideo(dataset.id, id))}
           />
         )}
-        {step === "review" && <StudioReview datasetId={dataset.id} videoId={id} />}
-        {step === "export" && <ExportPlaceholder onBack={() => setWantExport(false)} />}
+        {step === "review" && (
+          <StudioReview
+            key={id}
+            datasetId={dataset.id}
+            videoId={id}
+            onCounts={(c) => setReviewCounts({ id, ...c })}
+            onExport={() => setWantExport(true)}
+          />
+        )}
+        {step === "export" && <ExportPanel dataset={dataset} onBack={() => setWantExport(false)} />}
         {actionError && (
           <p className="notice notice--error" role="alert">
             {actionError}
@@ -332,6 +343,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
           rows={rows}
           selected={selected}
           liveById={liveById}
+          reviewCounts={reviewCounts}
           onSelect={selectVideo}
           enabled={dataset !== null}
           busy={busy}

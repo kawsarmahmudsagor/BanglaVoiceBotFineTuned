@@ -37,9 +37,9 @@ beforeEach(() => {
   vi.mocked(api.getVideoClips).mockResolvedValue(clips);
 });
 
-test("filters count clips and default to Needs attention", async () => {
+test("filters count clips and default to Needs review", async () => {
   render(<StudioReview datasetId="d1" videoId="v1" />);
-  await screen.findByRole("button", { name: "Needs attention (2)" });
+  await screen.findByRole("button", { name: "Needs review (2)" });
   expect(screen.getByRole("button", { name: "All (6)" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Approved (1)" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Rejected (1)" })).toBeTruthy();
@@ -54,7 +54,7 @@ test("filters count clips and default to Needs attention", async () => {
 test("a new-pipeline clip waiting for review shows Needs review and counts as attention", async () => {
   vi.mocked(api.getVideoClips).mockResolvedValue([mk(0, { status: "needs_review", reason: "review" }), clips[3]]);
   render(<StudioReview datasetId="d1" videoId="v1" />);
-  await screen.findByRole("button", { name: "Needs attention (1)" });
+  await screen.findByRole("button", { name: "Needs review (1)" });
   expect(screen.getAllByText("Needs review").length).toBeGreaterThan(0);
 });
 
@@ -68,8 +68,8 @@ test("export refused for unreviewed clips shows the dialog", async () => {
 test("Use model A calls patchClip and updates the text box", async () => {
   vi.mocked(api.patchClip).mockResolvedValue({ ...clips[1], text_pick: "a", text_final: "swapped A" } as never);
   render(<StudioReview datasetId="d1" videoId="v1" />);
-  await screen.findByRole("button", { name: "Use model A" });
-  fireEvent.click(screen.getByRole("button", { name: "Use model A" }));
+  await screen.findByRole("button", { name: "Use model A text" });
+  fireEvent.click(screen.getByRole("button", { name: "Use model A text" }));
   await waitFor(() => expect(api.patchClip).toHaveBeenCalledWith("d1", "v1_1", { text_pick: "a" }));
   await waitFor(() => expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("swapped A"));
   expect(screen.getByText("Punctuation is not re-applied to the swapped text.")).toBeTruthy();

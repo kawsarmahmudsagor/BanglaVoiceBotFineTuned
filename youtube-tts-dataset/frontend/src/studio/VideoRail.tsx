@@ -37,6 +37,8 @@ interface Props {
   rows: StudioVideo[];
   selected: string | null;
   liveById: Map<string, VideoState>;
+  /** Approved/total of one done video whose clips are loaded (the open one); others show their clip count. */
+  reviewCounts?: { id: string; approved: number; total: number } | null;
   onSelect: (id: string) => void;
   /** False while no dataset is selected: the add card is disabled. */
   enabled: boolean;
@@ -54,7 +56,7 @@ interface Props {
 const pctOf = (done: number, total: number) => Math.min(100, Math.round((done / total) * 100));
 
 /** The dataset's Studio videos, plus the add card (YouTube URL, or drop/choose a file). */
-export function VideoRail({ rows, selected, liveById, onSelect, enabled, busy, onAddUrl, onUpload, upload, message, open, onClose }: Props) {
+export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, enabled, busy, onAddUrl, onUpload, upload, message, open, onClose }: Props) {
   const [url, setUrl] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -116,11 +118,18 @@ export function VideoRail({ rows, selected, liveById, onSelect, enabled, busy, o
                     <span className="studio__meta">
                       <span className={`pill pill--${r.status}`}>{STATUS_TEXT[r.status]}</span>
                       <span className="num muted">{formatDuration(r.duration_s)}</span>
-                      {r.status === "done" && r.clips.total > 0 && (
-                        <span className="num muted" title="Kept clips of all clips">
-                          {r.clips.kept}/{r.clips.total}
-                        </span>
-                      )}
+                      {r.status === "done" &&
+                        (reviewCounts?.id === r.id ? (
+                          <span className="studio__count studio__count--review" title="Approved clips of all reviewable clips">
+                            <span className="num">{`${reviewCounts.approved}/${reviewCounts.total}`}</span> approved
+                          </span>
+                        ) : (
+                          r.clips.kept > 0 && (
+                            <span className="studio__count muted" title="Clips kept after the quality checks">
+                              <span className="num">{r.clips.kept}</span> {r.clips.kept === 1 ? "clip" : "clips"}
+                            </span>
+                          )
+                        ))}
                     </span>
                     {r.status === "running" && stage && (
                       <span className="studio__stage muted">
