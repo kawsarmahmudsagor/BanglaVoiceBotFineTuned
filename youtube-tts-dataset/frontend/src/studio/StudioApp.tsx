@@ -16,7 +16,9 @@ import { STAGES, type DatasetSummary, type StudioVideo, type VideoState } from "
 import { useDatasets } from "../useDatasets";
 import { useJobEvents } from "../useJobEvents";
 import { EditStage } from "./EditStage";
-import { ExportPlaceholder, PreparePlaceholder } from "./StagePlaceholders";
+import { ExportPlaceholder } from "./StagePlaceholders";
+import { PrepareProgress } from "./PrepareProgress";
+import { prepareState } from "./progressModel";
 import { StepHeader } from "./StepHeader";
 import { studioStep, type CutView, type Step } from "./steps";
 import { TopBar } from "./TopBar";
@@ -60,6 +62,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
   const [view, setView] = useState<CutView>("edit");
   const [wantExport, setWantExport] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [acting, setActing] = useState(false); // Stop / Retry / Resume in flight
   const [message, setMessage] = useState<string | null>(null);
   const [upload, setUpload] = useState<Upload | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -194,12 +197,17 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
 
   async function act(fn: () => Promise<unknown>) {
     setActionError(null);
+    setActing(true);
     try {
       await fn();
     } catch (err) {
       setActionError(errText(err));
     }
-    await reload();
+    try {
+      await reload();
+    } finally {
+      setActing(false);
+    }
   }
 
   const go: Partial<Record<Step, () => void>> = {};
@@ -277,9 +285,9 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
           />
         )}
         {step === "prepare" && (
-          <PreparePlaceholder
-            video={current}
-            live={lv}
+          <PrepareProgress
+            video={prepareState(dataset.id, current, lv)}
+            busy={acting}
             onStop={() => void act(() => skipVideo(dataset.id, id))}
             onRetry={() => void act(() => retryVideo(dataset.id, id))}
           />

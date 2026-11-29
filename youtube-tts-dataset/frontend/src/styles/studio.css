@@ -433,32 +433,468 @@ button.steps__btn .steps__label {
   border-top: 1px solid var(--line);
 }
 
-/* Prepare placeholder (the stage list; Task 3 replaces it) */
-.studio-stages {
+/* ---------- Prepare: the pipeline progress screen ----------
+   Ring and stats on the left, the six-step pipeline on the right (stacked below 1100px), clip strip at the foot.
+   The only ambient motion in the app lives here: the ring arc and the active node pulse (both off under
+   reduced motion). */
+.prep {
   display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  grid-template-areas:
+    "hero pipe"
+    "foot foot";
+  gap: var(--sp-6) var(--sp-7);
+  padding-top: var(--sp-2);
+  min-width: 0;
+}
+.prep__hero {
+  grid-area: hero;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--sp-5);
+  min-width: 0;
+}
+.prep__summary {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.prep__headline {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.prep__hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.prep__gpu {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-self: start;
+  gap: var(--sp-1) var(--sp-2);
+  margin: 0;
+  padding: 4px 12px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: var(--fs-sm);
+}
+.prep__gpu .icon {
+  color: var(--accent);
+}
+.prep__tenant {
+  font-weight: 500;
+}
+.prep__gpu--a .icon,
+.prep__gpu--a .prep__tenant {
+  color: var(--model-a);
+}
+.prep__gpu--b .icon,
+.prep__gpu--b .prep__tenant {
+  color: var(--model-b);
+}
+.prep__stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3) var(--sp-5);
+  margin: 0;
+}
+.prep__stats > div {
+  display: grid;
+  gap: 2px;
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--line);
+}
+.prep__stats dt {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.prep__stats dd {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+.prep__stats > .prep__stat--kept {
+  border-left-color: var(--ok);
+}
+.prep__stat--kept dd {
+  color: var(--ok);
+}
+
+/* Overall ring */
+.ring {
+  --ring: var(--accent);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 176px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--accent-soft), transparent);
+}
+.ring--done {
+  --ring: var(--ok);
+  background: radial-gradient(closest-side, var(--ok-soft), transparent);
+}
+.ring--failed {
+  --ring: var(--danger);
+  background: radial-gradient(closest-side, var(--danger-soft), transparent);
+}
+.ring--stopped {
+  --ring: var(--muted);
+  background: none;
+}
+.ring svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.ring circle {
+  fill: none;
+  stroke-width: 7;
+}
+.ring__track {
+  stroke: var(--surface-2);
+}
+.ring__arc {
+  stroke: var(--ring);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 400ms var(--ease), stroke 400ms var(--ease);
+}
+.ring__value {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.ring__unit {
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: 18px;
+}
+
+/* Vertical pipeline stepper: one node per step; the connector below a node fills as the step completes */
+.pipeline {
+  grid-area: pipe;
+  display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
+  width: 100%;
+  max-width: 860px;
+  min-width: 0;
 }
-.studio-stage {
+.pipeline__step {
+  --conn: var(--ok);
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: var(--sp-4);
+  padding-bottom: var(--sp-5);
+}
+.pipeline__step:last-child {
+  padding-bottom: 0;
+}
+.pipeline__step:not(:last-child)::before,
+.pipeline__step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 32px;
+  bottom: 4px;
+  left: 13px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line);
+}
+.pipeline__step:not(:last-child)::after {
+  background: var(--conn);
+  transform: scaleY(var(--step-fill, 0));
+  transform-origin: top;
+  transition: transform 400ms var(--ease);
+}
+.pipeline__step--active {
+  --conn: var(--accent);
+}
+.pipeline__step--failed {
+  --conn: var(--danger);
+}
+.pipeline__step--stopped {
+  --conn: var(--muted);
+}
+.pipeline__node {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+}
+.pipeline__step--done .pipeline__node {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--ok-ink);
+}
+.pipeline__step--active .pipeline__node {
+  border-color: var(--accent);
+}
+.pipeline__step--active .pipeline__node::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.pipeline__step--active .pipeline__node::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  animation: prep-pulse 2s var(--ease) infinite;
+}
+.pipeline__step--failed .pipeline__node {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--danger-ink);
+}
+.pipeline__step--stopped .pipeline__node {
+  border-color: var(--muted);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+@keyframes prep-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+.pipeline__body {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding-top: 2px;
+}
+.pipeline__step[aria-current="step"] .pipeline__body {
+  margin-top: -10px;
+  padding: 12px var(--sp-4) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.pipeline__step--active .pipeline__body {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+.pipeline__step--failed .pipeline__body {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+.pipeline__row {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--sp-3);
-  padding: var(--sp-2) 0;
-  border-bottom: 1px solid var(--line);
+  min-height: 24px;
 }
-.studio-stage:last-child {
-  border-bottom: 0;
+.pipeline__label {
+  font-weight: 500;
 }
-.studio-stage .muted {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
+.pipeline__step--waiting .pipeline__label {
+  color: var(--muted);
+  font-weight: 400;
 }
-.studio-stage--done,
-.studio-stage--done .muted {
+.pipeline__step[aria-current="step"] .pipeline__label {
+  font-weight: 600;
+}
+.pipeline__state {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.pipeline__step--done .pipeline__state {
   color: var(--ok);
+}
+.pipeline__step--active .pipeline__state {
+  color: var(--accent);
+}
+.pipeline__step--failed .pipeline__state,
+.pipeline__error {
+  color: var(--danger);
+}
+.pipeline__error {
+  margin: 0;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.pipeline__subs {
+  display: grid;
+  gap: var(--sp-2);
+}
+.sub {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) minmax(104px, auto);
+  align-items: center;
+  gap: var(--sp-3);
+}
+.sub__label {
+  font-size: var(--fs-sm);
+}
+.sub--model-a .sub__label {
+  color: var(--model-a);
+}
+.sub--model-b .sub__label {
+  color: var(--model-b);
+}
+.sub__measure {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-align: right;
+}
+.sub .bar {
+  background: var(--surface);
+}
+.bar--failed .bar__fill {
+  background: var(--danger);
+}
+
+/* Foot: kept / dropped clip strip and the Stop / Retry / Resume action */
+.prep__foot {
+  grid-area: foot;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.clipstrip {
+  display: grid;
+  flex: 1 1 320px;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.clipstrip__label {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.clipstrip__label .muted {
+  font-weight: 400;
+}
+.clipstrip__ticks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.clipstrip__tick {
+  width: 4px;
+  height: 18px;
+  border-radius: 2px;
+  transform-origin: bottom;
+  animation: tick-in 220ms var(--ease) both;
+}
+.clipstrip__tick--kept {
+  background: var(--ok);
+}
+.clipstrip__tick--dropped {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+@keyframes tick-in {
+  from {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+}
+.clipstrip__empty {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.prep__actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+.prep__actions:empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pipeline__step--active .pipeline__node::before,
+  .clipstrip__tick {
+    animation: none;
+  }
+  .ring__arc,
+  .pipeline__step::after {
+    transition: none;
+  }
+}
+
+@media (max-width: 1099px) {
+  .prep {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "hero"
+      "pipe"
+      "foot";
+  }
+  .prep__hero {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--sp-5) var(--sp-6);
+  }
+  .prep__stats {
+    grid-template-columns: repeat(4, max-content);
+  }
+}
+@media (max-width: 640px) {
+  .prep__hero {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+  }
+  .prep__summary {
+    justify-items: center;
+    width: 100%;
+  }
+  .prep__gpu {
+    justify-self: center;
+  }
+  .prep__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    text-align: left;
+  }
+  .ring {
+    width: 148px;
+  }
+  .ring__value {
+    font-size: 38px;
+  }
+  .sub {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--sp-1) var(--sp-3);
+  }
+  .sub .bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .pipeline__step[aria-current="step"] .pipeline__body {
+    padding-inline: var(--sp-3);
+  }
+  .prep__actions,
+  .prep__actions .btn {
+    width: 100%;
+  }
 }
 
 /* ---------- Edit and preview ---------- */
@@ -599,7 +1035,8 @@ button.steps__btn .steps__label {
   outline-offset: 2px;
 }
 
-/* Segment timeline: kept segments on --surface-2, deleted ones hatched in --deleted, marigold playhead. */
+/* Segment timeline: plain blocks (no audio drawn): kept segments solid --surface-2, deleted ones hatched
+   in --deleted, marigold playhead. */
 .segs {
   display: grid;
   gap: var(--sp-2);
@@ -621,6 +1058,7 @@ button.steps__btn .steps__label {
   border: 0;
   border-right: 2px solid var(--bg);
   background: var(--surface-2);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
   cursor: pointer;
   transition: background-color var(--dur) var(--ease);
 }
@@ -641,18 +1079,6 @@ button.steps__btn .steps__label {
 .segs__seg:focus-visible {
   z-index: 2;
   outline-offset: -2px;
-}
-/* Decorative texture (not the real audio) */
-.segs__track {
-  position: absolute;
-  top: 10px;
-  left: 0;
-  width: 100%;
-  height: calc(100% - 20px);
-  stroke: color-mix(in srgb, var(--ink) 28%, transparent);
-  stroke-width: 0.5;
-  stroke-linecap: butt;
-  pointer-events: none;
 }
 .segs__del {
   position: absolute;

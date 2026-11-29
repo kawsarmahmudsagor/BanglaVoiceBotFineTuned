@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 import { deletedAt, mergeRanges } from "./RangeEditor";
 import { formatDuration } from "./ProgressRow";
@@ -20,25 +20,6 @@ interface Props {
   trail?: ReactNode;
 }
 
-const TRACK_BARS = 180;
-
-/** A decorative, even texture for the track (not the real audio): a seeded set of bar heights. */
-function trackPath(seed: number): string {
-  let x = Math.floor(seed * 1000) % 2147483647 || 7;
-  const rnd = () => {
-    x = (x * 48271) % 2147483647;
-    return x / 2147483647;
-  };
-  let d = "";
-  for (let i = 0; i < TRACK_BARS; i++) {
-    const swell = 0.55 + 0.45 * Math.sin(i / 9) * Math.sin(i / 23);
-    const h = Math.max(0.08, Math.min(0.92, (0.25 + rnd() * 0.75) * swell));
-    const y = (1 - h) / 2;
-    d += `M${i + 0.5} ${(y * 40).toFixed(1)}v${(h * 40).toFixed(1)}`;
-  }
-  return d;
-}
-
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
   return !!el && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable);
@@ -53,7 +34,6 @@ export function SegmentTimeline({ duration, playhead, getTime, ranges, onRanges,
   const covered = ([a, b]: Range) => merged.some(([s, e]) => s <= a + EPS && e >= b - EPS);
   const selected = segments.find(([a]) => a === sel) ?? null;
   const selectedDeleted = selected ? covered(selected) : false;
-  const track = useMemo(() => trackPath(duration + 1), [duration]);
   const ticks = [0, 0.25, 0.5, 0.75, 1];
 
   function split() {
@@ -143,9 +123,6 @@ export function SegmentTimeline({ duration, playhead, getTime, ranges, onRanges,
             />
           );
         })}
-        <svg className="segs__track" viewBox={`0 0 ${TRACK_BARS} 40`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
-          <path d={track} />
-        </svg>
         {merged.map(([s, e], i) => (
           <span key={i} className="segs__del" style={{ left: `${pct(s)}%`, width: `${Math.max(0, pct(e) - pct(s))}%` }} />
         ))}
