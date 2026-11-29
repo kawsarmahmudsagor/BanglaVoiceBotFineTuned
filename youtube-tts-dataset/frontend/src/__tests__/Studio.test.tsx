@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
-import { Studio } from "../pages/Studio";
+import { StudioWorkspace as Studio } from "../studio/StudioApp";
 import * as api from "../api";
-import type { DatasetSummary, StudioVideo } from "../types";
+import type { DatasetSummary, StudioClip, StudioVideo } from "../types";
 import type { JobEvents } from "../useJobEvents";
 
 vi.mock("../api", async (orig) => {
@@ -17,8 +17,11 @@ vi.mock("../api", async (orig) => {
     createDataset: vi.fn(),
     skipVideo: vi.fn(),
     retryVideo: vi.fn(),
+    getVideoClips: vi.fn(),
+    getStats: vi.fn(),
   };
 });
+vi.mock("../components/Waveform", () => ({ Waveform: () => <div data-testid="waveform" /> }));
 vi.mock("../useJobEvents", () => ({
   useJobEvents: (): JobEvents => ({
     videos: [], connected: true, log: [], refresh: () => {},
@@ -127,16 +130,16 @@ test("Split at the playhead creates two segments", async () => {
   const { container } = await openCut();
   expect(segs(container)).toHaveLength(1);
   timeAt(container.querySelector("video") as HTMLVideoElement, 30);
-  fireEvent.click(screen.getByRole("button", { name: "✂ Split" }));
+  fireEvent.click(screen.getByRole("button", { name: "Split" }));
   expect(segs(container)).toHaveLength(2);
-  fireEvent.click(screen.getByRole("button", { name: "✂ Split" })); // same point again: ignored
+  fireEvent.click(screen.getByRole("button", { name: "Split" })); // same point again: ignored
   expect(segs(container)).toHaveLength(2);
 });
 
 test("Delete segment adds its range; Restore segment removes it", async () => {
   const { container } = await openCut();
   timeAt(container.querySelector("video") as HTMLVideoElement, 30);
-  fireEvent.click(screen.getByRole("button", { name: "✂ Split" }));
+  fireEvent.click(screen.getByRole("button", { name: "Split" }));
   fireEvent.click(segs(container)[1]);
   fireEvent.click(screen.getByRole("button", { name: "Delete segment" }));
   expect((screen.getByLabelText("Start of deleted range 1") as HTMLInputElement).value).toBe("30");
@@ -149,7 +152,7 @@ test("Delete segment adds its range; Restore segment removes it", async () => {
 test("Split inside a deleted range is ignored", async () => {
   const { container } = await openCut([[10, 20]]);
   timeAt(container.querySelector("video") as HTMLVideoElement, 15);
-  fireEvent.click(screen.getByRole("button", { name: "✂ Split" }));
+  fireEvent.click(screen.getByRole("button", { name: "Split" }));
   expect(segs(container)).toHaveLength(1);
 });
 
@@ -272,14 +275,14 @@ test("an upload finishing after a dataset switch does not select or keep progres
   await waitFor(() => expect(screen.queryByText("Uploading clip.mp4")).toBeNull());
   finish({ video_id: "v9" });
   await new Promise((r) => setTimeout(r, 20));
-  expect(screen.getByText(/Add a YouTube URL/)).toBeTruthy();
+  expect(screen.getByText(/Paste a YouTube link/)).toBeTruthy();
 });
 
 test("Split uses the live player time, not the last timeupdate", async () => {
   const { container } = await openCut();
   const video = container.querySelector("video") as HTMLVideoElement;
   video.currentTime = 45; // no timeupdate fired yet
-  fireEvent.click(screen.getByRole("button", { name: "✂ Split" }));
+  fireEvent.click(screen.getByRole("button", { name: "Split" }));
   fireEvent.click(segs(container)[0]);
   fireEvent.click(screen.getByRole("button", { name: "Delete segment" }));
   expect((screen.getByLabelText("End of deleted range 1") as HTMLInputElement).value).toBe("45");
@@ -316,4 +319,117 @@ test("while playing, an animation-frame loop skips deleted parts", async () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+const currentStep = (c: HTMLElement) => c.querySelector('[aria-current="step"]')?.textContent;
+
+test("step header follows the video: Edit, then Preview via the stepper, and back", async () => {
+  const { container } = await openCut([[10, 30]]);
+  expect(currentStep(container)).toBe("2Edit");
+  const steps = () => within(screen.getByRole("navigation", { name: "Steps" }));
+  fireEvent.click(steps().getByRole("button", { name: /^Preview/ }));
+  expect(currentStep(container)).toBe("3Preview");
+  expect(screen.getByRole("button", { name: "Prepare TTS dataset" })).toBeTruthy();
+  fireEvent.click(steps().getByRole("button", { name: /^Edit/ }));
+  expect(currentStep(container)).toBe("2Edit");
+  expect((screen.getByLabelText("Start of deleted range 1") as HTMLInputElement).value).toBe("10");
+});
+
+test("Export dataset is disabled without a done video and opens the export step for one", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([base]);
+  const first = renderStudio();
+  await screen.findByRole("button", { name: "Preview edited video" });
+  expect((screen.getByRole("button", { name: "Export dataset" }) as HTMLButtonElement).disabled).toBe(true);
+  first.unmount();
+
+  vi.mocked(api.getVideoClips).mockResolvedValue([]);
+  vi.mocked(api.getStats).mockResolvedValue({
+    clips_kept: 0, hours_kept: 0, dropped: {}, videos: [],
+    splits: { train: { clips: 0, hours: 0 }, val: { clips: 0, hours: 0 }, test: { clips: 0, hours: 0 } },
+  });
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, id: "v2", title: "Done one", status: "done" }, base]);
+  const { container } = renderStudio();
+  await screen.findByRole("button", { name: "Preview edited video" }); // newest (awaiting_cut) is open
+  fireEvent.click(screen.getByRole("button", { name: "Export dataset" }));
+  expect(await screen.findByRole("heading", { name: "Export the dataset" })).toBeTruthy();
+  expect(currentStep(container)).toBe("6Export");
+  fireEvent.click(screen.getByRole("button", { name: "Back to review" }));
+  expect(currentStep(container)).toBe("5Review");
+});
+
+test("a running video shows the prepare stage with Stop; failed shows Retry", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, status: "running" }]);
+  vi.mocked(api.skipVideo).mockResolvedValue({ ok: true });
+  const { container, unmount } = renderStudio();
+  fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  await waitFor(() => expect(api.skipVideo).toHaveBeenCalledWith("d1", "v1"));
+  expect(currentStep(container)).toBe("4Prepare");
+  unmount();
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, status: "failed", error: "GPU out of memory" }]);
+  vi.mocked(api.retryVideo).mockResolvedValue({ ok: true });
+  renderStudio();
+  expect((await screen.findByRole("alert")).textContent).toContain("GPU out of memory");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(api.retryVideo).toHaveBeenCalledWith("d1", "v1"));
+});
+
+test("New dataset popover creates the dataset with the same call", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([]);
+  vi.mocked(api.createDataset).mockResolvedValue({ dataset_id: "d9", added: 0, duplicates: 0, errors: [] });
+  const created = vi.fn();
+  render(<Studio dataset={dataset} datasets={[dataset]} onSelectDataset={() => {}} onDatasetCreated={created} />);
+  fireEvent.click(screen.getByRole("button", { name: "New dataset" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Voice " } });
+  fireEvent.click(screen.getByRole("button", { name: "Create dataset" }));
+  await waitFor(() => expect(created).toHaveBeenCalledWith("d9"));
+  expect(api.createDataset).toHaveBeenCalledWith({ name: "Voice", speaker: undefined, urls: "", allow_empty: true });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a duplicate YouTube URL (409) opens the existing video", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, id: "v0", title: "Old", status: "done" }, base]);
+  vi.mocked(api.getVideoClips).mockResolvedValue([]);
+  vi.mocked(api.addStudioUrl).mockRejectedValue(new api.ApiError(409, { detail: { video_id: "v0" } }));
+  const { container } = renderStudio();
+  await screen.findByRole("button", { name: "Preview edited video" });
+  fireEvent.change(screen.getByLabelText("YouTube URL"), { target: { value: "https://youtu.be/x" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(currentStep(container)).toBe("5Review"));
+  expect((screen.getByLabelText("YouTube URL") as HTMLInputElement).value).toBe("");
+});
+
+test("the rail shows approved/total for the open done video and the clip count for the others", async () => {
+  const clip = (i: number, status: StudioClip["status"]): StudioClip => ({
+    dataset_id: "d1", id: `v1_${i}`, video_id: "v1", idx: i, start_s: 0, end_s: 16, dnsmos: 3, speaker_sim: 0.8,
+    drop_reason: status === "dropped" ? "length" : null, text_a: `a${i}`, text_b: null, cer: null, text_en: null,
+    text_translated: null, text_final: `final${i}`, text_source: "stt", status, no_punct: 0, flag: null,
+    text_pick: "a", score_a: 0.9, score_b: null, reason: "review", orig_start_s: 0, orig_end_s: 16,
+  });
+  vi.mocked(api.getVideoClips).mockResolvedValue([clip(0, "approved"), clip(1, "needs_review"), clip(2, "dropped")]);
+  const done = { ...base, status: "done" as const, clips: { total: 9, kept: 7, flagged: 0, dropped: 2 } };
+  vi.mocked(api.listStudioVideos).mockResolvedValue([
+    { ...done, id: "v2", title: "Older one" },
+    { ...done, id: "v1", title: "Newest one" },
+  ]);
+  renderStudio();
+  const rail = within(screen.getByRole("complementary", { name: "Videos" }));
+  const item = (title: string) => rail.getByText(title).closest("button")!;
+  await waitFor(() => expect(item("Newest one").textContent).toContain("1/2 approved"));
+  expect(item("Older one").textContent).toContain("7 clips");
+  expect(item("Older one").textContent).not.toContain("approved");
+});
+
+test("the review step has one Export dataset button and the card shows the video title", async () => {
+  const clip: StudioClip = {
+    dataset_id: "d1", id: "v1_0", video_id: "v1", idx: 0, start_s: 0, end_s: 16, dnsmos: 3, speaker_sim: 0.8,
+    drop_reason: null, text_a: "a0", text_b: null, cer: null, text_en: null, text_translated: null,
+    text_final: "final0", text_source: "stt", status: "needs_review", no_punct: 0, flag: null, text_pick: "a",
+    score_a: 0.9, score_b: null, reason: "review", orig_start_s: 0, orig_end_s: 16,
+  };
+  vi.mocked(api.getVideoClips).mockResolvedValue([clip]);
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, status: "done", title: "Talk title" }]);
+  const { container } = renderStudio();
+  await waitFor(() => expect(container.querySelector(".rcard__video")?.textContent).toBe("Talk title"));
+  expect(currentStep(container)).toBe("5Review");
+  expect(screen.getAllByRole("button", { name: "Export dataset" })).toHaveLength(1);
 });

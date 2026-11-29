@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { deletedAt } from "./RangeEditor";
 import { formatDuration } from "./ProgressRow";
 import { useSkipLoop } from "./useSkipLoop";
+import { Icon } from "./Icon";
 import { keptParts, origToVirtual, virtualToOrig } from "./editedTimeline";
 
 type Range = [number, number];
@@ -80,8 +81,8 @@ export function EditedPlayer({ src, duration, deleted }: { src: string; duration
         }}
       />
       <div className="preview__controls">
-        <button type="button" className="btn btn--small" onClick={toggle}>
-          {playing ? "Pause" : "Play"}
+        <button type="button" className="btn btn--play" onClick={toggle} aria-label={playing ? "Pause" : "Play"}>
+          <Icon name={playing ? "pause" : "play"} className="icon--fill" />
         </button>
         <div className="preview__scrub">
           <input
@@ -97,7 +98,7 @@ export function EditedPlayer({ src, duration, deleted }: { src: string; duration
             <i key={i} className="preview__join" style={{ left: `${total > 0 ? (v / total) * 100 : 0}%` }} />
           ))}
         </div>
-        <span className="num">
+        <span className="num timecode">
           {formatDuration(pos)} / {formatDuration(total)}
         </span>
       </div>

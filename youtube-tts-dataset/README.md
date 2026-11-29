@@ -7,9 +7,10 @@ STT models and keeps the better text, lets you review and approve every clip in 
 the approved ones. Progress for
 every stage is shown live.
 
-Two ways in: the **dashboard** pages (Jobs, Review, Dataset, Settings: paste URLs, playlists allowed, every
-video runs straight through) and the **Studio** page (one video at a time, YouTube or a local file: preview it,
-mark the parts to keep, then start; review and export on the same page).
+Two apps, one design: **`/studio`** is the user app — one video at a time, YouTube or a local file, in six
+steps: import → edit → preview → prepare → review → export. **`/`** is the dashboard — Jobs, Review, Dataset
+and Settings: paste URLs (playlists allowed) and every video runs straight through, review across the dataset,
+export, and tune thresholds and models.
 
 Runs on a Windows 11 PC with an NVIDIA GPU (built and tested on an RTX 4060 8 GB), Windows PowerShell 5.1.
 Design: [`2026-11-26-youtube-tts-dataset-design.md`](../docs/superpowers/specs/2026-11-26-youtube-tts-dataset-design.md)
@@ -87,9 +88,20 @@ from the environment or `youtube-tts-dataset/.env`.
 its server (http://127.0.0.1:8766) runs next to the main checkout's server on 8765 without sharing a database.
 `var-studio/` is git-ignored like `var/`.
 
+### UI
+
+| URL | App | What it is for |
+|---|---|---|
+| http://127.0.0.1:8765/studio | Studio (user app) | One video at a time: import → edit → preview → prepare → review → export |
+| http://127.0.0.1:8765/ | Dashboard | Jobs, Review, Dataset, Settings (sidebar); bulk URLs, dataset-wide review, export, settings |
+
+Both share one dark design system (marigold accent; light theme follows the OS or the theme toggle, saved in
+`ytds.theme`) and the same dataset choice (`ytds.dataset`). The dashboard sidebar has an **Open Studio** link;
+the Studio's **More** menu links back to the dashboard. An old `#/studio` bookmark redirects to `/studio`.
+
 Workflow (dashboard): **Jobs** — paste URLs (one per line, playlists allowed), name the dataset, Start; watch
 per-stage progress. **Review** — `Space` play/pause, `Enter` approve, `R` reject, `J`/`K` next/previous; edits
-save automatically; a `disagree` clip shows both transcripts with **Use model A** / **Use model B**. Clips of
+save automatically; a `disagree` clip shows both transcripts with **Use model A text** / **Use model B text**. Clips of
 the current pipeline are never auto-accepted: every one waits in the queue (reason "Needs review" or "Models
 disagree") until you approve it.
 **Dataset** — kept/dropped hours, split preview, Export. **Settings** — thresholds, LLM, transcription models,
@@ -97,32 +109,42 @@ cookies file for age-gated videos, read-only model list.
 
 ### Studio
 
-Open http://127.0.0.1:8765/studio (or the **Studio** link, `#/studio`).
+Open http://127.0.0.1:8765/studio (or **Open Studio** in the dashboard sidebar). The top bar holds the dataset
+picker, **New dataset** and **Export dataset**; the step header shows where the open video is (Import, Edit,
+Preview, Prepare, Review, Export); the **Videos** rail on the left (a drawer below 900 px) lists the dataset's
+videos with their status and adds new ones.
 
-1. Pick a dataset or create one. Studio videos also show on the dashboard pages.
-2. Add one video: paste a YouTube link (single video; playlists are refused), or drop a local video file on
-   the drop zone (or click it to browse). The same file dropped twice is refused as a duplicate. YouTube
+1. **Import.** Pick a dataset or create one (**New dataset**). Studio videos also show on the dashboard pages.
+   Add one video in the rail: paste a YouTube link (single video; playlists are refused), or drop a local
+   video file on the drop zone (or click it to browse). The same file dropped twice is refused as a duplicate. YouTube
    videos download at ≤720p for the preview; local files that a browser cannot play (for example `.mkv`, or
    a codec other than h264/vp8/vp9/av1) get a 720p H.264 preview proxy.
-3. **Edit step.** When the preview is ready (`awaiting_cut`), play it and mark the parts to **delete** (CapCut
+2. **Edit step.** When the preview is ready (`awaiting_cut`), play it and mark the parts to **delete** (CapCut
    style). Either **Delete from** / **Delete to** at the playhead, drag range edges, or type start/end times,
-   or cut live on the timeline under the player: **✂ Split** (key `S`) splits at the playhead, click a segment
+   or cut live on the timeline under the player: **Split** (key `S`) splits at the playhead, click a segment
    to select it, then **Delete segment** (key `Delete`/`Backspace` with the timeline focused) or **Restore
    segment**. A split on an existing point or inside a deleted range is ignored. Deleted ranges are drawn red;
    **Restore** undoes one, **Preview** plays from 2 s before it. **Live preview** (on by default) makes the
    player skip deleted ranges; turn it off to play the original and find exact cut points. No marks means the
    whole video. Deleted ranges are sorted, clamped and merged on the server; a part left over that is under 1 s
    is dropped, and deleting everything is refused.
-4. **Preview edited video** switches to the **preview step** (nothing is sent to the server yet): a player
+3. **Preview edited video** switches to the **preview step** (nothing is sent to the server yet): a player
    whose timeline covers only the remaining time, with the deleted parts already gone and a marker at each
    join, plus "Deleted · Remaining of total · N joins". **Back to editing** keeps your ranges. **Prepare TTS
    dataset** starts processing: everything not deleted is joined into one continuous recording (no gap, a
    10 ms fade at each join) and split into 15–25 s clips as usual; a clip may run across a join. You can
    queue several videos and come back to any of them.
-5. Review the clips of the video on the same page: play, edit text, approve/reject, **Use model A/B** on a
-   `disagree` clip. Filters: All, Needs attention, Approved, Rejected, Dropped. Times shown are original-video
-   times.
-6. **Export dataset** runs the usual per-dataset export.
+4. **Prepare step.** A progress screen: an overall ring, the step on the GPU, pieces/kept/dropped/time left,
+   and the pipeline (Get video, Clean audio, Find speech, Transcribe, Punctuate, Build clips) with per-stage
+   bars for the active step. **Stop** halts it; **Retry** (failed) and **Resume** (stopped) continue from the
+   last finished stage.
+5. **Review step.** The clips of the video: filter chips (Needs review, Approved, Rejected, Dropped, All) with
+   counts, the open clip's card (play, edit the final text, approve/reject, **Use model A text** / **Use model
+   B text** on a `disagree` clip) and a grid of clip tiles. Every clip is approved by hand; there is no
+   approve-all. Times shown are original-video times.
+6. **Export step.** **Export dataset** in the top bar opens it: kept clips, audio, clips not reviewed yet, an
+   optional output folder, then the usual per-dataset export with live progress. If translated clips are
+   still unreviewed you can review them first or export without them.
 
 ## Pipeline
 

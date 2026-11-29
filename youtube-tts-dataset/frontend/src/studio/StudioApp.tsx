@@ -1,0 +1,379 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ApiError,
+  UploadError,
+  addStudioUrl,
+  createDataset,
+  listStudioVideos,
+  retryVideo,
+  skipVideo,
+  uploadStudioFile,
+} from "../api";
+import { Icon } from "../components/Icon";
+import { formatDuration } from "../components/ProgressRow";
+import { StudioReview, type ReviewCounts } from "../components/StudioReview";
+import { STAGES, type DatasetSummary, type StudioVideo, type VideoState } from "../types";
+import { useDatasets } from "../useDatasets";
+import { useJobEvents } from "../useJobEvents";
+import { EditStage } from "./EditStage";
+import { ExportPanel } from "./ExportPanel";
+import { PrepareProgress } from "./PrepareProgress";
+import { prepareState } from "./progressModel";
+import { StepHeader } from "./StepHeader";
+import { studioStep, type CutView, type Step } from "./steps";
+import { TopBar } from "./TopBar";
+import { VideoRail, type Upload } from "./VideoRail";
+
+const POLL_MS = 5000;
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const duplicateId = (e: unknown): string | null => {
+  if (!(e instanceof ApiError) || e.status !== 409) return null;
+  const d = (e.body as { detail?: { video_id?: string } } | null)?.detail;
+  return typeof d?.video_id === "string" ? d.video_id : null;
+};
+
+function Progress({ done, total, label }: { done?: number; total?: number; label: string }) {
+  const known = total !== undefined && total > 0;
+  const pct = known ? Math.min(100, Math.round(((done ?? 0) / total) * 100)) : undefined;
+  return (
+    <div className="bar" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+      <span className="bar__fill" style={{ width: `${pct ?? 5}%` }} />
+    </div>
+  );
+}
+
+export interface StudioWorkspaceProps {
+  dataset: DatasetSummary | null;
+  datasets: DatasetSummary[];
+  onSelectDataset: (id: string | null) => void;
+  onDatasetCreated: (id: string) => void | Promise<void>;
+  /** The dataset list failed to load: shown as a banner with a retry. */
+  loadError?: string | null;
+  onRetryLoad?: () => void;
+}
+
+/** The whole Studio for one dataset: top bar, step header, video rail and the stage for the selected video. */
+export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetCreated, loadError, onRetryLoad }: StudioWorkspaceProps) {
+  const datasetId = dataset?.id ?? null;
+  const { videos: live } = useJobEvents(datasetId);
+  const [rows, setRows] = useState<StudioVideo[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [view, setView] = useState<CutView>("edit");
+  const [wantExport, setWantExport] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [acting, setActing] = useState(false); // Stop / Retry / Resume in flight
+  const [message, setMessage] = useState<string | null>(null);
+  const [upload, setUpload] = useState<Upload | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [railOpen, setRailOpen] = useState(false);
+  // approved/total of the open done video, reported by StudioReview once its clips are loaded
+  const [reviewCounts, setReviewCounts] = useState<(ReviewCounts & { id: string }) | null>(null);
+
+  const seq = useRef(0);
+  const datasetRef = useRef<string | null>(datasetId);
+  datasetRef.current = datasetId;
+
+  const reload = useCallback(async () => {
+    if (!datasetId) return;
+    const mine = ++seq.current;
+    try {
+      const list = await listStudioVideos(datasetId);
+      if (mine === seq.current && datasetRef.current === datasetId) setRows(list);
+    } catch (e) {
+      if (mine === seq.current && datasetRef.current === datasetId) setMessage(errText(e));
+    }
+  }, [datasetId]);
+
+  useEffect(() => {
+    seq.current += 1; // drop in-flight lists of the previous dataset
+    setRows([]);
+    setSelected(null);
+    setView("edit");
+    setWantExport(false);
+    setMessage(null);
+    setUpload(null);
+    setActionError(null);
+    setReviewCounts(null);
+    void reload();
+  }, [reload]);
+
+  // Refresh when a stage finishes or a video completes (seen as a change in the live snapshot).
+  const liveSig = live.map((v) => `${v.id}:${v.status}:${STAGES.filter((s) => v.stages[s]).length}`).join("|");
+  const firstSig = useRef(true);
+  useEffect(() => {
+    if (firstSig.current) {
+      firstSig.current = false;
+      return;
+    }
+    void reload();
+  }, [liveSig, reload]);
+
+  const active = rows.some((r) => r.status === "fetching" || r.status === "queued" || r.status === "running");
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => void reload(), POLL_MS);
+    return () => clearInterval(t);
+  }, [active, reload]);
+
+  // Open the newest video by default.
+  useEffect(() => {
+    if (selected === null && !upload && rows.length > 0) setSelected(rows[rows.length - 1].id);
+  }, [rows, selected, upload]);
+
+  const liveById = useMemo(() => new Map<string, VideoState>(live.map((v) => [v.id, v])), [live]);
+  const current = rows.find((r) => r.id === selected) ?? null;
+  const lastDone = [...rows].reverse().find((r) => r.status === "done") ?? null;
+  const step = studioStep(current, upload !== null, view, wantExport);
+
+  const closeRail = useCallback(() => setRailOpen(false), []);
+
+  function selectVideo(id: string) {
+    setSelected(id);
+    setView("edit");
+    setWantExport(false);
+    setActionError(null);
+    setRailOpen(false);
+  }
+
+  function openExport() {
+    const target = current?.status === "done" ? current : lastDone;
+    if (!target) return;
+    if (target.id !== selected) selectVideo(target.id);
+    setWantExport(true);
+  }
+
+  async function createNew(name: string, speaker: string) {
+    const r = await createDataset({ name, speaker: speaker || undefined, urls: "", allow_empty: true });
+    await onDatasetCreated(r.dataset_id);
+  }
+
+  async function addUrl(url: string): Promise<boolean> {
+    if (!datasetId) return false;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const r = await addStudioUrl(datasetId, url);
+      selectVideo(r.video_id);
+      await reload();
+      return true;
+    } catch (err) {
+      const dup = duplicateId(err);
+      if (dup) {
+        selectVideo(dup);
+        await reload();
+        return true;
+      }
+      setMessage(errText(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doUpload(file: File) {
+    if (!datasetId) return;
+    const forDataset = datasetId;
+    const stale = () => datasetRef.current !== forDataset;
+    setMessage(null);
+    setSelected(null);
+    setWantExport(false);
+    setView("edit");
+    setRailOpen(false);
+    setUpload({ name: file.name, sent: 0, total: file.size });
+    try {
+      const r = await uploadStudioFile(forDataset, file, (sent, total) => {
+        if (!stale()) setUpload({ name: file.name, sent, total });
+      });
+      if (!stale()) setSelected(r.video_id);
+    } catch (err) {
+      if (stale()) return;
+      if (err instanceof UploadError && err.status === 409 && err.video_id) setSelected(err.video_id);
+      else setMessage(errText(err));
+    } finally {
+      if (!stale()) {
+        setUpload(null);
+        await reload();
+      }
+    }
+  }
+
+  async function act(fn: () => Promise<unknown>) {
+    setActionError(null);
+    setActing(true);
+    try {
+      await fn();
+    } catch (err) {
+      setActionError(errText(err));
+    }
+    try {
+      await reload();
+    } finally {
+      setActing(false);
+    }
+  }
+
+  const go: Partial<Record<Step, () => void>> = {};
+  if (current?.status === "awaiting_cut") {
+    go.edit = () => setView("edit");
+    go.preview = () => setView("preview");
+  }
+  if (current?.status === "done") {
+    go.review = () => setWantExport(false);
+    go.export = () => setWantExport(true);
+  }
+
+  function renderStage() {
+    if (!dataset) {
+      return (
+        <div className="empty stage-pad">
+          <Icon name="database" size={28} />
+          <p>Create or select a dataset first.</p>
+        </div>
+      );
+    }
+    if (upload && !current) {
+      return (
+        <div className="stage-pad import">
+          <h2 className="stage__title">Uploading {upload.name}</h2>
+          <Progress done={upload.sent} total={upload.total} label="Upload progress" />
+          <p className="muted num">
+            {(upload.sent / 1048576).toFixed(1)} / {(upload.total / 1048576).toFixed(1)} MB
+          </p>
+        </div>
+      );
+    }
+    if (!current) {
+      return (
+        <div className="empty stage-pad">
+          <Icon name="film" size={28} />
+          <p>Paste a YouTube link or drop a video to start.</p>
+          <button type="button" className="btn only-narrow" onClick={() => setRailOpen(true)}>
+            <Icon name="plus" />
+            Add a video
+          </button>
+        </div>
+      );
+    }
+    const lv = liveById.get(current.id);
+    const id = current.id;
+    return (
+      <>
+        <header className="stage__head">
+          <h2 className="stage__title">{current.title || current.id}</h2>
+          <span className="stage__meta muted">
+            <span className="num">{formatDuration(current.duration_s)}</span>
+            {" · "}
+            {current.source === "youtube" ? "YouTube" : "Uploaded file"}
+          </span>
+        </header>
+        {current.warning && <p className="notice">{current.warning}</p>}
+        {step === "import" && (
+          <div className="import">
+            <p className="muted">Fetching the video…</p>
+            <Progress done={lv?.progress.download?.done} total={lv?.progress.download?.total} label="Download progress" />
+          </div>
+        )}
+        {(step === "edit" || step === "preview") && (
+          <EditStage
+            key={id}
+            datasetId={dataset.id}
+            video={current}
+            view={view}
+            onView={setView}
+            onStarted={() => {
+              setView("edit");
+              void reload();
+            }}
+          />
+        )}
+        {step === "prepare" && (
+          <PrepareProgress
+            video={prepareState(dataset.id, current, lv)}
+            busy={acting}
+            onStop={() => void act(() => skipVideo(dataset.id, id))}
+            onRetry={() => void act(() => retryVideo(dataset.id, id))}
+          />
+        )}
+        {step === "review" && (
+          <StudioReview
+            key={id}
+            datasetId={dataset.id}
+            videoId={id}
+            onCounts={(c) => setReviewCounts({ id, ...c })}
+            videoTitle={current.title}
+            inlineExport={false}
+          />
+        )}
+        {step === "export" && <ExportPanel dataset={dataset} onBack={() => setWantExport(false)} />}
+        {actionError && (
+          <p className="notice notice--error" role="alert">
+            {actionError}
+          </p>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="studio-app">
+      <TopBar
+        datasets={datasets}
+        datasetId={datasetId}
+        onSelectDataset={onSelectDataset}
+        onCreateDataset={createNew}
+        onExport={openExport}
+        canExport={lastDone !== null}
+        railOpen={railOpen}
+        onToggleRail={() => setRailOpen((o) => !o)}
+      />
+      <StepHeader current={step} onGo={go} />
+      {loadError && (
+        <div className="banner studio-banner" role="alert">
+          <Icon name="alert" />
+          <p>Could not reach the backend: {loadError}</p>
+          {onRetryLoad && (
+            <button type="button" className="btn btn--small" onClick={onRetryLoad}>
+              Try again
+            </button>
+          )}
+        </div>
+      )}
+      <div className="studio">
+        <VideoRail
+          rows={rows}
+          selected={selected}
+          liveById={liveById}
+          reviewCounts={reviewCounts}
+          onSelect={selectVideo}
+          enabled={dataset !== null}
+          busy={busy}
+          onAddUrl={addUrl}
+          onUpload={(f) => void doUpload(f)}
+          upload={upload}
+          message={message}
+          open={railOpen}
+          onClose={closeRail}
+        />
+        <main className={`stage stage--${step}`} aria-label="Stage">
+          {renderStage()}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/** The standalone Studio app at /studio. */
+export function StudioApp() {
+  const { datasets, dataset, selectDataset, reloadDatasets, onDatasetCreated, loadError } = useDatasets();
+  return (
+    <StudioWorkspace
+      dataset={dataset}
+      datasets={datasets}
+      onSelectDataset={selectDataset}
+      onDatasetCreated={onDatasetCreated}
+      loadError={loadError}
+      onRetryLoad={() => void reloadDatasets()}
+    />
+  );
+}

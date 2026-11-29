@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { clipAudioUrl, patchClip } from "../api";
-import type { ReviewClip, ReviewReason } from "../types";
+import type { ClipStatus, ReviewClip, ReviewReason } from "../types";
+import { Icon } from "./Icon";
 import { formatDuration } from "./ProgressRow";
 import { Waveform } from "./Waveform";
 
@@ -13,6 +14,16 @@ export const REASON_LABEL: Record<ReviewReason, string> = {
   auto: "Auto-accepted",
   disagree: "Models disagree",
   review: "Needs review",
+};
+
+export const STATUS_LABEL: Record<ClipStatus, string> = {
+  dropped: "Dropped",
+  auto: "Auto-accepted",
+  flagged: "Flagged",
+  needs_review: "Needs review",
+  pending_llm: "Waiting for LLM",
+  approved: "Approved",
+  rejected: "Rejected",
 };
 
 export interface DiffToken {
@@ -265,69 +276,97 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
     error: "Not saved",
   };
 
+  const from = formatDuration(clip.orig_start_s ?? clip.start_s);
+  const to = formatDuration(clip.orig_end_s ?? clip.end_s);
+  const decided = clip.status === "approved" || clip.status === "rejected";
+
   return (
     <article className="rcard panel" aria-labelledby={titleId}>
       <header className="rcard__head">
         <div className="rcard__title">
           <h2 id={titleId}>
             Clip {clip.idx + 1}{" "}
-            <span className="muted num">
-              {formatDuration(clip.orig_start_s ?? clip.start_s)} to {formatDuration(clip.orig_end_s ?? clip.end_s)}
+            <span className="rcard__time num">
+              {from}
+              <span className="rcard__sep"> to </span>
+              {to}
             </span>
           </h2>
-          <span className="rcard__video" lang="bn" title={clip.video_id}>
-            {videoTitle || clip.video_id}
-          </span>
+          <div className="rcard__meta">
+            <span className="rcard__video" lang="bn" title={clip.video_id}>
+              {videoTitle || clip.video_id}
+            </span>
+            <dl className="rcard__metrics">
+              <div>
+                <dt>Length</dt>
+                <dd className="num">{(clip.end_s - clip.start_s).toFixed(1)} s</dd>
+              </div>
+              <div>
+                <dt>DNSMOS</dt>
+                <dd className="num">{clip.dnsmos == null ? "–" : clip.dnsmos.toFixed(2)}</dd>
+              </div>
+              {clip.cer != null && (
+                <div>
+                  <dt>CER</dt>
+                  <dd className="num">{`${Math.round(clip.cer * 100)}%`}</dd>
+                </div>
+              )}
+            </dl>
+          </div>
         </div>
-        <span className={`pill pill--reason-${clip.reason}`}>{REASON_LABEL[clip.reason]}</span>
-        {(clip.status === "approved" || clip.status === "rejected") && (
-          <span className={`pill pill--${clip.status}`}>{clip.status}</span>
-        )}
-        <dl className="rcard__metrics num">
-          {clip.cer != null && (
-            <div>
-              <dt>CER</dt>
-              <dd>{`${Math.round(clip.cer * 100)}%`}</dd>
-            </div>
+        <div className="rcard__tags">
+          {pick != null && (
+            <span className={`pill pill--model-${pick}`} title="Where the final text comes from">
+              Model {pick.toUpperCase()}
+            </span>
           )}
-          <div>
-            <dt>DNSMOS</dt>
-            <dd>{clip.dnsmos == null ? "–" : clip.dnsmos.toFixed(2)}</dd>
-          </div>
-          <div>
-            <dt>Length</dt>
-            <dd>{(clip.end_s - clip.start_s).toFixed(1)} s</dd>
-          </div>
-        </dl>
+          <span className={`pill pill--reason-${clip.reason}`}>{REASON_LABEL[clip.reason]}</span>
+          {decided && <span className={`pill pill--${clip.status}`}>{STATUS_LABEL[clip.status]}</span>}
+        </div>
       </header>
 
       <div className="rcard__player">
         <button type="button" className="btn btn--play" onClick={togglePlay}
           aria-label={playing ? "Pause clip" : "Play clip"} aria-keyshortcuts="Space">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            {playing ? <path d="M4 2h3v12H4zM9 2h3v12H9z" fill="currentColor" /> : <path d="M4 2l10 6-10 6z" fill="currentColor" />}
-          </svg>
+          <Icon name={playing ? "pause" : "play"} className="icon--fill" />
         </button>
-        <Waveform datasetId={clip.dataset_id} clipId={clip.id} audio={audio} />
+        <Waveform datasetId={clip.dataset_id} clipId={clip.id} audio={audio} height={48} />
         <audio ref={setAudio} src={clipAudioUrl(clip.dataset_id, clip.id)} preload="auto"
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
       </div>
 
-      <div className="rcard__compare">
-        <section aria-label="Transcript">
+      <label className="field rcard__final">
+        <span className="rcard__final-label">
+          Final text
+          <span className={`rcard__save rcard__save--${save}`} aria-live="polite">
+            {saveText[save]}
+          </span>
+        </span>
+        <textarea ref={boxRef} className="rcard__text" lang="bn" value={text} onChange={(e) => change(e.target.value)}
+          aria-describedby={error ? errorId : undefined} aria-invalid={error ? true : undefined} rows={2}
+          spellCheck={false} />
+      </label>
+      {error && (
+        <p id={errorId} className="notice notice--error rcard__error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className={`rcard__compare${hasB ? " rcard__compare--two" : ""}`}>
+        <section aria-label="Transcript" className={`rcard__src rcard__src--a${pick === "a" ? " rcard__src--picked" : ""}`}>
           <h3>
             {clip.text_pick != null ? "Model A" : "Transcript"}
-            {pick === "a" && <span className="pill pill--approved"> kept</span>}
+            {pick === "a" && <span className="rcard__inuse">in use</span>}
           </h3>
           <p lang="bn">
             {hasB ? <DiffText parts={diff.a} side="a" /> : clip.text_a || <span className="muted">No text</span>}
           </p>
         </section>
         {hasB && (
-          <section aria-label="Model B transcript">
+          <section aria-label="Model B transcript" className={`rcard__src rcard__src--b${pick === "b" ? " rcard__src--picked" : ""}`}>
             <h3>
               Model B
-              {pick === "b" && <span className="pill pill--approved"> kept</span>}
+              {pick === "b" && <span className="rcard__inuse">in use</span>}
             </h3>
             <p lang="bn">
               <DiffText parts={diff.b} side="b" />
@@ -338,23 +377,25 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
 
       {clip.text_pick != null && (
         <div className="rcard__swap">
-          <button type="button" className="btn btn--small" disabled={busy || !clip.text_a} onClick={() => void swap("a")}>
-            Use model A
+          <button type="button" className="btn btn--small rcard__use rcard__use--a" disabled={busy || !clip.text_a}
+            onClick={() => void swap("a")}>
+            Use model A text
           </button>
-          <button type="button" className="btn btn--small" disabled={busy || !clip.text_b} onClick={() => void swap("b")}>
-            Use model B
+          <button type="button" className="btn btn--small rcard__use rcard__use--b" disabled={busy || !clip.text_b}
+            onClick={() => void swap("b")}>
+            Use model B text
           </button>
           <p className="field__hint">Punctuation is not re-applied to the swapped text.</p>
         </div>
       )}
 
       {translated && (
-        <div className="rcard__compare rcard__compare--translated">
-          <section aria-label="English transcript">
+        <div className="rcard__compare rcard__compare--two rcard__compare--translated">
+          <section aria-label="English transcript" className="rcard__src">
             <h3>English (Whisper)</h3>
             <p lang="en">{clip.text_en || <span className="muted">Not transcribed yet</span>}</p>
           </section>
-          <section aria-label="LLM translation">
+          <section aria-label="LLM translation" className="rcard__src">
             <h3>LLM translation</h3>
             <p lang="bn">{clip.text_translated || <span className="muted">Not translated yet</span>}</p>
           </section>
@@ -366,37 +407,25 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
         </p>
       )}
 
-      <label className="field rcard__final">
-        <span className="rcard__final-label">
-          Final text
-          <span className={`rcard__save rcard__save--${save}`} aria-live="polite">
-            {saveText[save]}
-          </span>
-        </span>
-        <textarea ref={boxRef} className="textarea" lang="bn" value={text} onChange={(e) => change(e.target.value)}
-          aria-describedby={error ? errorId : undefined} aria-invalid={error ? true : undefined} rows={3} />
-      </label>
-      {error && (
-        <p id={errorId} className="notice notice--error rcard__error" role="alert">
-          {error}
-        </p>
-      )}
-
       <div className="rcard__actions">
-        <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void decide("approve")}
+        <button type="button" className="btn btn--ok rcard__approve" disabled={busy} onClick={() => void decide("approve")}
           aria-keyshortcuts="Enter Control+Enter">
+          <Icon name="check" size={18} />
           Approve <kbd>Enter</kbd>
         </button>
-        <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void decide("reject")}
+        <button type="button" className="btn btn--ghost rcard__reject" disabled={busy} onClick={() => void decide("reject")}
           aria-keyshortcuts="R">
+          <Icon name="x" size={18} />
           Reject <kbd>R</kbd>
         </button>
         <span className="rcard__nav">
-          <button type="button" className="btn" onClick={onPrev} aria-keyshortcuts="K">
+          <button type="button" className="btn btn--ghost btn--small" onClick={onPrev} aria-keyshortcuts="K">
+            <Icon name="chevronLeft" size={16} />
             Previous <kbd>K</kbd>
           </button>
-          <button type="button" className="btn" onClick={onNext} aria-keyshortcuts="J">
+          <button type="button" className="btn btn--ghost btn--small" onClick={onNext} aria-keyshortcuts="J">
             Next <kbd>J</kbd>
+            <Icon name="chevronRight" size={16} />
           </button>
         </span>
       </div>

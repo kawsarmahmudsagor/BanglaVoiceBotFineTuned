@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { getSettings, putSettings, testLlm, updateDataset } from "../api";
+import { CardHead } from "../components/CardHead";
+import { Icon } from "../components/Icon";
 import type { AppSettings, DatasetSummary, ModelSlotInfo, StageModels, Thresholds } from "../types";
 
 type Draft = Record<keyof Thresholds, string>;
@@ -84,9 +86,9 @@ function SpeakerForm({ dataset, onSaved }: { dataset: DatasetSummary; onSaved: (
 
   return (
     <section className="panel" aria-labelledby="speaker-title">
-      <h2 id="speaker-title">
+      <CardHead icon="waveform" id="speaker-title">
         Speaker for <span lang="bn">{dataset.name}</span>
-      </h2>
+      </CardHead>
       <form className="settings-inline" onSubmit={submit}>
         <label className="field">
           Name in metadata.csv
@@ -130,7 +132,7 @@ function ModelSelect({ slot, label, info, onSaved, onError }: {
   return (
     <label className="field">
       {label}
-      <select className="input" value={info.current} disabled={saving} onChange={(e) => void change(e.target.value)}>
+      <select className="select" value={info.current} disabled={saving} onChange={(e) => void change(e.target.value)}>
         {info.options.map((o) => (
           <option key={o.id} value={o.id} disabled={!o.available}>
             {o.available ? o.label : `${o.label} (missing: ${o.expected})`}
@@ -224,6 +226,7 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
   if (loadError) {
     return (
       <div className="banner" role="alert">
+        <Icon name="alert" />
         <p>Could not load settings: {loadError}</p>
         <button type="button" className="btn btn--small" onClick={load}>
           Try again
@@ -237,7 +240,7 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
     <div className="settings">
       <form className="settings__main" onSubmit={save} noValidate>
         <section className="panel" aria-labelledby="thr-title">
-          <h2 id="thr-title">Thresholds</h2>
+          <CardHead icon="settings" id="thr-title">Thresholds</CardHead>
           <div className="thr-grid">
             {FIELDS.map((f) => {
               const err = showErrors ? errors[f.key] : undefined;
@@ -270,7 +273,7 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
         </section>
 
         <section className="panel" aria-labelledby="tm-title">
-          <h2 id="tm-title">Transcription models</h2>
+          <CardHead icon="cpu" id="tm-title">Transcription models</CardHead>
           <div className="settings-pair">
             <ModelSelect slot="model_a" label="Model A" info={loaded.transcription.a} onSaved={setLoaded}
               onError={(text) => setSaveStatus({ text, error: true })} />
@@ -283,7 +286,7 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
         </section>
 
         <section className="panel" aria-labelledby="llm-title">
-          <h2 id="llm-title">LLM</h2>
+          <CardHead icon="sparkles" id="llm-title">LLM</CardHead>
           <div className="settings-pair">
             <label className="field">
               Host
@@ -309,7 +312,7 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
         </section>
 
         <section className="panel" aria-labelledby="cookies-title">
-          <h2 id="cookies-title">YouTube cookies</h2>
+          <CardHead icon="link" id="cookies-title">YouTube cookies</CardHead>
           <label className="field">
             <span>
               Path to cookies.txt <span className="field__hint">optional, for age-restricted videos; empty turns it off</span>
@@ -327,6 +330,7 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
 
         <div className="settings__save">
           <button type="submit" className="btn btn--primary" disabled={saving}>
+            <Icon name="check" size={18} />
             {saving ? "Saving…" : "Save settings"}
           </button>
           {showErrors && hasErrors && (
@@ -347,12 +351,12 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
           <SpeakerForm key={dataset.id} dataset={dataset} onSaved={onDatasetChanged} />
         ) : (
           <section className="panel">
-            <h2>Speaker</h2>
+            <CardHead icon="waveform">Speaker</CardHead>
             <p className="muted">Pick a dataset above to set the speaker name written to its metadata.csv.</p>
           </section>
         )}
         <section className="panel" aria-labelledby="models-title">
-          <h2 id="models-title">Models</h2>
+          <CardHead icon="cpu" id="models-title">Models</CardHead>
           <dl className="models">
             {(Object.keys(MODEL_LABEL) as (keyof StageModels)[]).map((k) => (
               <div key={k}>
