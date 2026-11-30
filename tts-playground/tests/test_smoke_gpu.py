@@ -14,7 +14,7 @@ pytestmark = [pytest.mark.gpu,
               pytest.mark.skipif(not REF, reason="TTS_SMOKE_REF not set")]
 
 
-def _speak(family: str, ckpt: str, tmp_path, text: str) -> float:
+def _speak(family: str, ckpt: str, tmp_path, text: str, frames: list | None = None) -> float:
     client = WorkerClient(worker_command(family, REPO), tmp_path / "w.log")
     try:
         info = client.load(ckpt)
@@ -26,6 +26,8 @@ def _speak(family: str, ckpt: str, tmp_path, text: str) -> float:
         for kind, payload in client.synth(req):
             if kind == "A":
                 pcm.append(np.frombuffer(payload, dtype="<i2"))
+                if frames is not None:
+                    frames.append(len(payload))
             else:
                 done = payload
         assert done and done.get("ev") == "done", done
@@ -36,3 +38,11 @@ def _speak(family: str, ckpt: str, tmp_path, text: str) -> float:
 
 def test_f5_base_speaks(tmp_path):
     assert _speak("f5", "ai4bharat/IndicF5", tmp_path, "আমি বাংলায় কথা বলতে পারি।") > 0.5
+
+
+def test_cosyvoice_base_streams(tmp_path):
+    frames: list[int] = []
+    secs = _speak("cosyvoice", "kawshikbuet17/bengali-cosyvoice3-tts", tmp_path,
+                  "আমি বাংলায় কথা বলতে পারি, এবং আজ আবহাওয়া খুব সুন্দর।", frames)
+    assert len(frames) >= 2, frames
+    assert secs > 0.5
