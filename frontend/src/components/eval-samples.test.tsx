@@ -18,6 +18,12 @@ describe("EvalSamples", () => {
     expect(container.querySelector("audio")!.getAttribute("src")).toBe("http://x/api/runs/r1/eval/audio/a.wav");
     expect(screen.getByText("হ্যালো")).toBeInTheDocument();
   });
+  it("requests only the file name when samples.jsonl stores audio/<id>.wav", async () => {
+    getEvalSamples.mockResolvedValue({ items: [{ sample_id: "a", text: "হ্যালো", audio: "audio/a.wav" }], total: 1 });
+    const { container } = render(<EvalSamples runId="r1" task="tts" />);
+    await waitFor(() => expect(container.querySelector("audio")).not.toBeNull());
+    expect(container.querySelector("audio")!.getAttribute("src")).toBe("http://x/api/runs/r1/eval/audio/a.wav");
+  });
   it("renders the diff for asr", async () => {
     getEvalSamples.mockResolvedValue({
       items: [{ sample_id: "a", reference: "আমি ভাত খাই", hypothesis: "আমি খাই", wer: 0.33 }],
