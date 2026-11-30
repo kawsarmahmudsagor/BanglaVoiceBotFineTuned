@@ -94,6 +94,13 @@ def test_warmup_not_in_speak_audio(slot, ref):
     assert len(out) == 4
 
 
+def test_speak_log_carries_gpu_from_load(slot, ref, log_path):
+    slot.load(F5_ENTRY, ref)
+    list(slot.speak("আমি ভাত খাই আজ।", ref, 1, 32))
+    rec = json.loads(log_path.read_text(encoding="utf-8").splitlines()[-1])
+    assert rec["event"] == "speak" and rec["gpu"] == "fake"
+
+
 def test_speak_streams_and_logs_meta(slot, ref, log_path):
     slot.load(F5_ENTRY, ref)
     out = list(slot.speak(TWO, ref, 7, 16, ab_id="ab-1"))

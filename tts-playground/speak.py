@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import queue
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Iterator
@@ -45,6 +45,13 @@ def _jsonable(v):
     return str(v) if isinstance(v, Path) else v
 
 
+def _sentence_record(t, t0: float) -> dict:
+    """Per-sentence log entry with times in ms relative to the start of the speak."""
+    rel = lambda v: None if v is None else round((v - t0) * 1000, 1)  # noqa: E731
+    return {"text": t.text, "start_ms": rel(t.start), "first_chunk_ms": rel(t.first_chunk),
+            "end_ms": rel(t.end), "synth_s": t.synth_s, "audio_s": t.audio_s, "error": t.error}
+
+
 class Speaker:
     def __init__(self, engine: WorkerEngine, audio_dir: Path):
         self._engine = engine
@@ -80,8 +87,9 @@ class Speaker:
                 continue
             chunks.append(arr)
             yield arr
-        total_ms = (time.perf_counter() - t0) * 1000
         timings = list(self._engine.timings_log)
+        # total = last sentence done (spec); the stream-end time only when nothing finished
+        total_ms = ((max(t.end for t in timings) if timings else time.perf_counter()) - t0) * 1000
         audio_s = sum(t.audio_s for t in timings)
         synth_s = sum(t.synth_s for t in timings)
         wav_path = None
@@ -101,7 +109,7 @@ class Speaker:
             "speak", **{k: _jsonable(v) for k, v in meta.items()},
             text=text, normalized=normalized, first_audio_ms=res.first_audio_ms,
             total_ms=total_ms, audio_s=audio_s, rtf=res.rtf,
-            sentences=[asdict(t) for t in timings], audio_file=_jsonable(wav_path),
+            sentences=[_sentence_record(t, t0) for t in timings], audio_file=_jsonable(wav_path),
             errors=res.errors,
         )
         yield res

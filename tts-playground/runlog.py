@@ -23,9 +23,10 @@ def log(event: str, **fields) -> None:
     rec = {"ts": datetime.now(timezone.utc).astimezone().isoformat(timespec="milliseconds"), "event": event,
            "session": SESSION, "gpu": "unknown", **fields}  # UI venv has no torch: callers pass gpu= when known
     try:
+        line = json.dumps(rec, ensure_ascii=False, default=str) + "\n"
         with _lock:
             LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
             with LOG_PATH.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError as e:
+                f.write(line)
+    except (OSError, TypeError, ValueError) as e:
         print(f"runlog: cannot write {LOG_PATH}: {e}")

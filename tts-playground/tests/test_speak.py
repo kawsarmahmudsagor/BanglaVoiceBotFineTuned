@@ -40,6 +40,11 @@ def test_speak_streams_and_measures(speaker, log_path):
     rec = json.loads(log_path.read_text(encoding="utf-8").splitlines()[-1])
     assert rec["event"] == "speak" and rec["slot"] == "A" and rec["audio_file"] == str(res.wav_path)
     assert "wav_path" not in rec
+    # per-sentence times are relative to the start of the speak, in ms; total = last sentence done
+    sents = rec["sentences"]
+    assert all(0 <= s["start_ms"] <= s["first_chunk_ms"] <= s["end_ms"] < 60_000 for s in sents)
+    assert rec["total_ms"] == pytest.approx(max(s["end_ms"] for s in sents), abs=0.2)
+    assert {"start", "first_chunk", "end"}.isdisjoint(sents[0])
 
 
 def test_speak_empty_text(speaker, log_path):

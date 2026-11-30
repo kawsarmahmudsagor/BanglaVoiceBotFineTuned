@@ -45,6 +45,7 @@ class Slot:
         self._engine: WorkerEngine | None = None
         self._speaker: Speaker | None = None
         self._run = 0  # id of the current speak; a stale generator's cleanup must not stop a newer one
+        self._gpu = "unknown"
         self.status = "Not loaded."
 
     def _settle(self) -> None:
@@ -74,6 +75,7 @@ class Slot:
             client.close()
             self._client = None
             return f"load failed ({' '.join(client.cmd)}): {exc}"
+        self._gpu = info.get("gpu") or "unknown"
         self._engine = WorkerEngine(client)
         self._speaker = Speaker(self._engine, self.logs / "audio")
         self.entry = entry
@@ -115,7 +117,7 @@ class Slot:
         self._engine.configure(str(ref.wav), ref.text, int(seed), int(nfe_step))
         meta = {"slot": self.name, "label": entry.label, "ckpt": entry.ckpt, "family": entry.family,
                 "ref": "upload" if ref.label == "upload" else str(ref.wav), "ref_text": ref.text,
-                "seed": int(seed), "nfe_step": int(nfe_step)}
+                "seed": int(seed), "nfe_step": int(nfe_step), "gpu": self._gpu}
         if ab_id is not None:
             meta["ab_id"] = ab_id
         run = speaker.run(text, meta)

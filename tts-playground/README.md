@@ -43,6 +43,7 @@ From your PC: `ssh -L 7862:localhost:7862 <vm>`, then open http://localhost:7862
 | `PORT` | 7862 | UI port (listens on 0.0.0.0) |
 | `TTS_RUNS_ROOT` | `/srv/mlops/runs` | where the training runs are listed from |
 | `TTS_LOG` | `tts-playground/logs/tts.jsonl` | the run log |
+| `TTS_LOAD_TIMEOUT_S` | 1800 | no answer to a load for this long: the worker is killed, the load fails |
 | `TTS_SYNTH_TIMEOUT_S` | 120 | no audio frame for this long during a sentence: the worker is killed, the slot unloaded |
 | `TTS_SMOKE_REF` | – | GPU tests: a reference wav, its transcript in the `.txt` beside it |
 
@@ -83,8 +84,9 @@ in seconds unless the name says ms. Every record has `ts`, `event`, `session`.
 
 - `load`: slot, label, ckpt, family, load_s, warmup_s, warmup_error, device, gpu, sample_rate.
 - `speak`: slot, label, ckpt, family, ref (clip path or `upload`), ref_text, seed, nfe_step, `ab_id` (same id for
-  both halves of an A/B run), text, normalized, first_audio_ms, total_ms, audio_s, rtf, sentences (per sentence:
-  text, start, first_chunk, end, synth_s, audio_s, error), audio_file, errors.
+  both halves of an A/B run), text, normalized, first_audio_ms, total_ms (until the last sentence finished), audio_s, rtf, gpu, sentences (per sentence:
+  text, start_ms, first_chunk_ms, end_ms (all in ms relative to the start of the Speak), synth_s, audio_s, error),
+  audio_file, errors.
 
 The audio of every Speak is saved to `logs/audio/<ts>-<slot>.wav` (`audio_file`). `pandas.read_json(path, lines=True)`
 or `jq` reads the log.
