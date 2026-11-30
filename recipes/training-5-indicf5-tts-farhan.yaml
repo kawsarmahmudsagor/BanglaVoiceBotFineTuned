@@ -1,0 +1,35 @@
+# IndicF5 full fine-tune on Farhan's voice (YTDS export TTS-test-dataset: 2309 clips, 5.88 h, 15-25 s clips).
+# Paste into Recipes > New (YAML) or the recipe editor. Assumes the dataset was uploaded as tts-farhan-dataset (v1).
+name: training-5-indicf5-tts-farhan
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: tts-farhan-dataset@v1
+  eval: null                 # evaluation uses the dataset's own val/test split
+  split:
+    use_dataset_splits: true # keep the YTDS split: train 2075 / val 119 / test 115
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05
+  epochs: 30                 # ~5.3 h of training audio, one speaker: 30 passes is enough to adapt the voice
+  batch_size_frames: 9600    # mel frames per batch (~100 s of audio, 4-6 clips of 15-25 s); fits a 32 GB RTX 5090
+  grad_accum: 1
+  warmup_steps: 500          # ~190 updates/epoch at 9600 frames -> ~5.7k updates in total
+  save_steps: 1000
+  keep_checkpoints: 3
+  seed: 42
+  eval:
+    baseline: true           # also scores the untouched IndicF5, so the run shows what fine-tuning changed
+    max_samples: 115         # the whole test split
+export:
+  - f5-ckpt
+init_from: null
