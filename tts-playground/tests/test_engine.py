@@ -1,32 +1,5 @@
 import pytest
 
-from client import WorkerClient
-from engine import WorkerEngine
-
-from test_client import fake_cmd
-
-
-def make_engine(tmp_path, *flags):
-    client = WorkerClient(fake_cmd(*flags), tmp_path / "w.log")
-    client.load("m")
-    engine = WorkerEngine(client)
-    engine.configure("", "", 0, 32)
-    return engine
-
-
-@pytest.fixture
-def engine(tmp_path):
-    e = make_engine(tmp_path)
-    yield e
-    e._client.close()
-
-
-@pytest.fixture
-def engine_fail_on_boom(tmp_path):
-    e = make_engine(tmp_path, "--fail-on", "boom")
-    yield e
-    e._client.close()
-
 
 def test_synthesize_queues_chunks_and_records_timing(engine):
     assert engine.synthesize("ক।") is True
