@@ -6,21 +6,39 @@ Gradio UI to listen to and time the Bangla TTS models the platform trains, the w
   default 32) trades quality for speed.
 - **CosyVoice3** (`cosyvoice`, incl. the Bengali fine-tune): streamed synthesis (`stream=True`), so audio starts
   before the sentence is done. Prompt = the backend's `INSTRUCT` + the reference transcript.
+- **Chatterbox Bangla** (`chatterbox`, [BosonLab/chatterbox-bangla](https://huggingface.co/BosonLab/chatterbox-bangla)):
+  whole-sentence synthesis, 24 kHz, with the demo Space's settings (exaggeration 0.5, cfg 0.5, temperature 0.8).
+  It clones from the reference audio alone (the transcript is ignored) and also has a built-in voice (`conds.pt`).
+  The model code is BosonLab's copy of chatterbox-finetuning, downloaded from their Space at a pinned revision
+  (see `backend/workers/backends/chatterbox/README.md`). Output carries Resemble's Perth audio watermark.
 
 Text is spoken through LocalVoiceAgent's TTS pipeline, RealtimeTTS `TextToAudioStream` (minimum sentence length
 10, no fast first fragment, first fragment forced after 30 words, no silence between sentences), so the latency is
 what the voice bot will feel. Text is normalized with `bn_normalize(text, mode="tts")` and split into sentences
 after `। ? ! .` and newlines. Each model runs in its own worker process inside its backend venv
-(`backend/workers/backends/<f5|cosyvoice>`); the UI process never imports torch, f5_tts or cosyvoice.
+(`backend/workers/backends/<f5|cosyvoice|chatterbox>`); the UI process never imports torch or model code.
 
 **Model dropdown** (`registry.py`): the base models (`ai4bharat/IndicF5`, `kawshikbuet17/bengali-cosyvoice3-tts`,
-`FunAudioLLM/Fun-CosyVoice3-0.5B-2512`) plus every TTS run under `/srv/mlops/runs` (override: `TTS_RUNS_ROOT`),
-newest first, one entry each: its export (`f5-ckpt` / `cosyvoice-dir`, labelled with the run's eval CER), or its
-`final` checkpoint when it has no export. "Rescan runs" picks up new runs.
+`FunAudioLLM/Fun-CosyVoice3-0.5B-2512`, `BosonLab/chatterbox-bangla`) plus every TTS run under `/srv/mlops/runs`
+(override: `TTS_RUNS_ROOT`), newest first, one entry each: its export (`f5-ckpt` / `cosyvoice-dir`, with the
+run's eval CER), or its `final` checkpoint when it has no export. A run is named after the model it fine-tunes, its
+recipe and its train dataset, e.g. `FT · IndicF5 (ai4bharat) · recipe indicf5-farhan · data tts-farhan-dataset ·
+r-9672ca6a · f5-ckpt export, eval CER 4.1%`. "Rescan runs" picks up new runs.
 
-**Reference voice**: the run's reference clips (`*.wav` with a `.txt` transcript beside it, from the export's
-`refs/` or the prepared train dataset's `refs/`; base models list every run's clips as `<speaker> (<run>)`), or
-`Upload…` a clip and type its transcript. Speak is refused without one.
+**Reference voice**, in this order:
+
+| Label | What |
+|---|---|
+| `Model voice · Chatterbox Bangla built-in (conds.pt)` | Chatterbox only: the checkpoint's own voice, no clip |
+| `Dataset voice · <speaker> (<dataset>)` | a run's clips (`*.wav` with a `.txt` transcript, from the export's `refs/` or the prepared train dataset's `refs/`), first for that run |
+| `Docs voice · Bangla news reader (Chatterbox Bangla card)` | every model: `audios/refs/005.wav` of the chatterbox-bangla card (Bangla, 4.4 s); the card has no transcript, ours is Whisper turbo-bn's |
+| `Docs voice · Punjabi speaker (IndicF5 card)` | F5 models: the IndicF5 card's example prompt (gated repo: accept its terms, `hf auth login`) |
+| `Docs voice · Mandarin speaker (CosyVoice examples)` | CosyVoice models: upstream `asset/zero_shot_prompt.wav` |
+| `Dataset voice · <speaker> (<dataset>, run <run>)` | base models: every run's clips |
+| `Upload…` | a clip of your own and its transcript |
+
+Docs voices are downloaded at a pinned revision the first time they are used (HF cache, or `TTS_REF_CACHE` for the
+GitHub one); a failed download refuses the Speak with the reason. Speak is refused without a reference.
 
     ./run.sh                                  # http://localhost:7862
     PORT=7863 ./run.sh
@@ -33,7 +51,8 @@ From your PC: `ssh -L 7862:localhost:7862 <vm>`, then open http://localhost:7862
 - `sudo apt install portaudio19-dev` (pyaudio, which RealtimeTTS imports, builds against it; nothing is played on
   the VM, `muted=True`).
 - Each backend venv must be synced once, since the workers run in them:
-  `cd backend/workers/backends/f5 && uv sync` and `cd backend/workers/backends/cosyvoice && uv sync`.
+  `cd backend/workers/backends/f5 && uv sync`, `cd backend/workers/backends/cosyvoice && uv sync` and
+  `cd backend/workers/backends/chatterbox && uv sync` (a worker-only venv; Chatterbox is not trainable here yet).
 - IndicF5 is gated on the Hub: accept its terms and log in (`hf auth login`) or the load shows the access error.
 
 ## Env vars
@@ -45,6 +64,7 @@ From your PC: `ssh -L 7862:localhost:7862 <vm>`, then open http://localhost:7862
 | `TTS_LOG` | `tts-playground/logs/tts.jsonl` | the run log |
 | `TTS_LOAD_TIMEOUT_S` | 1800 | no answer to a load for this long: the worker is killed, the load fails |
 | `TTS_SYNTH_TIMEOUT_S` | 120 | no audio frame for this long during a sentence: the worker is killed, the slot unloaded |
+| `TTS_REF_CACHE` | `~/.cache/tts-playground/refs` | where docs voices that are not on the Hub are downloaded |
 | `TTS_SMOKE_REF` | – | GPU tests: a reference wav, its transcript in the `.txt` beside it |
 
 ## Using it

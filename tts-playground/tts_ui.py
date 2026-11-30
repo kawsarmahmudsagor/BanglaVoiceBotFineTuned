@@ -1,4 +1,4 @@
-"""Gradio UI: speak Bangla text with IndicF5 / CosyVoice3 (base models and every TTS run) and time it.
+"""Gradio UI: speak Bangla text with IndicF5 / CosyVoice3 / Chatterbox (base models and every TTS run) and time it.
 
 Speaks through RealtimeTTS's TextToAudioStream, like LocalVoiceAgent; each model runs in a worker process inside
 its backend venv (slots.py). This file is only the page: building it starts no worker, launching needs __main__.
@@ -204,7 +204,7 @@ def stop_all() -> None:
 
 def build() -> gr.Blocks:
     with gr.Blocks(title="Bangla TTS playground") as demo:
-        gr.Markdown("## Bangla TTS playground: IndicF5 / CosyVoice3 latency\nSpeaks through RealtimeTTS "
+        gr.Markdown("## Bangla TTS playground: IndicF5 / CosyVoice3 / Chatterbox latency\nSpeaks through RealtimeTTS "
                     "(TextToAudioStream), like LocalVoiceAgent; each model runs in a worker in its backend venv.")
         gr.Markdown(f"Every load and Speak is appended to `{LOG_PATH}` (JSONL, seconds).")
         history = gr.State([])

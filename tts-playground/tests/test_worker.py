@@ -58,6 +58,14 @@ def test_serve_unknown_op_is_error():
     assert frames[0][1]["ev"] == "error"
 
 
+def test_main_rejects_unknown_family():
+    from worker import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["nope"])
+    assert str(exc.value) == "usage: worker.py f5|cosyvoice|chatterbox"
+
+
 def test_main_keeps_fd1_out_of_the_frame_stream():
     import subprocess
     import sys

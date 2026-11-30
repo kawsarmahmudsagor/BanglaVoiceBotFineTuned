@@ -14,7 +14,7 @@ import numpy as np
 import runlog
 from client import WorkerClient, WorkerError, worker_command
 from engine import WorkerEngine
-from registry import UPLOAD, Entry, Ref
+from registry import UPLOAD, Entry, Ref, RefUnavailable, fetch_ref, ref_wav
 from speak import Speaker, SpeakResult
 
 HISTORY_HEADERS = ["slot", "model", "ref", "chars", "sentences", "first audio ms", "total ms", "audio s", "RTF"]
@@ -95,8 +95,12 @@ class Slot:
         if ref is None:
             return None, None
         t0 = time.perf_counter()
+        try:
+            ref = fetch_ref(ref)
+        except RefUnavailable as exc:
+            return time.perf_counter() - t0, str(exc)
         error = None
-        req = {"op": "synth", "id": 0, "text": "আমি বাংলায় কথা বলি।", "ref_wav": str(ref.wav),
+        req = {"op": "synth", "id": 0, "text": "আমি বাংলায় কথা বলি।", "ref_wav": ref_wav(ref),
                "ref_text": ref.text, "seed": 0, "nfe_step": 32}
         for kind, payload in client.synth(req):
             if kind == "J" and payload.get("ev") == "error":
@@ -112,11 +116,16 @@ class Slot:
             raise NotReady("Load a model first.")
         if ref is None:
             raise NotReady("Pick a reference clip, or upload one with its transcript.")
+        try:
+            ref = fetch_ref(ref)
+        except RefUnavailable as exc:
+            raise NotReady(str(exc)) from exc
         self._settle()
         run_id, entry, speaker, client = self._run, self.entry, self._speaker, self._client
-        self._engine.configure(str(ref.wav), ref.text, int(seed), int(nfe_step))
+        self._engine.configure(ref_wav(ref), ref.text, int(seed), int(nfe_step))
+        ref_log = "upload" if ref.label == "upload" else "builtin" if ref.builtin else str(ref.wav)
         meta = {"slot": self.name, "label": entry.label, "ckpt": entry.ckpt, "family": entry.family,
-                "ref": "upload" if ref.label == "upload" else str(ref.wav), "ref_text": ref.text,
+                "ref": ref_log, "ref_text": ref.text,
                 "seed": int(seed), "nfe_step": int(nfe_step), "gpu": self._gpu}
         if ab_id is not None:
             meta["ab_id"] = ab_id

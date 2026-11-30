@@ -1,9 +1,16 @@
 import json
 import os
+from pathlib import Path
 
 import pytest
 
-from registry import BASE_MODELS, registry, refs_for
+import registry as reg
+from registry import (BANGLA_DOC_REFS, BASE_MODELS, BUILTIN_REF, FAMILY_DOC_REFS, Ref, RefUnavailable, Remote,
+                      fetch_ref, ref_wav, refs_for, registry)
+
+N = len(BASE_MODELS)
+BANGLA = BANGLA_DOC_REFS[0].label
+F5_DOC = FAMILY_DOC_REFS["f5"][0].label
 
 
 def _w(p, text=""):
@@ -43,9 +50,9 @@ def runs(tmp_path):
 
 def test_registry_lists_base_then_tts_runs(runs):
     labels = [e.label for e in registry(runs)]
-    assert labels[:3] == [e.label for e in BASE_MODELS]
-    assert labels[3:] == ["FT · cosyvoice · r-2 · farhan · final",
-                          "FT · f5 · r-1 · farhan · f5-ckpt export, eval CER 4.1%"]
+    assert labels[:N] == [e.label for e in BASE_MODELS]
+    assert labels[N:] == ["FT · cosyvoice · data farhan · r-2 · final",
+                          "FT · IndicF5 (ai4bharat) · data farhan · r-1 · f5-ckpt export, eval CER 4.1%"]
 
 
 def test_registry_skips_broken_runs(runs):
@@ -54,9 +61,9 @@ def test_registry_skips_broken_runs(runs):
 
 def test_run_failed_suffix(runs):
     _w(runs / "r-2" / "status.json", json.dumps({"phase": "train", "message": "Killed by OOM"}))
-    assert registry(runs)[3].label.endswith(" · run failed")
+    assert registry(runs)[N].label.endswith(" · run failed")
     _w(runs / "r-2" / "status.json", json.dumps({"phase": "export", "message": "failed"}))
-    assert not registry(runs)[3].label.endswith(" · run failed")
+    assert not registry(runs)[N].label.endswith(" · run failed")
 
 
 def test_non_dict_json_is_ignored(runs):
@@ -64,14 +71,14 @@ def test_non_dict_json_is_ignored(runs):
     _w(runs / "r-1" / "eval" / "results.json", "null")
     _w(runs / "r-2" / "status.json", "[]")
     es = registry(runs)
-    assert [e.run for e in es[3:]] == ["r-2"]
+    assert [e.run for e in es[N:]] == ["r-2"]
     _w(runs / "r-1" / "export" / "manifest.json", '{"artifacts": [null, 3]}')
-    assert [e.run for e in registry(runs)[3:]] == ["r-2"]
+    assert [e.run for e in registry(runs)[N:]] == ["r-2"]
 
 
 def test_refs_need_transcript(runs):
     f5 = next(e for e in registry(runs) if e.run == "r-1")
-    assert [r.label for r in refs_for(f5, registry(runs))] == ["default"]
+    assert [r.label for r in refs_for(f5, registry(runs))] == ["Dataset voice · default (farhan)", BANGLA, F5_DOC]
 
 
 def test_prepared_refs_fallback(runs):
@@ -81,4 +88,86 @@ def test_prepared_refs_fallback(runs):
 
 def test_base_model_lists_all_run_refs(runs):
     es = registry(runs)
-    assert sorted(r.label for r in refs_for(es[0], es)) == ["default (r-1)", "spk (r-2)"]
+    labels = [r.label for r in refs_for(es[0], es)]
+    assert labels[:2] == [BANGLA, F5_DOC]
+    assert sorted(labels[2:]) == ["Dataset voice · default (farhan, run r-1)", "Dataset voice · spk (farhan, run r-2)"]
+
+
+def test_chatterbox_base_offers_builtin_voice_first(runs):
+    es = registry(runs)
+    cb = next(e for e in es if e.family == "chatterbox")
+    assert cb.ckpt == "BosonLab/chatterbox-bangla"
+    assert [r.label for r in refs_for(cb, es)][:2] == [BUILTIN_REF.label, BANGLA]
+
+
+def test_only_chatterbox_gets_builtin(runs):
+    es = registry(runs)
+    for e in es:
+        if e.family != "chatterbox":
+            assert not any(r.builtin for r in refs_for(e, es)), e.label
+
+
+def test_cosyvoice_base_docs_refs(runs):
+    es = registry(runs)
+    cv = next(e for e in es if e.family == "cosyvoice" and e.run is None)
+    refs = refs_for(cv, es)
+    assert [r.label for r in refs[:2]] == [BANGLA, FAMILY_DOC_REFS["cosyvoice"][0].label]
+    assert all(r.text for r in refs[:2])
+
+
+def test_doc_refs_are_pinned():
+    for ref in BANGLA_DOC_REFS + [r for rs in FAMILY_DOC_REFS.values() for r in rs]:
+        pin = ref.remote.revision if ref.remote.repo else ref.remote.path
+        assert len(ref.remote.revision if ref.remote.repo else "x" * 40) == 40 and pin != "main", ref.label
+
+
+def test_fetch_ref_downloads_url_once(tmp_path, monkeypatch):
+    src = tmp_path / "src" / "prompt.wav"
+    src.parent.mkdir()
+    src.write_bytes(b"RIFF")
+    monkeypatch.setattr(reg, "REF_CACHE", tmp_path / "cache")
+    ref = Ref("doc", None, "t", Remote("", src.as_uri()))
+    got = fetch_ref(ref)
+    assert got.wav.name == "prompt.wav" and got.wav.read_bytes() == b"RIFF" and got.remote is None
+    assert got.label == "doc" and got.text == "t"
+    src.unlink()  # cached: no second download
+    assert fetch_ref(ref).wav == got.wav
+
+
+def test_fetch_ref_hf(monkeypatch, tmp_path):
+    import huggingface_hub
+
+    calls = []
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download",
+                        lambda repo, path, revision: calls.append((repo, path, revision)) or str(tmp_path / "x.wav"))
+    got = fetch_ref(Ref("doc", None, "t", Remote("org/model", "a/x.wav", "abc")))
+    assert calls == [("org/model", "a/x.wav", "abc")] and got.wav == tmp_path / "x.wav"
+
+
+def test_fetch_ref_failure(tmp_path):
+    ref = Ref("doc", None, "t", Remote("", (tmp_path / "missing.wav").as_uri()))
+    with pytest.raises(RefUnavailable, match="could not download the reference clip 'doc'"):
+        fetch_ref(ref)
+
+
+def test_fetch_ref_local_unchanged(tmp_path):
+    ref = Ref("spk", tmp_path / "a.wav", "t")
+    assert fetch_ref(ref) is ref and fetch_ref(BUILTIN_REF) is BUILTIN_REF
+
+
+def test_ref_wav():
+    assert ref_wav(BUILTIN_REF) == ""
+    assert ref_wav(Ref("spk", Path("/a.wav"), "t")) == str(Path("/a.wav"))
+
+
+def test_run_label_names_base_model_and_recipe(runs):
+    cfg = json.loads((runs / "r-2" / "config.json").read_text())
+    cfg.update(base_model="kawshikbuet17/bengali-cosyvoice3-tts", name="cosy-farhan-llm")
+    _w(runs / "r-2" / "config.json", json.dumps(cfg))
+    label = next(e for e in registry(runs) if e.run == "r-2").label
+    assert label == "FT · Bengali CosyVoice3 (kawshikbuet17) · recipe cosy-farhan-llm · data farhan · r-2 · final"
+
+
+def test_model_name_unknown_base():
+    assert reg.model_name("org/other", "f5") == "org/other"
+    assert reg.model_name(None, "f5") == "f5"

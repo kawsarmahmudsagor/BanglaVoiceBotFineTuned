@@ -14,13 +14,14 @@ pytestmark = [pytest.mark.gpu,
               pytest.mark.skipif(not REF, reason="TTS_SMOKE_REF not set")]
 
 
-def _speak(family: str, ckpt: str, tmp_path, text: str, frames: list | None = None) -> float:
+def _speak(family: str, ckpt: str, tmp_path, text: str, frames: list | None = None,
+           builtin: bool = False) -> float:
     client = WorkerClient(worker_command(family, REPO), tmp_path / "w.log")
     try:
         info = client.load(ckpt)
         ref = Path(REF)
-        req = {"op": "synth", "id": 1, "text": text, "ref_wav": str(ref),
-               "ref_text": ref.with_suffix(".txt").read_text(encoding="utf-8").strip(),
+        req = {"op": "synth", "id": 1, "text": text, "ref_wav": "" if builtin else str(ref),
+               "ref_text": "" if builtin else ref.with_suffix(".txt").read_text(encoding="utf-8").strip(),
                "seed": 0, "nfe_step": 32}
         pcm, done = [], None
         for kind, payload in client.synth(req):
@@ -46,3 +47,12 @@ def test_cosyvoice_base_streams(tmp_path):
                   "আমি বাংলায় কথা বলতে পারি, এবং আজ আবহাওয়া খুব সুন্দর।", frames)
     assert len(frames) >= 2, frames
     assert secs > 0.5
+
+
+def test_chatterbox_base_speaks(tmp_path):
+    assert _speak("chatterbox", "BosonLab/chatterbox-bangla", tmp_path, "আমি বাংলায় কথা বলতে পারি।") > 0.5
+
+
+def test_chatterbox_builtin_voice(tmp_path):
+    assert _speak("chatterbox", "BosonLab/chatterbox-bangla", tmp_path, "আমি বাংলায় কথা বলতে পারি।",
+                  builtin=True) > 0.5

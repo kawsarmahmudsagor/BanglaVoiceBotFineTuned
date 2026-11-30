@@ -4,9 +4,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import registry
 import runlog
 from client import WorkerClient
-from registry import UPLOAD, Entry, Ref
+from registry import BUILTIN_REF, UPLOAD, Entry, Ref, Remote
 from slots import (HISTORY_HEADERS, SENTENCE_HEADERS, NotReady, Slot, history_row, metrics_md,
                    resolve_ref, sentence_rows)
 from speak import SpeakResult
@@ -15,6 +16,8 @@ from test_client import fake_cmd
 F5_ENTRY = Entry("Base · f5", "f5", "base-f5", None, None)
 F5_RUN_ENTRY = Entry("FT · f5 · r-1", "f5", "/runs/r-1/export/f5", None, "r-1")
 COSY_ENTRY = Entry("Base · cosy", "cosyvoice", "base-cosy", None, None)
+CB_ENTRY = Entry("Base · chatterbox", "chatterbox", "base-cb", None, None)
+DOC_REF = Ref("Docs · x", None, "লেখা", Remote("org/m", "x.wav", "rev"))
 # RealtimeTTS merges sentences shorter than minimum_sentence_length (10), so test sentences are longer.
 TWO = "আমি ভাত খাই আজ। তুমি কি চা খাও?"
 
@@ -189,3 +192,32 @@ def test_worker_dies_mid_speak_unloads_slot(slot, ref, flags):
     out = list(slot.speak("এটি ঠিক আছে ভাই। crash বলে আরেকটি বাক্য।", ref, 0, 32))
     assert len(out) == 4 and out[-1].errors and slot.entry is None
     assert slot.status.startswith("unloaded: the worker for Base · f5 exited")
+
+
+def test_builtin_voice_sends_empty_ref_wav(slot, log_path):
+    slot.load(CB_ENTRY, BUILTIN_REF)
+    assert ", warm-up " in slot.status and "failed" not in slot.status
+    out = list(slot.speak(TWO, BUILTIN_REF, 0, 32))
+    assert out[-1].errors == [] and slot._engine._ref["ref_wav"] == ""
+    assert records(log_path, "speak")[-1]["ref"] == "builtin"
+
+
+def test_docs_ref_is_downloaded_before_speaking(slot, ref, tmp_path, log_path, monkeypatch):
+    got = []
+    monkeypatch.setattr(registry, "_download", lambda remote: got.append(remote) or tmp_path / "doc.wav")
+    slot.load(F5_ENTRY, DOC_REF)
+    list(slot.speak(TWO, DOC_REF, 0, 32))
+    assert got == [DOC_REF.remote, DOC_REF.remote]  # warm-up, then speak
+    assert records(log_path, "speak")[-1]["ref"] == str(tmp_path / "doc.wav")
+    assert slot._engine._ref["ref_wav"] == str(tmp_path / "doc.wav")
+
+
+def test_docs_ref_download_failure(slot, monkeypatch):
+    def fail(remote):
+        raise OSError("offline")
+
+    monkeypatch.setattr(registry, "_download", fail)
+    status = slot.load(F5_ENTRY, DOC_REF)
+    assert status.startswith("loaded Base · f5") and "warm-up failed: could not download" in status
+    with pytest.raises(NotReady, match="could not download the reference clip 'Docs · x': offline"):
+        next(slot.speak(TWO, DOC_REF, 0, 32))
