@@ -87,7 +87,7 @@ export function EvalSamples({ runId, task }: { runId: string; task: Task | null 
           {rows.map((r) => (
             <li key={str(r.sample_id)} className="flex min-w-0 flex-wrap items-center gap-3 text-sm">
               <span className="min-w-0 flex-1">{str(r.text)}</span>
-              <audio controls preload="none" src={evalAudioUrl(runId, str(r.audio))} className="h-8" />
+              <audio controls preload="none" src={evalAudioUrl(runId, str(r.audio).split("/").pop() ?? "")} className="h-8" />
             </li>
           ))}
         </ul>
