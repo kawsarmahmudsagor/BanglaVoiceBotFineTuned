@@ -56,3 +56,25 @@ def test_serve_returns_on_eof():
 def test_serve_unknown_op_is_error():
     frames = run_serve([{"op": "nope"}, QUIT])
     assert frames[0][1]["ev"] == "error"
+
+
+def test_main_keeps_fd1_out_of_the_frame_stream():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    here = Path(__file__).resolve().parent.parent
+    code = (
+        "import os, sys, worker\n"
+        "from protocol import write_json\n"
+        "def fake_serve(handler, inp, out):\n"
+        "    os.write(1, b'native junk on fd 1\\n')\n"
+        "    print('python print')\n"
+        "    write_json(out, {'ev': 'ok'})\n"
+        "worker.serve = fake_serve\n"
+        "worker.main(['f5'])\n")
+    proc = subprocess.run([sys.executable, "-c", code], cwd=here, input=b"", capture_output=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    frame = read_frame(io.BytesIO(proc.stdout))
+    assert frame == ("J", {"ev": "ok"}) and proc.stdout.count(b"junk") == 0
+    assert b"native junk" in proc.stderr and b"python print" in proc.stderr

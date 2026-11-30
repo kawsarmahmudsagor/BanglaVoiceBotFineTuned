@@ -5,6 +5,7 @@ model code is imported lazily in main(). stdout carries only frames.
 """
 from __future__ import annotations
 
+import os
 import sys
 import time
 import traceback
@@ -70,8 +71,11 @@ def main(argv: list[str]) -> None:
     family = argv[0] if argv else ""
     if family not in ("f5", "cosyvoice"):
         raise SystemExit("usage: worker.py f5|cosyvoice")
-    out = sys.stdout.buffer
-    sys.stdout = sys.stderr  # model code may print; stdout is for frames only
+    # Keep a private dup of the real stdout for frames, then point fd 1 at stderr so native code that
+    # writes to fd 1 cannot corrupt the frame stream.
+    out = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
     if family == "f5":
         from worker_f5 import F5Handler as handler_cls
     else:
