@@ -229,6 +229,39 @@ def test_updates_per_epoch_and_total():
     assert total_updates({}, 4) == 4
 
 
+def test_count_batches_matches_f5_dynamic_batch_sampler():
+    """Partly filled batches: total frames / batch_frames undercounts (r-758b08c2: 192 estimated, 207 real)."""
+    import random
+
+    from torch.utils.data import SequentialSampler
+
+    from f5_tts.model.dataset import DynamicBatchSampler
+    from mlops_backend.tts import HOP, SAMPLE_RATE, count_batches, quiet_progress_bars
+
+    quiet_progress_bars()
+
+    class Durations:
+        def __init__(self, d):
+            self.d = d
+
+        def __len__(self):
+            return len(self.d)
+
+        def get_frame_len(self, i):
+            return self.d[i] * SAMPLE_RATE / HOP
+
+    rng = random.Random(0)
+    for _ in range(50):
+        d = [rng.uniform(0.3, 30) for _ in range(rng.randint(0, 300))]
+        bf, ms = rng.choice([800, 3200, 9600]), rng.choice([0, 4, 32])
+        real = len(DynamicBatchSampler(SequentialSampler(Durations(d)), bf, max_samples=ms))
+        assert count_batches(d, bf, ms) == real, (len(d), bf, ms)
+    # 3 clips of 0.6 x batch_frames: one per batch (3 batches), though the frames fit in 2
+    clip = 0.6 * 3200 * HOP / SAMPLE_RATE
+    assert count_batches([clip] * 3, 3200) == 3
+    assert count_batches([clip * 2], 3200) == 0  # longer than a batch: dropped, as F5 does
+
+
 def test_save_interval():
     assert save_interval({"save_steps": 7}, 1000) == 7
     assert save_interval({}, 1000) == 100
@@ -295,6 +328,30 @@ def test_hook_status_is_train_phase(run_dir):
     hook({"loss": 1.0}, step=4)
     st = read_status(rd)
     assert st.phase == Phase.train and st.step == 4 and st.total_steps == 10
+
+
+def test_step_line_formats_known_values():
+    from mlops_backend.tts import step_line
+
+    assert step_line(12, 100, 0.81234, 2e-5, 0.0521, 6.123) == \
+        "{'step': 12/100, 'loss': '0.8123', 'learning_rate': '2.000e-05', 'epoch': '0.052', 'updates_per_s': '6.12'}"
+    assert step_line(1, 5, None, None, None) == "{'step': 1/5}"
+
+
+def test_hook_prints_one_line_per_update_with_epoch_and_rate(run_dir, capsys):
+    from app.core.backend_kit import Reporter
+
+    rd = run_dir("tts", MODEL)
+    ticks = iter([100.0, 102.0])
+    hook = UpdateHook(Reporter(rd), StopFlag(), NanGuard(), 10, [].append, per_epoch=4, clock=lambda: next(ticks))
+    hook({"loss": 0.5, "lr": 1e-5}, step=1)
+    hook({"loss": 0.5, "lr": 1e-5}, step=1)  # repeated micro-batch: no second line
+    hook({"loss": 0.4, "lr": 2e-5}, step=3)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [
+        "{'step': 1/10, 'loss': '0.5', 'learning_rate': '1.000e-05', 'epoch': '0.250'}",
+        "{'step': 3/10, 'loss': '0.4', 'learning_rate': '2.000e-05', 'epoch': '0.750', 'updates_per_s': '1.00'}",
+    ]
 
 
 # ---- reference choice + dispatch ---------------------------------------------------------------------------------

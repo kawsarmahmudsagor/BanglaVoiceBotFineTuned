@@ -15,11 +15,12 @@ import math
 import os
 import shutil
 import sys
+import time
 from pathlib import Path, PurePosixPath
 
 from app.core.backend_kit import (
     NanGuard, Reporter, StopFlag, eval_opts, export_all, init_source, keep_checkpoints, mark_complete,
-    write_init_meta,
+    training_config_json, write_init_meta,
 )
 from app.core.backend_kit import prune_checkpoints as kit_prune
 from app.core.backend_kit.runutil import dir_artifact, eval_ds, eval_rows, free_gpu
@@ -44,6 +45,7 @@ MEL_KWARGS = dict(n_fft=1024, hop_length=HOP, win_length=1024, n_mel_channels=10
                   mel_spec_type="vocos")
 TEXT_EMBED_KEY = "transformer.text_embed.text_embed.weight"
 BOOKKEEPING = ("initted", "step")
+F5_MAX_SAMPLES = 32  # f5_tts Trainer default max_samples (clips per batch); train() does not override it
 
 
 class TrainStopped(Exception):
@@ -146,7 +148,8 @@ def publish_checkpoint(src: Path, dst: Path, cfg: RunConfig, step: int, vocab: P
     (dst / ".complete").unlink(missing_ok=True)
     os.replace(src, dst / "model_last.pt")
     shutil.copyfile(vocab, dst / "vocab.txt")
-    write_init_meta(dst, backend=BACKEND, base_model=cfg.base_model, method="full", format=CKPT_FORMAT, step=step)
+    write_init_meta(dst, backend=BACKEND, base_model=cfg.base_model, method="full", format=CKPT_FORMAT, step=step,
+                    config=cfg)
     mark_complete(dst)
 
 
@@ -189,15 +192,28 @@ def write_slim_final(src: Path, final: Path, cfg: RunConfig, step: int, vocab: P
     del ckpt
     os.replace(tmp, final / "model_last.pt")
     shutil.copyfile(vocab, final / "vocab.txt")
-    write_init_meta(final, backend=BACKEND, base_model=cfg.base_model, method="full", format=CKPT_FORMAT, step=step)
+    write_init_meta(final, backend=BACKEND, base_model=cfg.base_model, method="full", format=CKPT_FORMAT, step=step,
+                    config=cfg)
     mark_complete(final)  # meta before .complete
 
 
+def count_batches(durations: list[float], batch_frames: int, max_samples: int = F5_MAX_SAMPLES) -> int:
+    """Batches per epoch exactly as f5_tts' DynamicBatchSampler packs them: clips sorted by mel frames
+    (seconds * sr / hop), filled greedily up to batch_frames and max_samples clips, a clip longer than batch_frames
+    dropped, the last partial batch kept. Dividing total frames by batch_frames undercounts: batches are never full."""
+    n, frames, size = 0, 0.0, 0
+    for f in sorted(float(d) * SAMPLE_RATE / HOP for d in durations):
+        if frames + f <= batch_frames and (max_samples == 0 or size < max_samples):
+            frames, size = frames + f, size + 1
+            continue
+        n += size > 0
+        frames, size = (f, 1) if f <= batch_frames else (0.0, 0)
+    return n + (size > 0)
+
+
 def updates_per_epoch(durations: list[float], batch_frames: int, accum: int) -> int:
-    """Optimizer updates per epoch for frame-based batching (mel frames = seconds * sr / hop)."""
-    frames = sum(float(d) for d in durations) * SAMPLE_RATE / HOP
-    batches = math.ceil(frames / max(1, batch_frames))
-    return max(1, math.ceil(batches / max(1, accum)))
+    """Optimizer updates per epoch, as F5's Trainer counts them: ceil(batches / grad_accum)."""
+    return max(1, math.ceil(count_batches(durations, max(1, batch_frames)) / max(1, accum)))
 
 
 def total_updates(hp: dict, per_epoch: int) -> int:
@@ -228,23 +244,71 @@ def f5_baseline_key(cfg: RunConfig, max_samples: int | None) -> dict:
     return asr_baseline_key(cfg, max_samples)  # max_samples + init checkpoint
 
 
+def step_line(step: int, total: int, loss: float | None, lr: float | None, epoch: float | None,
+              rate: float | None = None) -> str:
+    """One readable progress line per optimizer update, in the style of the transformers / nemo backends' logs."""
+    parts = [f"'step': {step}/{total}"]
+    if loss is not None:
+        parts.append(f"'loss': '{loss:.4g}'")
+    if lr is not None:
+        parts.append(f"'learning_rate': '{lr:.3e}'")
+    if epoch is not None:
+        parts.append(f"'epoch': '{epoch:.3f}'")
+    if rate is not None:
+        parts.append(f"'updates_per_s': '{rate:.2f}'")
+    return "{" + ", ".join(parts) + "}"
+
+
+def log(msg: str) -> None:
+    """A plain progress line on stdout (the run page's stdout tab)."""
+    print(f"f5: {msg}", flush=True)
+
+
+def quiet_progress_bars() -> None:
+    """F5's Trainer and DynamicBatchSampler draw tqdm bars with an explicit `disable=` (so TQDM_DISABLE is ignored);
+    their carriage-return redraws turn stderr into one unreadable line. step_line() on stdout replaces them."""
+    from tqdm import tqdm
+
+    import f5_tts.model.dataset as f5_dataset
+    import f5_tts.model.trainer as f5_trainer
+
+    def silent(*args, **kwargs):
+        kwargs["disable"] = True
+        return tqdm(*args, **kwargs)
+
+    f5_trainer.tqdm = silent
+    f5_dataset.tqdm = silent
+
+
 class UpdateHook:
     """Stands in for `accelerator.log`: F5 calls it once per optimizer update ({loss, lr}, step=update)."""
 
-    def __init__(self, rep: Reporter, stop: StopFlag, nan: NanGuard, total: int, save) -> None:
+    def __init__(self, rep: Reporter, stop: StopFlag, nan: NanGuard, total: int, save,
+                 per_epoch: int | None = None, clock=time.monotonic) -> None:
         self.rep, self.stop, self.nan, self.total, self.save = rep, stop, nan, total, save
+        self.per_epoch, self.clock = per_epoch, clock
         self.last = 0
+        self._t0: float | None = None
+        self._step0 = 0
 
     def __call__(self, values: dict, step: int | None = None, log_kwargs=None) -> None:
         if step is None or step == self.last:
             return
         self.last = step = int(step)
         loss = values.get("loss")
+        lr = values.get("lr")
         if loss is not None:
             self.rep.metric(step, "train", "loss", float(loss))
             self.nan.feed(float(loss))
-        if values.get("lr") is not None:
-            self.rep.metric(step, "train", "lr", float(values["lr"]))
+        if lr is not None:
+            self.rep.metric(step, "train", "lr", float(lr))
+        now = self.clock()
+        if self._t0 is None:  # rate is measured from the first update, so model loading does not skew it
+            self._t0, self._step0 = now, step
+        rate = (step - self._step0) / (now - self._t0) if now > self._t0 else None
+        epoch = step / self.per_epoch if self.per_epoch else None
+        print(step_line(step, self.total, None if loss is None else float(loss), None if lr is None else float(lr),
+                        epoch, rate), flush=True)
         self.rep.status(Phase.train, step, self.total, "training")
         if step >= self.total:
             self.save(step)
@@ -356,6 +420,7 @@ def _trainer_cls(publish):
             super().save_checkpoint(update, last=True)
             if self.is_main:
                 publish(int(update))
+                log(f"checkpoint published: checkpoints/update-{int(update)}")
 
     return ContractTrainer
 
@@ -365,6 +430,14 @@ def train(rd: RunDir, cfg: RunConfig, rep) -> int:
 
     hp = cfg.hparams
     stop = StopFlag().install()
+    t0 = time.monotonic()
+
+    def stage(msg: str) -> None:  # status message + stdout line while nothing trains yet (loading takes minutes)
+        rep.status(Phase.train, 0, None, msg)
+        log(f"{msg} (+{time.monotonic() - t0:.0f}s)")
+
+    stage("loading dataset")
+    quiet_progress_bars()
     prepared = prepared_dir(rd, "train")
     vocab = prepared / "vocab.txt"
     dataset = load_split(prepared, "train")
@@ -375,17 +448,26 @@ def train(rd: RunDir, cfg: RunConfig, rep) -> int:
     epochs = max(1, math.ceil(total / per_epoch))
     save_steps = save_interval(hp, total)
     warmup = int(hp["warmup_steps"]) if hp.get("warmup_steps") is not None else min(1000, max(1, total // 10))
+    lr = float(hp.get("learning_rate", 1e-5))
+    hours = sum(float(d) for d in dataset.durations) / 3600
+    log(f"run: {cfg.base_model}, {len(dataset.durations)} clips ({hours:.2f} h), {per_epoch} updates/epoch, "
+        f"{total} updates (~{epochs} epochs), learning_rate {lr:g}, warmup {warmup}, "
+        f"batch {bf} frames x grad_accum {accum}, checkpoint every {save_steps} updates")
     torch.manual_seed(cfg.seed)
 
     work = rd.path / "work" / "f5_ckpt"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
+    stage("building model")
     model = build_model(vocab)
     choice = init_source(cfg, rd)
     if choice is not None and choice.kind == "resume":
+        stage(f"resuming from {choice.path.name}")
         shutil.copyfile(choice.path / "model_last.pt", work / "model_last.pt")  # F5's Trainer resumes from it
     else:
+        stage("downloading / locating weights")
         weights, _ = init_weights_and_vocab(rd, cfg)
+        stage(f"loading weights {weights.name}")
         ckpt = read_weights(weights)
         load_weights(model, pick_state_dict(ckpt))
         del ckpt
@@ -395,17 +477,20 @@ def train(rd: RunDir, cfg: RunConfig, rep) -> int:
         prune_checkpoints(rd, keep_count(hp))
 
     os.environ.setdefault("ACCELERATE_MIXED_PRECISION", "bf16")
+    stage("building trainer (model to GPU, optimizer, EMA copy)")
     trainer = _trainer_cls(publish)(
-        model, epochs, float(hp.get("learning_rate", 1e-5)), num_warmup_updates=warmup, save_per_updates=save_steps,
+        model, epochs, lr, num_warmup_updates=warmup, save_per_updates=save_steps,
         last_per_updates=save_steps, checkpoint_path=str(work), batch_size_per_gpu=bf, batch_size_type="frame",
-        grad_accumulation_steps=accum, logger=None)
-    hook = UpdateHook(rep, stop, NanGuard(), total, lambda n: trainer.save_checkpoint(n, last=True))
+        grad_accumulation_steps=accum, max_samples=F5_MAX_SAMPLES, logger=None)
+    hook = UpdateHook(rep, stop, NanGuard(), total, lambda n: trainer.save_checkpoint(n, last=True), per_epoch)
     trainer.accelerator.log = hook
     if stop.requested:
         return 143  # SIGTERM before any work: nothing to save
+    stage("starting data loader workers; first update follows")
     try:
         trainer.train(dataset, num_workers=min(8, os.cpu_count() or 1), resumable_with_seed=cfg.seed)
     except TrainStopped:
+        log(f"stopped at update {hook.last}; a checkpoint was published, resume continues from it")
         return 143  # a complete update dir was published; resume continues from it
     except TrainFinished:
         pass
@@ -418,6 +503,7 @@ def train(rd: RunDir, cfg: RunConfig, rep) -> int:
     write_slim_final(src, rd.checkpoints_dir / "final", cfg, step, vocab)
     prune_checkpoints(rd, keep_count(hp))
     shutil.rmtree(work, ignore_errors=True)
+    log(f"training done: {step} updates in {(time.monotonic() - t0) / 60:.1f} min; final checkpoint written")
     return 0
 
 
@@ -514,7 +600,8 @@ def f5_exporters(rd: RunDir, cfg: RunConfig) -> dict:
 
         ckpt = torch.load(str(final / "model_last.pt"), map_location="cpu", weights_only=True)
         sd = {k: v.detach().clone().contiguous() for k, v in ema_export_state(ckpt).items()}
-        save_file(sd, str(out / "model.safetensors"))
+        # the run config in the safetensors header too, so the weights file carries it when copied alone
+        save_file(sd, str(out / "model.safetensors"), metadata={"training_config": training_config_json(cfg)})
         shutil.copyfile(final / "vocab.txt", out / "vocab.txt")
         refs = prepared_dir(rd, "train") / "refs"
         if refs.is_dir():
