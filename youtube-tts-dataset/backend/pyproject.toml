@@ -28,6 +28,7 @@ dependencies = [
   "httpx",
   "python-dotenv",
   "pydantic>=2",
+  "psutil",
 ]
 
 [dependency-groups]

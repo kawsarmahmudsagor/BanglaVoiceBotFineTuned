@@ -58,6 +58,78 @@
   display: none;
 }
 
+/* Machine load meters (CPU, RAM, GPU, VRAM) at the start of the top bar's end group. */
+.sysload,
+.sysload__pair {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.sysload {
+  margin-right: var(--sp-2);
+}
+.sysload__item {
+  --lvl: var(--ok);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.sysload__item--warn {
+  --lvl: var(--warn);
+}
+.sysload__item--danger {
+  --lvl: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+.sysload__label {
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.sysload__bar {
+  position: relative;
+  width: 44px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.sysload__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--lvl);
+  transition: width 600ms var(--ease);
+}
+.sysload__value {
+  min-width: 3ch;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1180px) {
+  .sysload__bar {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .sysload {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sysload__fill {
+    transition: none;
+  }
+}
+
 /* Popover form under "New dataset" (shares the .menu surface). */
 .popover {
   left: 0;

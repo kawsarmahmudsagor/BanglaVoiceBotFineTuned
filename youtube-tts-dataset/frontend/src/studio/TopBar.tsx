@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Icon } from "../components/Icon";
+import { SystemLoad } from "../components/SystemLoad";
 import type { DatasetSummary } from "../types";
 import { THEME_ICON, useTheme } from "../useTheme";
 
@@ -161,6 +162,7 @@ export function TopBar({ datasets, datasetId, onSelectDataset, onCreateDataset, 
       </label>
       <NewDataset onCreate={onCreateDataset} />
       <div className="studio-top__end">
+        <SystemLoad />
         <button type="button" className="btn topbar-btn" disabled={!canExport} onClick={onExport} aria-label="Export dataset"
           title={canExport ? undefined : "Finish preparing a video first"}>
           <Icon name="download" />

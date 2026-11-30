@@ -275,6 +275,22 @@ export interface Health {
   ffmpeg: boolean;
 }
 
+/** GET /api/system: machine load for the top bar. GPU fields are null when the driver reports N/A. */
+export interface GpuLoad {
+  name: string;
+  util_pct: number | null;
+  mem_used_gb: number | null;
+  mem_total_gb: number | null;
+  temp_c: number | null;
+}
+
+export interface SystemLoad {
+  cpu_pct: number;
+  ram_used_gb: number;
+  ram_total_gb: number;
+  gpus: GpuLoad[];
+}
+
 export type JobEventType =
   | "progress"
   | "stage_done"

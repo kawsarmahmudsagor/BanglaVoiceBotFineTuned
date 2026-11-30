@@ -11,6 +11,7 @@ import type {
   ExportBody,
   ExportStarted,
   Health,
+  SystemLoad,
   LlmTestResult,
   ReviewClip,
   ReviewFilters,
@@ -168,6 +169,7 @@ export const getSettings = () => request<AppSettings>("GET", "/api/settings");
 export const putSettings = (body: SettingsUpdate) => request<AppSettings>("PUT", "/api/settings", body);
 export const testLlm = () => request<LlmTestResult>("POST", "/api/settings/llm-test");
 export const getHealth = () => request<Health>("GET", "/api/health");
+export const getSystemLoad = () => request<SystemLoad>("GET", "/api/system");
 
 // websocket
 export function eventsUrl(id: string): string {

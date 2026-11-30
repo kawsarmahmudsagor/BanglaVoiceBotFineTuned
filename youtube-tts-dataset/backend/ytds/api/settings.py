@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from .. import models as model_registry
 from ..config import Settings, Thresholds
+from .. import sysload
 from ..llm import OllamaClient
 from ..store import Store
 
@@ -150,3 +151,9 @@ async def health(request: Request) -> dict:
     llm_ok = await run_in_threadpool(_llm_ok, request.app.state.store, request.app.state.settings)
     cuda = await run_in_threadpool(_cuda)
     return {"llm_ok": llm_ok, "cuda": cuda, "ffmpeg": shutil.which("ffmpeg") is not None}
+
+
+@router.get("/system")
+async def system_load() -> dict:
+    """CPU, RAM and GPU load for the top bar (polled every few seconds)."""
+    return await run_in_threadpool(sysload.snapshot)
