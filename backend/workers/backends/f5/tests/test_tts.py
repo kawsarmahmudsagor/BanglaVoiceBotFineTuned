@@ -513,3 +513,21 @@ def test_hub_downloads_use_the_default_hf_cache(monkeypatch):
     monkeypatch.setattr(p, "read_vocab", lambda path: ["a"])
     p.hub_vocab("x/y")
     assert calls and all(kw.get("cache_dir") is None for kw in calls)
+
+
+def test_model_cfg_matches_upstream_legacy_f5tts_base():
+    """IndicF5 is a pre-v1 F5 checkpoint: its arch must equal upstream's F5TTS_Base.yaml. pe_attn_head in particular
+    (rotary on head 0 only) changes no weight shape, so a mismatch loads cleanly and then synthesizes garble."""
+    import importlib.util
+    from pathlib import Path
+
+    import yaml
+
+    from mlops_backend.tts import MODEL_CFG
+
+    pkg = Path(importlib.util.find_spec("f5_tts").submodule_search_locations[0])
+    arch = yaml.safe_load((pkg / "configs" / "F5TTS_Base.yaml").read_text(encoding="utf-8"))["model"]["arch"]
+    arch.pop("attn_backend", None)  # runtime choice, not part of the trained model
+    arch.pop("attn_mask_enabled", None)
+    arch.pop("checkpoint_activations", None)
+    assert {k: MODEL_CFG.get(k) for k in arch} == arch
