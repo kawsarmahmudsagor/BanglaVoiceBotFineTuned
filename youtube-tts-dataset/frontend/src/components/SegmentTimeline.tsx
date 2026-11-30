@@ -126,6 +126,9 @@ export function SegmentTimeline({ duration, playhead, getTime, ranges, onRanges,
         {merged.map(([s, e], i) => (
           <span key={i} className="segs__del" style={{ left: `${pct(s)}%`, width: `${Math.max(0, pct(e) - pct(s))}%` }} />
         ))}
+        {splits.map((t) => (
+          <span key={t} className="segs__split" aria-hidden="true" style={{ left: `${pct(t)}%` }} />
+        ))}
         <span className="ranges__head" style={{ left: `${pct(playhead)}%` }} />
       </div>
       <div className="segs__ruler num" aria-hidden="true">
