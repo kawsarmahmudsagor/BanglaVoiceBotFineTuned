@@ -44,7 +44,8 @@ def plan_whisper_init(meta: dict | None) -> InitPlan:
 
 
 def write_ckpt_meta(ckpt_dir: Path, cfg: RunConfig, step: int) -> None:
-    write_init_meta(ckpt_dir, backend=BACKEND, base_model=cfg.base_model, method="full", format="hf-full", step=step)
+    write_init_meta(ckpt_dir, backend=BACKEND, base_model=cfg.base_model, method="full", format="hf-full", step=step,
+                    config=cfg)
 
 
 def whisper_trainer_args(cfg: RunConfig, rd: RunDir) -> dict:

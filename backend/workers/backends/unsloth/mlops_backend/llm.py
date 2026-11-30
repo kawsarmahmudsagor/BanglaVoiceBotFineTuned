@@ -58,7 +58,7 @@ def _require_trainable(model) -> None:
 def write_ckpt_meta(ckpt_dir: Path, cfg: RunConfig, step: int) -> None:
     method = _method(cfg)
     write_init_meta(ckpt_dir, backend=BACKEND, base_model=cfg.base_model, method=method,
-                    format="hf-full" if method == "full" else "hf-peft", step=step)
+                    format="hf-full" if method == "full" else "hf-peft", step=step, config=cfg)
 
 
 def _load_model(cfg: RunConfig, rd: RunDir, max_seq_len: int):

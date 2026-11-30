@@ -313,7 +313,8 @@ def _write_final(model, rd: RunDir, cfg: RunConfig, step: int) -> None:
     final = rd.checkpoints_dir / "final"
     final.mkdir(parents=True, exist_ok=True)
     model.save_to(str(final / "model.nemo"))
-    write_init_meta(final, backend=BACKEND, base_model=cfg.base_model, method="full", format="nemo", step=step)
+    write_init_meta(final, backend=BACKEND, base_model=cfg.base_model, method="full", format="nemo", step=step,
+                    config=cfg)
     mark_complete(final)  # meta before .complete
 
 
@@ -358,7 +359,7 @@ def train(rd: RunDir, cfg: RunConfig, rep) -> int:
         accumulate_grad_batches=accum, logger=False, enable_checkpointing=True,
         callbacks=[_InstallStop(), _StepLog(), ContractLightningCallback(rep, stop, NanGuard(), total),
                    ContractCheckpoint(rd, cfg.base_model, every_n_train_steps=save_steps,
-                                      keep=keep_checkpoints(hp))],
+                                      keep=keep_checkpoints(hp), config=cfg)],
         check_val_every_n_epoch=None, val_check_interval=min(save_steps * accum, batches_per_epoch),
         num_sanity_val_steps=0, enable_progress_bar=False,
         # callback_metrics (read by the contract callback and _StepLog) update every step whatever this is set to;

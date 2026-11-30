@@ -143,7 +143,7 @@ def publish_checkpoint(src: Path, dst: Path, cfg: RunConfig, step: int) -> None:
     (dst / ".complete").unlink(missing_ok=True)
     os.replace(src, dst / "model.pt")
     write_init_meta(dst, backend=BACKEND, base_model=cfg.base_model, method="full", format=COMPONENT_FORMAT,
-                    step=step)
+                    step=step, config=cfg)
     mark_complete(dst)
 
 
@@ -173,7 +173,8 @@ def assemble_final(final: Path, sources: dict[str, Path], base_dir: Path, cfg: R
         link_or_copy(base_dir / fname, final / fname)
     shutil.rmtree(final / AUX_DIR, ignore_errors=True)
     link_tree(base_dir / AUX_DIR, final / AUX_DIR)
-    write_init_meta(final, backend=BACKEND, base_model=cfg.base_model, method="full", format=CKPT_FORMAT, step=step)
+    write_init_meta(final, backend=BACKEND, base_model=cfg.base_model, method="full", format=CKPT_FORMAT, step=step,
+                    config=cfg)
     mark_complete(final)
 
 
@@ -312,7 +313,7 @@ def make_component_final(rd: RunDir, cfg: RunConfig, component: str) -> Path:
     del sd
     os.replace(tmp, out / "model.pt")
     write_init_meta(out, backend=BACKEND, base_model=cfg.base_model, method="full", format=COMPONENT_FORMAT,
-                    step=int(meta.get("step", 0)))
+                    step=int(meta.get("step", 0)), config=cfg)
     mark_complete(out)
     for _, d, _ in checkpoint_dirs(rd, component):
         shutil.rmtree(d, ignore_errors=True)

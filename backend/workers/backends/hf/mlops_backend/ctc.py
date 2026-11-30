@@ -59,7 +59,7 @@ def plan_ctc_init(meta: dict | None, mms: bool) -> InitPlan:
 def write_ckpt_meta(ckpt_dir: Path, cfg: RunConfig, step: int) -> None:
     mms = is_mms(cfg)
     write_init_meta(ckpt_dir, backend=BACKEND, base_model=cfg.base_model, method="adapter" if mms else "full",
-                    format="hf-mms-adapter" if mms else "hf-full", step=step)
+                    format="hf-mms-adapter" if mms else "hf-full", step=step, config=cfg)
 
 
 # ---------------------------------------------------------------- prepare

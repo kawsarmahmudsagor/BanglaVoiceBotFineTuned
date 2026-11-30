@@ -32,6 +32,7 @@ __all__ = [
 ]
 
 INIT_META = "init_meta.json"
+TRAINING_CONFIG = "training_config.json"  # the run's config.json, saved beside every checkpoint and export
 
 
 class TrainingDiverged(RuntimeError):
@@ -142,9 +143,24 @@ def prune_checkpoints(directory: Path, pattern: str, keep: int,
     return removed
 
 
-def write_init_meta(ckpt_dir: Path, *, backend: str, base_model: str, method: str, format: str, step: int) -> None:
+def training_config_json(cfg: RunConfig) -> str:
+    """The run config (base model, method, hparams, datasets with hashes, seed, init checkpoint) as indented JSON."""
+    return cfg.model_dump_json(indent=2)
+
+
+def write_training_config(directory: Path, cfg: RunConfig) -> None:
+    """Save the run config as `training_config.json` in a checkpoint or export dir, so the saved model can be
+    traced back to the settings that trained it even after it is copied out of the run."""
+    (Path(directory) / TRAINING_CONFIG).write_text(training_config_json(cfg), encoding="utf-8")
+
+
+def write_init_meta(ckpt_dir: Path, *, backend: str, base_model: str, method: str, format: str, step: int,
+                    config: RunConfig | None = None) -> None:
+    """init_meta.json (what a warm start needs), plus training_config.json when the run config is passed."""
     meta = {"backend": backend, "base_model": base_model, "method": method, "format": format, "step": step}
     (Path(ckpt_dir) / INIT_META).write_text(json.dumps(meta), encoding="utf-8")
+    if config is not None:
+        write_training_config(ckpt_dir, config)
 
 
 def read_init_meta(ckpt_dir: Path) -> dict | None:
@@ -220,6 +236,7 @@ def export_all(rd: RunDir, cfg: RunConfig, rep: "Reporter",
             shutil.rmtree(out, ignore_errors=True)
             out.mkdir(parents=True, exist_ok=True)
             artifacts.extend(fn(out))
+            write_training_config(out, cfg)  # after the exporter: it may have replaced the dir's contents
             done.append(fmt)
         except Exception:  # noqa: BLE001 - formats are independent
             traceback.print_exc()

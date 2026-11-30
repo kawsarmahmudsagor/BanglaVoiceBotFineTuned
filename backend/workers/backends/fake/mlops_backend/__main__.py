@@ -78,7 +78,7 @@ def train(rd: RunDir, cfg: RunConfig) -> int:
     final.mkdir(parents=True, exist_ok=True)
     (final / "model.txt").write_text(f"fake weights after {state['step']} steps\n")
     write_init_meta(final, backend=cfg.backend, base_model=cfg.base_model, method=cfg.method["type"],
-                    format="fake", step=state["step"])
+                    format="fake", step=state["step"], config=cfg)
     mark_complete(final)
     return 0
 

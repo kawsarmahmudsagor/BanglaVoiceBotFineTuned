@@ -341,3 +341,30 @@ def test_prune_checkpoints_keeps_latest_k_complete(tmp_path):
     prune_checkpoints(tmp_path / "missing", r"step-(\d+)", 2)  # no dir: no-op
     assert keep_checkpoints({}) == 2 and keep_checkpoints({"keep_checkpoints": 5}) == 5
     assert keep_checkpoints({"keep_checkpoints": 0}) == 1
+
+
+def test_init_meta_with_config_saves_training_config(tmp_path):
+    from app.core.backend_kit import TRAINING_CONFIG
+
+    write_init_meta(tmp_path, backend="hf", base_model="m", method="full", format="hf-full", step=3)
+    assert not (tmp_path / TRAINING_CONFIG).exists()  # without config: init_meta only, as before
+    cfg = _cfg(learning_rate=1e-5, epochs=30)
+    write_init_meta(tmp_path, backend="hf", base_model="m", method="full", format="hf-full", step=3, config=cfg)
+    saved = RunConfig.model_validate_json((tmp_path / TRAINING_CONFIG).read_text(encoding="utf-8"))
+    assert saved == cfg and saved.hparams == {"learning_rate": 1e-5, "epochs": 30}
+    assert read_init_meta(tmp_path)["step"] == 3
+
+
+def test_export_all_saves_training_config_in_each_successful_format(tmp_path):
+    from app.core.backend_kit import TRAINING_CONFIG, export_all
+
+    def boom(out):
+        raise RuntimeError("nope")
+
+    rd = RunDir(tmp_path)
+    rd.ensure()
+    cfg = _export_cfg(["a", "b"])
+    assert export_all(rd, cfg, Reporter(rd), {"a": _art("a"), "b": boom}) == 0
+    saved = RunConfig.model_validate_json((rd.export_dir / "a" / TRAINING_CONFIG).read_text(encoding="utf-8"))
+    assert saved == cfg
+    assert not (rd.export_dir / "b").exists()  # a failed format leaves nothing behind

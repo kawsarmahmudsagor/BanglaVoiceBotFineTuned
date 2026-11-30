@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.core.backend_kit import NanGuard, Reporter, StopFlag, mark_complete, prune_checkpoints, write_init_meta
-from app.core.contract import Phase, RunDir
+from app.core.contract import Phase, RunConfig, RunDir
 
 try:  # pragma: no cover - exercised on the VM
     from lightning.pytorch import Callback
@@ -45,13 +45,13 @@ def _optimizer_boundary(trainer, batch_idx: int) -> bool:
     return isinstance(last, int) and batch_idx + 1 >= last
 
 
-def finalize_checkpoint(ckpt_path: Path, *, base_model: str, step: int) -> None:
+def finalize_checkpoint(ckpt_path: Path, *, base_model: str, step: int, config: RunConfig | None = None) -> None:
     """After the .ckpt is fully written: init_meta first, then `.complete`."""
     ckpt_path = Path(ckpt_path)
     if not ckpt_path.is_file():
         raise FileNotFoundError(f"checkpoint not written: {ckpt_path}")
     write_init_meta(ckpt_path.parent, backend="nemo", base_model=base_model, method="full",
-                    format=CKPT_FORMAT, step=step)
+                    format=CKPT_FORMAT, step=step, config=config)
     mark_complete(ckpt_path.parent)
 
 
@@ -63,7 +63,8 @@ class ContractCheckpoint(ModelCheckpoint):
     not used: there is no monitor and it ignores `.complete`).
     """
 
-    def __init__(self, rd: RunDir, base_model: str, every_n_train_steps: int | None = None, keep: int = 2):
+    def __init__(self, rd: RunDir, base_model: str, every_n_train_steps: int | None = None, keep: int = 2,
+                 config: RunConfig | None = None):
         if ModelCheckpoint is not object:
             super().__init__(dirpath=str(rd.checkpoints_dir), filename="step-{step}/" + Path(CKPT_NAME).stem,
                              save_top_k=-1, every_n_train_steps=every_n_train_steps, save_on_train_epoch_end=False,
@@ -71,6 +72,7 @@ class ContractCheckpoint(ModelCheckpoint):
                              enable_version_counter=False)  # re-save at a step never becomes model-v1.ckpt
         self.rd = rd
         self.base_model = base_model
+        self.config = config  # saved as training_config.json in every step checkpoint
         self.keep = keep
 
     def _write(self, trainer, filepath: str) -> None:
@@ -78,7 +80,8 @@ class ContractCheckpoint(ModelCheckpoint):
 
     def _save_checkpoint(self, trainer, filepath: str) -> None:
         self._write(trainer, filepath)
-        finalize_checkpoint(Path(filepath), base_model=self.base_model, step=int(trainer.global_step))
+        finalize_checkpoint(Path(filepath), base_model=self.base_model, step=int(trainer.global_step),
+                            config=self.config)
         if _rank0(trainer):
             prune_checkpoints(self.rd.checkpoints_dir, STEP_PATTERN, getattr(self, "keep", 2))
 
