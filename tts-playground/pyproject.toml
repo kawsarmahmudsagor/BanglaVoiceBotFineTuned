@@ -1,0 +1,33 @@
+[project]
+name = "tts-playground"
+version = "0.1.0"
+description = "Gradio UI to speak Bangla text with IndicF5 / CosyVoice3 through RealtimeTTS"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "bangla-voice-backend",
+  "gradio>=5",
+  "RealtimeTTS[minimal]",
+  "pyaudio>=0.2.14",  # needs portaudio19-dev on the VM
+  "numpy",
+  "soundfile",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+environments = [
+  "sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "sys_platform == 'win32'",
+]
+
+[tool.uv.sources]
+RealtimeTTS = { git = "https://github.com/kawsarmahmudsagor/LocalVoiceAgent", subdirectory = "RealtimeTTS" }
+bangla-voice-backend = { path = "../backend", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["gpu: needs a GPU and the backend venvs"]
+addopts = "-m 'not gpu'"
+# pydub (pulled in by RealtimeTTS / gradio) imports audioop, deprecated in Python 3.12
+filterwarnings = ["ignore:'audioop' is deprecated:DeprecationWarning:pydub.utils"]
