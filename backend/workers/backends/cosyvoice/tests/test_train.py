@@ -556,10 +556,13 @@ def test_download_model_uses_the_default_hf_cache(monkeypatch, tmp_path):
     assert seen.get("cache_dir") is None
 
 
+_BASE_DIR = "models--FunAudioLLM--Fun-CosyVoice3-0.5B-2512"
+
+
 def test_check_finds_snapshot_under_hf_home_hub(monkeypatch, tmp_path):
     from mlops_backend import check
 
-    snap = tmp_path / "hf" / "hub" / check._REPO_DIR / "snapshots" / "abc"
+    snap = tmp_path / "hf" / "hub" / _BASE_DIR / "snapshots" / "abc"
     snap.mkdir(parents=True)
     (snap / "cosyvoice3.yaml").write_text("x")
     monkeypatch.delenv("HF_HUB_CACHE", raising=False)
@@ -572,10 +575,20 @@ def test_check_finds_snapshot_under_hf_home_hub(monkeypatch, tmp_path):
 def test_check_defaults_to_home_cache_without_hf_env(monkeypatch, tmp_path):
     from mlops_backend import check
 
-    snap = tmp_path / ".cache" / "huggingface" / "hub" / check._REPO_DIR / "snapshots" / "abc"
+    snap = tmp_path / ".cache" / "huggingface" / "hub" / _BASE_DIR / "snapshots" / "abc"
     snap.mkdir(parents=True)
     (snap / "cosyvoice3.yaml").write_text("x")
     monkeypatch.delenv("HF_HUB_CACHE", raising=False)
     monkeypatch.delenv("HF_HOME", raising=False)
     monkeypatch.setattr(check.Path, "home", classmethod(lambda cls: tmp_path))
+    assert check._model_dir() == snap
+
+
+def test_check_finds_the_bengali_fine_tune_when_only_it_is_cached(monkeypatch, tmp_path):
+    from mlops_backend import check
+
+    snap = tmp_path / "hub" / "models--kawshikbuet17--bengali-cosyvoice3-tts" / "snapshots" / "abc"
+    snap.mkdir(parents=True)
+    (snap / "cosyvoice3.yaml").write_text("x")
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
     assert check._model_dir() == snap
