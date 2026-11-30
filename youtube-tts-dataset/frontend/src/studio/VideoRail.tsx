@@ -50,15 +50,17 @@ interface Props {
   onUpload: (file: File) => void;
   upload: Upload | null;
   message: string | null;
-  /** Drawer state below 900px. */
+  /** Drawer state (below 900px, or whenever the rail is collapsed). */
   open: boolean;
+  /** From Prepare onward the rail leaves the layout and is reachable only as a drawer (top-bar "Videos"). */
+  collapsed?: boolean;
   onClose: () => void;
 }
 
 const pctOf = (done: number, total: number) => Math.min(100, Math.round((done / total) * 100));
 
 /** The dataset's Studio videos, plus the add card (YouTube URL, or drop/choose a file). */
-export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, onDelete, enabled, busy, onAddUrl, onUpload, upload, message, open, onClose }: Props) {
+export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, onDelete, enabled, busy, onAddUrl, onUpload, upload, message, open, onClose, collapsed = false }: Props) {
   const [url, setUrl] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -90,81 +92,84 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
   return (
     <>
       {open && <button type="button" className="rail-scrim" aria-label="Close videos" tabIndex={-1} onClick={onClose} />}
-      <aside id="studio-rail" ref={rail} className={open ? "rail rail--open" : "rail"} aria-label="Videos">
-        <div className="rail__head">
-          <h2 className="rail__title">Videos</h2>
-          {rows.length > 0 && <span className="chip__count">{rows.length}</span>}
-          <button type="button" className="btn btn--ghost btn--icon btn--small rail__close" aria-label="Close videos" onClick={onClose}>
-            <Icon name="x" size={18} />
-          </button>
-        </div>
-        {rows.length === 0 ? (
-          <p className="rail__empty muted">{enabled ? "No videos yet." : "Pick or create a dataset."}</p>
-        ) : (
-          <ul className="studio__list">
-            {rows.map((r) => {
-              const lv = liveById.get(r.id);
-              const stage = lv?.currentStage;
-              const p = stage ? lv?.progress[stage] : undefined;
-              const pct = p && p.total > 0 ? pctOf(p.done, p.total) : null;
-              const working = r.status === "running" || r.status === "fetching";
-              return (
-                <li key={r.id} className="studio__row">
-                  <button
-                    type="button"
-                    className="studio__item"
-                    aria-current={r.id === selected ? "true" : undefined}
-                    onClick={() => onSelect(r.id)}
-                  >
-                    <span className="studio__title">{r.title || r.id}</span>
-                    <span className="studio__meta">
-                      <span className={`pill pill--${r.status}`}>{STATUS_TEXT[r.status]}</span>
-                      <span className="num muted">{formatDuration(r.duration_s)}</span>
-                      {r.status === "done" &&
-                        (reviewCounts?.id === r.id ? (
-                          <span className="studio__count studio__count--review" title="Approved clips of all reviewable clips">
-                            <span className="num">{`${reviewCounts.approved}/${reviewCounts.total}`}</span> approved
-                          </span>
-                        ) : (
-                          r.clips.kept > 0 && (
-                            <span className="studio__count muted" title="Clips kept after the quality checks">
-                              <span className="num">{r.clips.kept}</span> {r.clips.kept === 1 ? "clip" : "clips"}
-                            </span>
-                          )
-                        ))}
-                    </span>
-                    {r.status === "running" && stage && (
-                      <span className="studio__stage muted">
-                        {STAGE_LABELS[stage]}
-                        {pct !== null && <span className="num"> {pct}%</span>}
-                      </span>
-                    )}
-                    {working && (
-                      <span className="bar bar--thin" aria-hidden="true">
-                        <span className="bar__fill" style={{ width: `${pct ?? 5}%` }} />
-                      </span>
-                    )}
-                  </button>
-                  {onDelete && (
+      <aside id="studio-rail" ref={rail} className={`rail${open ? " rail--open" : ""}${collapsed ? " rail--collapsed" : ""}`}
+        aria-label="Videos">
+        <section className="rail__card" aria-labelledby="rail-videos-title">
+          <div className="rail__head">
+            <h2 className="rail__title" id="rail-videos-title">Videos</h2>
+            {rows.length > 0 && <span className="chip__count">{rows.length}</span>}
+            <button type="button" className="btn btn--ghost btn--icon btn--small rail__close" aria-label="Close videos" onClick={onClose}>
+              <Icon name="x" size={18} />
+            </button>
+          </div>
+          {rows.length === 0 ? (
+            <p className="rail__empty muted">{enabled ? "No videos yet." : "Pick or create a dataset."}</p>
+          ) : (
+            <ul className="studio__list">
+              {rows.map((r) => {
+                const lv = liveById.get(r.id);
+                const stage = lv?.currentStage;
+                const p = stage ? lv?.progress[stage] : undefined;
+                const pct = p && p.total > 0 ? pctOf(p.done, p.total) : null;
+                const working = r.status === "running" || r.status === "fetching";
+                return (
+                  <li key={r.id} className="studio__row">
                     <button
                       type="button"
-                      className="btn btn--ghost btn--icon btn--small studio__delete"
-                      aria-label={`Delete ${r.title || r.id}`}
-                      title="Delete video"
-                      disabled={busy}
-                      onClick={() => onDelete(r.id)}
+                      className="studio__item"
+                      aria-current={r.id === selected ? "true" : undefined}
+                      onClick={() => onSelect(r.id)}
                     >
-                      <Icon name="trash" size={16} />
+                      <span className="studio__title">{r.title || r.id}</span>
+                      <span className="studio__meta">
+                        <span className={`pill pill--${r.status}`}>{STATUS_TEXT[r.status]}</span>
+                        <span className="num muted">{formatDuration(r.duration_s)}</span>
+                        {r.status === "done" &&
+                          (reviewCounts?.id === r.id ? (
+                            <span className="studio__count studio__count--review" title="Approved clips of all reviewable clips">
+                              <span className="num">{`${reviewCounts.approved}/${reviewCounts.total}`}</span> approved
+                            </span>
+                          ) : (
+                            r.clips.kept > 0 && (
+                              <span className="studio__count muted" title="Clips kept after the quality checks">
+                                <span className="num">{r.clips.kept}</span> {r.clips.kept === 1 ? "clip" : "clips"}
+                              </span>
+                            )
+                          ))}
+                      </span>
+                      {r.status === "running" && stage && (
+                        <span className="studio__stage muted">
+                          {STAGE_LABELS[stage]}
+                          {pct !== null && <span className="num"> {pct}%</span>}
+                        </span>
+                      )}
+                      {working && (
+                        <span className="bar bar--thin" aria-hidden="true">
+                          <span className="bar__fill" style={{ width: `${pct ?? 5}%` }} />
+                        </span>
+                      )}
                     </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                    {onDelete && (
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--icon btn--small studio__delete"
+                        aria-label={`Delete ${r.title || r.id}`}
+                        title="Delete video"
+                        disabled={busy}
+                        onClick={() => onDelete(r.id)}
+                      >
+                        <Icon name="trash" size={16} />
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
 
-        <section className="addcard" aria-label="Add a video">
-          <h3 className="addcard__title">Add a video</h3>
+        <section className="rail__card addcard" aria-label="Add a video">
+          <h2 className="rail__title addcard__title">Add videos</h2>
           <form className="studio__url" onSubmit={(e) => void submit(e)}>
             <div className="field">
               <span className="input-icon">

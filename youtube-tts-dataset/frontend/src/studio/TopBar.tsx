@@ -132,15 +132,18 @@ interface Props {
   canExport: boolean;
   /** The video rail is a drawer below 900px; this button toggles it. */
   railOpen: boolean;
+  /** The rail is out of the layout (Prepare onward): the toggle shows at every width, labelled. */
+  railCollapsed?: boolean;
   onToggleRail: () => void;
 }
 
-export function TopBar({ datasets, datasetId, onSelectDataset, onCreateDataset, onExport, canExport, railOpen, onToggleRail }: Props) {
+export function TopBar({ datasets, datasetId, onSelectDataset, onCreateDataset, onExport, canExport, railOpen, railCollapsed = false, onToggleRail }: Props) {
   return (
     <header className="studio-top">
-      <button type="button" className="btn btn--ghost btn--icon rail-toggle" aria-label="Videos" aria-expanded={railOpen}
-        aria-controls="studio-rail" onClick={onToggleRail}>
+      <button type="button" className={railCollapsed ? "btn btn--ghost topbar-btn rail-toggle" : "btn btn--ghost btn--icon rail-toggle"}
+        aria-label="Videos" aria-expanded={railOpen} aria-controls="studio-rail" onClick={onToggleRail}>
         <Icon name="menu" />
+        {railCollapsed && <span className="topbar-btn__text">Videos</span>}
       </button>
       <span className="studio-top__brand">
         <span className="nav__mark" aria-hidden="true">

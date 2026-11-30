@@ -258,7 +258,7 @@ button.steps__btn .steps__label {
   padding: var(--sp-4) var(--sp-5) var(--sp-6);
 }
 
-/* ---------- Video rail ---------- */
+/* ---------- Video rail: two cards, Videos and Add videos ---------- */
 .rail {
   position: sticky;
   top: 72px;
@@ -266,8 +266,13 @@ button.steps__btn .steps__label {
   flex-direction: column;
   gap: var(--sp-3);
   max-height: calc(100vh - 88px);
-  padding: var(--sp-3);
   overflow-y: auto;
+}
+.rail__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--surface);
@@ -390,15 +395,9 @@ button.steps__btn .steps__label {
 .addcard {
   display: grid;
   gap: var(--sp-2);
-  margin-top: auto;
-  padding: var(--sp-3) var(--sp-1) var(--sp-1);
-  border-top: 1px solid var(--line);
 }
 .addcard__title {
-  margin: 0 0 var(--sp-1);
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  font-weight: 500;
+  padding: var(--sp-1) var(--sp-1) 0;
 }
 .studio__url {
   display: flex;
@@ -1783,6 +1782,45 @@ button.steps__btn .steps__label {
   }
 }
 
+/* ---------- Rail collapsed (Prepare onward): stage takes the full width, rail is a drawer ---------- */
+.studio--wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.studio-app--railless .rail-toggle,
+.rail--collapsed .rail__close {
+  display: inline-flex;
+}
+.rail--collapsed {
+  position: fixed;
+  z-index: 40;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(340px, 88vw);
+  max-height: none;
+  padding: var(--sp-3);
+  background: var(--bg);
+  border-right: 1px solid var(--line);
+  box-shadow: var(--shadow-overlay);
+  transform: translateX(-105%);
+  visibility: hidden;
+  transition: transform 220ms var(--ease), visibility 0s linear 220ms;
+}
+.rail--collapsed.rail--open {
+  transform: none;
+  visibility: visible;
+  transition: transform 220ms var(--ease), visibility 0s;
+}
+.studio--wide .rail-scrim {
+  position: fixed;
+  z-index: 39;
+  inset: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: var(--scrim);
+}
+
 /* ---------- Narrow screens ---------- */
 @media (max-width: 899px) {
   .rail-toggle,
@@ -1805,8 +1843,9 @@ button.steps__btn .steps__label {
     left: 0;
     width: min(340px, 88vw);
     max-height: none;
-    border-width: 0 1px 0 0;
-    border-radius: 0 var(--r-lg) var(--r-lg) 0;
+    padding: var(--sp-3);
+    background: var(--bg);
+    border-right: 1px solid var(--line);
     box-shadow: var(--shadow-overlay);
     transform: translateX(-105%);
     visibility: hidden;

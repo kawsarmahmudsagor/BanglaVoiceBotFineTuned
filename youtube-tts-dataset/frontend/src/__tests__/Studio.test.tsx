@@ -460,3 +460,22 @@ test("a failed delete shows its error", async () => {
   expect(await screen.findByText(/still stopping/)).toBeTruthy();
   confirm.mockRestore();
 });
+
+
+test("the video rail is two cards and collapses into a drawer from Prepare onward", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([{ ...base, status: "running" }]);
+  const { container } = renderStudio();
+  await screen.findByRole("button", { name: "Stop" });
+  const rail = container.querySelector("#studio-rail")!;
+  expect(rail.className).toContain("rail--collapsed");
+  expect(rail.querySelectorAll(".rail__card")).toHaveLength(2);
+  const toggle = screen.getByRole("button", { name: "Videos" });
+  expect(toggle.textContent).toContain("Videos");
+  fireEvent.click(toggle);
+  expect(rail.className).toContain("rail--open");
+});
+
+test("the video rail stays in the layout while editing", async () => {
+  const { container } = await openCut();
+  expect(container.querySelector("#studio-rail")!.className).not.toContain("rail--collapsed");
+});

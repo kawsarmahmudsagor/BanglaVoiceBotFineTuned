@@ -128,6 +128,8 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
   const step = studioStep(current, upload !== null, view, wantExport);
 
   const closeRail = useCallback(() => setRailOpen(false), []);
+  // From Prepare onward the video gets the full width; the list stays reachable as a drawer.
+  const railCollapsed = current !== null && (step === "prepare" || step === "review" || step === "export");
 
   function selectVideo(id: string) {
     setSelected(id);
@@ -344,7 +346,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
   }
 
   return (
-    <div className="studio-app">
+    <div className={railCollapsed ? "studio-app studio-app--railless" : "studio-app"}>
       <TopBar
         datasets={datasets}
         datasetId={datasetId}
@@ -353,6 +355,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
         onExport={openExport}
         canExport={lastDone !== null}
         railOpen={railOpen}
+        railCollapsed={railCollapsed}
         onToggleRail={() => setRailOpen((o) => !o)}
       />
       <StepHeader current={step} onGo={go} />
@@ -367,7 +370,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
           )}
         </div>
       )}
-      <div className="studio">
+      <div className={railCollapsed ? "studio studio--wide" : "studio"}>
         <VideoRail
           rows={rows}
           selected={selected}
@@ -383,6 +386,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
           message={message}
           open={railOpen}
           onClose={closeRail}
+          collapsed={railCollapsed}
         />
         <main className={`stage stage--${step}`} aria-label="Stage">
           {renderStage()}
