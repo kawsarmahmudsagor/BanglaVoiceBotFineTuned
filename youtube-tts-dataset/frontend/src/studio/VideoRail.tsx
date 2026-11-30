@@ -40,6 +40,8 @@ interface Props {
   /** Approved/total of one done video whose clips are loaded (the open one); others show their clip count. */
   reviewCounts?: { id: string; approved: number; total: number } | null;
   onSelect: (id: string) => void;
+  /** Deletes a video (the caller confirms first). */
+  onDelete?: (id: string) => void;
   /** False while no dataset is selected: the add card is disabled. */
   enabled: boolean;
   busy: boolean;
@@ -56,7 +58,7 @@ interface Props {
 const pctOf = (done: number, total: number) => Math.min(100, Math.round((done / total) * 100));
 
 /** The dataset's Studio videos, plus the add card (YouTube URL, or drop/choose a file). */
-export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, enabled, busy, onAddUrl, onUpload, upload, message, open, onClose }: Props) {
+export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, onDelete, enabled, busy, onAddUrl, onUpload, upload, message, open, onClose }: Props) {
   const [url, setUrl] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -107,7 +109,7 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, en
               const pct = p && p.total > 0 ? pctOf(p.done, p.total) : null;
               const working = r.status === "running" || r.status === "fetching";
               return (
-                <li key={r.id}>
+                <li key={r.id} className="studio__row">
                   <button
                     type="button"
                     className="studio__item"
@@ -143,6 +145,18 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, en
                       </span>
                     )}
                   </button>
+                  {onDelete && (
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--icon btn--small studio__delete"
+                      aria-label={`Delete ${r.title || r.id}`}
+                      title="Delete video"
+                      disabled={busy}
+                      onClick={() => onDelete(r.id)}
+                    >
+                      <Icon name="trash" size={16} />
+                    </button>
+                  )}
                 </li>
               );
             })}

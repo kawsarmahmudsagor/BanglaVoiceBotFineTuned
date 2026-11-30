@@ -19,6 +19,7 @@ vi.mock("../api", async (orig) => {
     retryVideo: vi.fn(),
     getVideoClips: vi.fn(),
     getStats: vi.fn(),
+    deleteVideo: vi.fn(),
   };
 });
 vi.mock("../components/Waveform", () => ({ Waveform: () => <div data-testid="waveform" /> }));
@@ -432,4 +433,30 @@ test("the review step has one Export dataset button and the card shows the video
   await waitFor(() => expect(container.querySelector(".rcard__video")?.textContent).toBe("Talk title"));
   expect(currentStep(container)).toBe("5Review");
   expect(screen.getAllByRole("button", { name: "Export dataset" })).toHaveLength(1);
+});
+
+test("the rail deletes a video after confirming and reloads the list", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([base]);
+  vi.mocked(api.deleteVideo).mockResolvedValue({ ok: true });
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  renderStudio();
+  const del = await screen.findByRole("button", { name: "Delete Video one" });
+  fireEvent.click(del);
+  expect(api.deleteVideo).not.toHaveBeenCalled();
+  vi.mocked(api.listStudioVideos).mockResolvedValue([]);
+  fireEvent.click(del);
+  await waitFor(() => expect(api.deleteVideo).toHaveBeenCalledWith("d1", "v1"));
+  await screen.findByText("No videos yet.");
+  expect(confirm).toHaveBeenCalledTimes(2);
+  confirm.mockRestore();
+});
+
+test("a failed delete shows its error", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([base]);
+  vi.mocked(api.deleteVideo).mockRejectedValue(new api.ApiError(409, { detail: "video is still stopping; try again in a few seconds" }));
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  renderStudio();
+  fireEvent.click(await screen.findByRole("button", { name: "Delete Video one" }));
+  expect(await screen.findByText(/still stopping/)).toBeTruthy();
+  confirm.mockRestore();
 });

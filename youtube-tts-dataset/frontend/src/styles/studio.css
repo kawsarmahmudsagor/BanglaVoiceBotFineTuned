@@ -230,6 +230,31 @@ button.steps__btn .steps__label {
   padding: 0;
   list-style: none;
 }
+.studio__row {
+  position: relative;
+}
+.studio__delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.studio__row:hover .studio__delete,
+.studio__row:focus-within .studio__delete,
+.studio__item[aria-current="true"] + .studio__delete {
+  opacity: 1;
+}
+.studio__delete:hover,
+.studio__delete:focus-visible {
+  color: var(--danger);
+}
+@media (hover: none) {
+  .studio__delete {
+    opacity: 1;
+  }
+}
 .studio__item {
   position: relative;
   display: grid;
@@ -237,7 +262,7 @@ button.steps__btn .steps__label {
   gap: 6px;
   width: 100%;
   min-height: var(--hit);
-  padding: 10px var(--sp-3);
+  padding: 10px 44px 10px var(--sp-3);
   border: 1px solid transparent;
   border-radius: var(--r-sm);
   background: transparent;

@@ -4,6 +4,7 @@ import {
   UploadError,
   addStudioUrl,
   createDataset,
+  deleteVideo,
   listStudioVideos,
   retryVideo,
   skipVideo,
@@ -146,6 +147,33 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
   async function createNew(name: string, speaker: string) {
     const r = await createDataset({ name, speaker: speaker || undefined, urls: "", allow_empty: true });
     await onDatasetCreated(r.dataset_id);
+  }
+
+  async function removeVideo(id: string) {
+    if (!datasetId) return;
+    const row = rows.find((r) => r.id === id);
+    const name = row?.title || id;
+    const running = row && (row.status === "running" || row.status === "queued");
+    const ask = running
+      ? `"${name}" is still being prepared. Stop it and delete the video and its clips?`
+      : `Delete "${name}" and its clips from this dataset?`;
+    if (!window.confirm(ask)) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await deleteVideo(datasetId, id);
+      if (selected === id) {
+        setSelected(null);
+        setView("edit");
+        setWantExport(false);
+        setActionError(null);
+      }
+      await reload();
+    } catch (err) {
+      setMessage(errText(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function addUrl(url: string): Promise<boolean> {
@@ -346,6 +374,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
           liveById={liveById}
           reviewCounts={reviewCounts}
           onSelect={selectVideo}
+          onDelete={(id) => void removeVideo(id)}
           enabled={dataset !== null}
           busy={busy}
           onAddUrl={addUrl}
