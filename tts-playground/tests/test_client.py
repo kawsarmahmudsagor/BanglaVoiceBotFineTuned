@@ -85,6 +85,32 @@ def test_close_kills_hung_worker(tmp_log):
     assert not c.alive() and not t.is_alive() and errors
 
 
+def test_abandoned_synth_does_not_leak_frames(tmp_log):
+    c = WorkerClient(fake_cmd(), tmp_log)
+    try:
+        c.load("m")
+        gen = c.synth(req(1, "a"))
+        assert next(gen)[0] == "A"
+        gen.close()
+        frames = list(c.synth(req(2, "b")))
+        assert [k for k, _ in frames] == ["A", "A", "A", "J"]
+        assert frames[-1][1]["id"] == 2
+    finally:
+        c.close()
+
+
+def test_load_right_after_timeout_kill(tmp_log):
+    c = WorkerClient(fake_cmd("--hang-on", "x"), tmp_log, timeout_s=1)
+    c.load("m")
+    with pytest.raises(WorkerError):
+        list(c.synth(req(1, "x")))
+    try:
+        assert c.load("m")["sample_rate"] == 16000
+        assert list(c.synth(req(2, "ok")))[-1][1]["id"] == 2
+    finally:
+        c.close()
+
+
 def test_worker_command_paths():
     assert worker_command("f5", Path("/r"))[:4] == [
         "uv", "run", "--project", str(Path("/r/backend/workers/backends/f5"))]

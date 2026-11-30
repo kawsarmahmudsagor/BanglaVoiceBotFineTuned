@@ -36,15 +36,17 @@ class WorkerClient:
         with open(self.log_path, "ab") as log:
             self._proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                           stderr=log, cwd=_HERE)
-        threading.Thread(target=self._read, args=(self._proc.stdout,), daemon=True).start()
+        threading.Thread(target=self._read, args=(self._proc.stdout, self._frames),
+                         daemon=True).start()
 
-    def _read(self, stdout) -> None:
+    @staticmethod
+    def _read(stdout, frames: queue.Queue) -> None:
         try:
             while (frame := read_frame(stdout)) is not None:
-                self._frames.put(frame)
+                frames.put(frame)
         except (ProtocolError, ValueError, OSError):
             pass
-        self._frames.put(_EOF)
+        frames.put(_EOF)
 
     def _stderr_tail(self) -> str:
         try:
@@ -89,18 +91,34 @@ class WorkerClient:
         if not self.alive():
             raise WorkerError("worker is not running")
         self._send(req)
-        while True:
-            try:
-                frame = self._frames.get(timeout=self.timeout_s)
-            except queue.Empty:
-                self._proc.kill()
-                self._proc.wait()
-                raise WorkerError(f"no audio for {self.timeout_s:g} s; worker killed") from None
-            if frame is _EOF:
-                raise self._died("worker exited during synthesis")
-            yield frame
-            if frame[0] == "J":
-                return
+        finished = False
+        try:
+            while True:
+                frame = self._next_frame()
+                if frame[0] == "J":
+                    finished = True
+                yield frame
+                if finished:
+                    return
+        finally:
+            if not finished and self.alive():
+                # abandoned early: drain to this request's final frame so the next synth is clean
+                try:
+                    while self._next_frame()[0] != "J":
+                        pass
+                except WorkerError:
+                    pass
+
+    def _next_frame(self) -> tuple[str, dict | bytes]:
+        try:
+            frame = self._frames.get(timeout=self.timeout_s)
+        except queue.Empty:
+            self._proc.kill()
+            self._proc.wait()
+            raise WorkerError(f"no audio for {self.timeout_s:g} s; worker killed") from None
+        if frame is _EOF:
+            raise self._died("worker exited during synthesis")
+        return frame
 
     def close(self) -> None:
         proc = self._proc
