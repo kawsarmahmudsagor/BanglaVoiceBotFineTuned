@@ -38,8 +38,10 @@ HOP = 256
 SYNTH_SEED = 0
 EVAL_CAP = 20
 # F5TTS_Base as the IndicF5 wrapper builds it; text_mask_padding=False matches the pre-v1 recipe it was trained with
-# (shapes are unaffected, only inference behaviour; VM check pending).
-MODEL_CFG = dict(dim=1024, depth=22, heads=16, ff_mult=2, text_dim=512, conv_layers=4, text_mask_padding=False)
+# (shapes are unaffected, only inference behaviour). pe_attn_head=1 (rotary on head 0 only) is the pre-v1 attention
+# too: without it base IndicF5 loads cleanly but speaks garble (VM, 2026-11-30: Whisper-bn CER 1.02 vs 0.05).
+MODEL_CFG = dict(dim=1024, depth=22, heads=16, ff_mult=2, text_dim=512, conv_layers=4, text_mask_padding=False,
+                 pe_attn_head=1)
 MEL_KWARGS = dict(n_fft=1024, hop_length=HOP, win_length=1024, n_mel_channels=100, target_sample_rate=SAMPLE_RATE,
                   mel_spec_type="vocos")
 TEXT_EMBED_KEY = "transformer.text_embed.text_embed.weight"
