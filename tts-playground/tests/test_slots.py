@@ -32,9 +32,14 @@ def spawned():
 
 
 @pytest.fixture
-def slot(tmp_path, spawned, log_path):
+def flags():
+    return []
+
+
+@pytest.fixture
+def slot(tmp_path, spawned, flags, log_path):
     def spawn(family):
-        client = WorkerClient(fake_cmd(), tmp_path / f"worker-{len(spawned)}.log")
+        client = WorkerClient(fake_cmd(*flags), tmp_path / f"worker-{len(spawned)}.log")
         spawned.append(client)
         return client
 
@@ -145,3 +150,35 @@ def test_result_tables(slot, ref):
     row = history_row("A", "Base · f5", ref, res)
     assert len(row) == len(HISTORY_HEADERS) and row[:5] == ["A", "Base · f5", "spk", len(TWO), 2]
     assert "first audio" in metrics_md(res) and "error" not in metrics_md(res)
+
+
+def test_stop_then_speak_immediately(slot, ref):
+    slot.load(F5_ENTRY, ref)
+    gen = slot.speak(TWO, ref, 0, 32)
+    next(gen)
+    slot.stop()
+    out = list(slot.speak(TWO, ref, 0, 32))
+    assert len(out) == 7 and out[-1].errors == [] and len(out[-1].sentences) == 2
+    gen.close()
+
+
+def test_abandoned_speak_then_speak_again(slot, ref):
+    """A cancelled UI event may leave its generator suspended, never closed: the next Speak must still work."""
+    slot.load(F5_ENTRY, ref)
+    old = slot.speak(TWO, ref, 0, 32)
+    next(old)
+    new = slot.speak(TWO, ref, 0, 32)
+    first = next(new)
+    old.close()  # late close (garbage collection) of the old run must not stop the new one
+    out = [first, *new]
+    assert len(out) == 7 and out[-1].errors == [] and out[-1].audio_s == pytest.approx(0.6)
+
+
+def test_worker_dies_mid_speak_unloads_slot(slot, ref, flags):
+    flags += ["--crash-on", "crash"]
+    assert slot.status == "Not loaded."
+    slot.load(F5_ENTRY, ref)
+    assert slot.status.startswith("loaded Base · f5")
+    out = list(slot.speak("এটি ঠিক আছে ভাই। crash বলে আরেকটি বাক্য।", ref, 0, 32))
+    assert len(out) == 4 and out[-1].errors and slot.entry is None
+    assert slot.status.startswith("unloaded: the worker for Base · f5 exited")

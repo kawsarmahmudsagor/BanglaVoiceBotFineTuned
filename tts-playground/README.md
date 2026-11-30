@@ -54,7 +54,9 @@ From your PC: `ssh -L 7862:localhost:7862 <vm>`, then open http://localhost:7862
   per-sentence table. Stop stops the stream; the sentence in flight finishes in the worker and its audio is dropped.
 - **A/B** tab: slots A and B side by side, one text, seed and F5 steps; "Speak A then B" runs A to completion,
   then B (never both at once), and a summary row compares first-audio ms, total ms and RTF. Slot A is the same
-  worker as the Speak tab's.
+  worker as the Speak tab's: a load from either tab updates both tabs' status and F5 steps, and Speak uses the
+  model loaded in the slot. A Speak or Load first stops the slot's previous stream and waits for its sentence in
+  flight, so a Stop followed at once by Speak is safe.
 - **History** (below the tabs): one row per Speak.
 - A slot keeps its worker while the model family stays the same; loading the other family stops the worker (frees
   its GPU memory) and starts a new one. Worker stderr goes to `logs/worker-<slot>.log`; a crash shows its last 20
@@ -82,9 +84,9 @@ in seconds unless the name says ms. Every record has `ts`, `event`, `session`.
 - `load`: slot, label, ckpt, family, load_s, warmup_s, warmup_error, device, gpu, sample_rate.
 - `speak`: slot, label, ckpt, family, ref (clip path or `upload`), ref_text, seed, nfe_step, `ab_id` (same id for
   both halves of an A/B run), text, normalized, first_audio_ms, total_ms, audio_s, rtf, sentences (per sentence:
-  text, start, first_chunk, end, synth_s, audio_s, error), wav_path, errors.
+  text, start, first_chunk, end, synth_s, audio_s, error), audio_file, errors.
 
-The audio of every Speak is saved to `logs/audio/<ts>-<slot>.wav` (`wav_path`). `pandas.read_json(path, lines=True)`
+The audio of every Speak is saved to `logs/audio/<ts>-<slot>.wav` (`audio_file`). `pandas.read_json(path, lines=True)`
 or `jq` reads the log.
 
 ## Tests

@@ -37,21 +37,31 @@ def _close_slots() -> None:
         slot.close()
 
 
+VIEW_SLOTS = ("A", "A", "B")  # slot of each status line / ref dropdown: Speak tab's A, A/B tab's A and B
+
+
 def _entry(label: str | None) -> Entry | None:
     return next((e for e in _entries if e.label == label), None)
 
 
-def _refs(label: str | None) -> list[Ref]:
-    entry = _entry(label)
+def _refs(entry: Entry | None) -> list[Ref]:
     return refs_for(entry, _entries) if entry else []
 
 
-def _ref(label, choice, upload, upload_text) -> Ref | None:
-    return resolve_ref(choice, _refs(label), upload, upload_text or "")
+def _ref(name, choice, upload, upload_text) -> Ref | None:
+    """The reference for speaking, resolved against the model loaded in the slot (not a tab's dropdown)."""
+    return resolve_ref(choice, _refs(SLOTS[name].entry), upload, upload_text or "")
 
 
 def _is_f5(*names: str) -> bool:
     return any(SLOTS[n].entry is not None and SLOTS[n].entry.family == "f5" for n in names)
+
+
+def _view(busy: dict | None = None) -> tuple:
+    """Every slot status line (both tabs show slot A) and both F5 sliders, from the slots' state."""
+    busy = busy or {}
+    return (*(busy.get(n, SLOTS[n].status) for n in VIEW_SLOTS),
+            gr.update(visible=_is_f5("A")), gr.update(visible=_is_f5("A", "B")))
 
 
 def rescan():
@@ -60,8 +70,12 @@ def rescan():
     return gr.update(choices=[e.label for e in _entries])
 
 
+def _ref_choices(entry: Entry | None) -> list[str]:
+    return [r.label for r in _refs(entry)] + [UPLOAD]
+
+
 def pick_model(label):
-    choices = [r.label for r in _refs(label)] + [UPLOAD]
+    choices = _ref_choices(_entry(label))
     return gr.update(choices=choices, value=choices[0])
 
 
@@ -70,46 +84,55 @@ def pick_ref(choice):
     return gr.update(visible=up), gr.update(visible=up)
 
 
-def load(name, steps_for, label, choice, upload, upload_text):
+def load(name, label, choice, upload, upload_text, *ref_values):
+    """Outputs: the three ref dropdowns, then _view(). The slot's ref dropdowns get the loaded model's clips."""
+    skip = (gr.skip(),) * len(VIEW_SLOTS)
     entry = _entry(label)
     if entry is None:
-        yield "Pick a model.", gr.skip()
+        yield *skip, *_view({name: "Pick a model."})
         return
-    yield f"loading {entry.label} …", gr.skip()
-    warm = _ref(label, choice, upload, upload_text) or next(iter(_refs(label)), None)
-    status = SLOTS[name].load(entry, warm)
-    yield status, gr.update(visible=_is_f5(*steps_for))
+    yield *skip, *_view({name: f"loading {entry.label} …"})
+    warm = resolve_ref(choice, _refs(entry), upload, upload_text or "") or next(iter(_refs(entry)), None)
+    SLOTS[name].load(entry, warm)
+    loaded = SLOTS[name].entry
+    choices = _ref_choices(loaded)
+    refs = [gr.update(choices=choices, value=v if v in choices else choices[0]) if n == name and loaded else gr.skip()
+            for n, v in zip(VIEW_SLOTS, ref_values)]
+    yield *refs, *_view()
 
 
 def _run(name, ctl, text, seed, steps, ab_id=None):
-    """Yield ("chunk", (sr, int16)) while speaking, then ("done", result, ref) or ("refused", message)."""
+    """Yield ("chunk", (sr, int16)) while speaking, then ("done", result, ref, label) or ("refused", message)."""
     slot = SLOTS[name]
-    ref = _ref(*ctl)
+    ref = _ref(name, *ctl)
+    label = slot.entry.label if slot.entry else "?"
     try:
         for item in slot.speak(text, ref, seed, steps, ab_id):
             if isinstance(item, SpeakResult):
-                yield "done", item, ref
+                yield "done", item, ref, label
             else:
                 yield "chunk", (slot.sample_rate, item)
     except NotReady as exc:
         yield "refused", f"**{exc}**"
 
 
-def _finish(name, res, ref, history):
-    history = history + [history_row(name, SLOTS[name].entry.label if SLOTS[name].entry else "?", ref, res)]
+def _finish(name, res, ref, label, history):
+    history = history + [history_row(name, label, ref, res)]
     return metrics_md(res), str(res.wav_path) if res.wav_path else None, sentence_rows(res), history
 
 
-def speak_one(model, choice, upload, upload_text, text, seed, steps, history):
-    yield gr.skip(), "speaking …", None, None, gr.skip(), gr.skip()
-    for kind, *rest in _run("A", (model, choice, upload, upload_text), text, seed, steps):
+def speak_one(choice, upload, upload_text, text, seed, steps, history):
+    """Outputs: audio, metrics, wav, sentences, history table, history state, then _view()."""
+    skip = gr.skip()
+    yield skip, "speaking …", None, None, skip, skip, *_view()
+    for kind, *rest in _run("A", (choice, upload, upload_text), text, seed, steps):
         if kind == "chunk":
-            yield rest[0], gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip()
+            yield rest[0], skip, skip, skip, skip, skip, *(skip,) * 5
         elif kind == "refused":
-            yield gr.skip(), rest[0], None, None, gr.skip(), gr.skip()
+            yield skip, rest[0], None, None, skip, skip, *_view()
         else:
-            md, wav, rows, history = _finish("A", rest[0], rest[1], history)
-            yield gr.skip(), md, wav, rows, history, history
+            md, wav, rows, history = _finish("A", *rest, history)
+            yield skip, md, wav, rows, history, history, *_view()
 
 
 def _summary(results: dict) -> str:
@@ -117,23 +140,23 @@ def _summary(results: dict) -> str:
         v = getattr(res, attr) if res else None
         return "-" if v is None else format(v, fmt)
     rows = ["| | first audio ms | total ms | RTF |", "|---|---|---|---|"]
-    for name, res in results.items():
-        label = SLOTS[name].entry.label if SLOTS[name].entry else "-"
+    for name, (label, res) in results.items():
         rows.append(f"| {name}: {label} | {cell(res, 'first_audio_ms', '.0f')} | {cell(res, 'total_ms', '.0f')} "
                     f"| {cell(res, 'rtf', '.3f')} |")
     return "\n".join(rows)
 
 
-def speak_ab(model_a, choice_a, up_a, text_a, model_b, choice_b, up_b, text_b, text, seed, steps, history):
-    """A to completion, then B; never both at once. Outputs: audio, metrics, wav per slot, summary, history."""
+def speak_ab(choice_a, up_a, text_a, choice_b, up_b, text_b, text, seed, steps, history):
+    """A to completion, then B; never both at once.
+    Outputs: audio, metrics, wav per slot, summary, history table, history state, then _view()."""
     ab_id = uuid.uuid4().hex[:12]
-    ctls = {"A": (model_a, choice_a, up_a, text_a), "B": (model_b, choice_b, up_b, text_b)}
-    results: dict[str, SpeakResult | None] = {"A": None, "B": None}
-    out = {"A": [gr.skip(), "waiting …", None], "B": [gr.skip(), "waiting …", None]}
+    ctls = {"A": (choice_a, up_a, text_a), "B": (choice_b, up_b, text_b)}
+    results = {n: (SLOTS[n].entry.label if SLOTS[n].entry else "-", None) for n in ("A", "B")}
     skip = gr.skip()
+    out = {"A": [skip, "waiting …", None], "B": [skip, "waiting …", None]}
 
-    def frame(summary=skip, hist=skip):
-        return (*out["A"], *out["B"], summary, hist, hist)
+    def frame(summary=skip, hist=skip, view=True):
+        return (*out["A"], *out["B"], summary, hist, hist, *(_view() if view else (skip,) * 5))
 
     yield frame()
     for name in ("A", "B"):
@@ -142,13 +165,14 @@ def speak_ab(model_a, choice_a, up_a, text_a, model_b, choice_b, up_b, text_b, t
         for kind, *rest in _run(name, ctls[name], text, seed, steps, ab_id):
             if kind == "chunk":
                 out[name][0] = rest[0]
-                yield frame()
+                yield frame(view=False)
                 out[name][0] = skip
             elif kind == "refused":
                 out[name][1] = rest[0]
             else:
-                results[name] = rest[0]
-                md, wav, _, history = _finish(name, rest[0], rest[1], history)
+                res, label = rest[0], rest[2]
+                results[name] = (label, res)
+                md, wav, _, history = _finish(name, *rest, history)
                 out[name][1:] = [md, wav]
         yield frame()
     yield frame(_summary(results), history)
@@ -161,7 +185,7 @@ def _slot_controls(name: str):
             model = gr.Dropdown([e.label for e in _entries], label="Model", scale=4)
             rescan_btn = gr.Button("Rescan runs", scale=1)
             load_btn = gr.Button("Load", variant="primary", scale=1)
-        status = gr.Markdown("Not loaded.")
+        status = gr.Markdown(SLOTS[name].status)
         ref = gr.Dropdown([UPLOAD], value=UPLOAD, label="Reference voice")
         upload = gr.Audio(sources=["upload"], type="filepath", label="Reference clip", visible=False)
         upload_text = gr.Textbox(label="Its transcript", visible=False)
@@ -169,11 +193,6 @@ def _slot_controls(name: str):
     model.change(pick_model, model, ref)
     ref.change(pick_ref, ref, [upload, upload_text])
     return model, ref, upload, upload_text, load_btn, status
-
-
-def _wire_load(name, steps_for, ctl, steps):
-    model, ref, upload, upload_text, load_btn, status = ctl
-    load_btn.click(partial(load, name, steps_for), [model, ref, upload, upload_text], [status, steps], **WORKER)
 
 
 def stop_all() -> None:
@@ -200,7 +219,6 @@ def build() -> gr.Blocks:
             metrics = gr.Markdown()
             wav = gr.File(label="Full WAV")
             sents = gr.Dataframe(headers=SENTENCE_HEADERS, label="Per sentence", interactive=False)
-            _wire_load("A", ("A",), ctl, steps)
         with gr.Tab("A/B"):
             with gr.Row():
                 ctl_a = _slot_controls("A")
@@ -222,15 +240,18 @@ def build() -> gr.Blocks:
                     metrics_b = gr.Markdown()
                     wav_b = gr.File(label="B: full WAV")
             summary = gr.Markdown()
-            _wire_load("A", ("A", "B"), ctl_a, ab_steps)
-            _wire_load("B", ("A", "B"), ctl_b, ab_steps)
         hist = gr.Dataframe(headers=HISTORY_HEADERS, label="History", interactive=False)
 
-        speak_ev = speak_btn.click(speak_one, [*ctl[:4], text, seed, steps, history],
-                                   [audio, metrics, wav, sents, hist, history], **WORKER)
+        ctls = (ctl, ctl_a, ctl_b)  # in VIEW_SLOTS order
+        view = [*(c[5] for c in ctls), steps, ab_steps]
+        for name, c in zip(VIEW_SLOTS, ctls):
+            c[4].click(partial(load, name), [*c[:4], *(x[1] for x in ctls)], [*(x[1] for x in ctls), *view],
+                       **WORKER)
+        speak_ev = speak_btn.click(speak_one, [*ctl[1:4], text, seed, steps, history],
+                                   [audio, metrics, wav, sents, hist, history, *view], **WORKER)
         stop_btn.click(SLOTS["A"].stop, None, None, cancels=[speak_ev], concurrency_limit=None)
-        ab_ev = ab_btn.click(speak_ab, [*ctl_a[:4], *ctl_b[:4], ab_text, ab_seed, ab_steps, history],
-                             [audio_a, metrics_a, wav_a, audio_b, metrics_b, wav_b, summary, hist, history],
+        ab_ev = ab_btn.click(speak_ab, [*ctl_a[1:4], *ctl_b[1:4], ab_text, ab_seed, ab_steps, history],
+                             [audio_a, metrics_a, wav_a, audio_b, metrics_b, wav_b, summary, hist, history, *view],
                              **WORKER)
         ab_stop.click(stop_all, None, None, cancels=[ab_ev], concurrency_limit=None)
     return demo

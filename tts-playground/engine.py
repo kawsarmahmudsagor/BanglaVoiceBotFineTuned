@@ -43,7 +43,7 @@ class WorkerEngine(BaseEngine):
     def synthesize(self, text: str, *args) -> bool:
         req = {"op": "synth", "id": self._next_id, "text": text, **self._ref}
         self._next_id += 1
-        start = time.monotonic()
+        start = time.perf_counter()
         first: float | None = None
         synth_s = audio_s = 0.0
         error: str | None = None
@@ -51,7 +51,7 @@ class WorkerEngine(BaseEngine):
             for kind, payload in self._client.synth(req):
                 if kind == "A":
                     if first is None:
-                        first = time.monotonic()
+                        first = time.perf_counter()
                     if not self._stopped:
                         self.queue.put(payload)
                 elif payload.get("ev") == "error":
@@ -63,7 +63,7 @@ class WorkerEngine(BaseEngine):
             error = str(exc)
         if error is not None:
             self.errors.append(error)
-        self.timings_log.append(SentenceTiming(text, start, first, time.monotonic(), synth_s,
+        self.timings_log.append(SentenceTiming(text, start, first, time.perf_counter(), synth_s,
                                                audio_s, error))
         return error is None
 

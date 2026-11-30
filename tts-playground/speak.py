@@ -62,10 +62,10 @@ class Speaker:
 
         def on_chunk(chunk: bytes) -> None:
             if not first_at:
-                first_at.append(time.monotonic())
+                first_at.append(time.perf_counter())
             q.put(chunk)
 
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         self._stream.feed(normalized)
         self._stream.play_async(on_audio_chunk=on_chunk, **PLAY_KWARGS)
         chunks: list[np.ndarray] = []
@@ -80,7 +80,7 @@ class Speaker:
                 continue
             chunks.append(arr)
             yield arr
-        total_ms = (time.monotonic() - t0) * 1000
+        total_ms = (time.perf_counter() - t0) * 1000
         timings = list(self._engine.timings_log)
         audio_s = sum(t.audio_s for t in timings)
         synth_s = sum(t.synth_s for t in timings)
@@ -101,7 +101,7 @@ class Speaker:
             "speak", **{k: _jsonable(v) for k, v in meta.items()},
             text=text, normalized=normalized, first_audio_ms=res.first_audio_ms,
             total_ms=total_ms, audio_s=audio_s, rtf=res.rtf,
-            sentences=[asdict(t) for t in timings], wav_path=_jsonable(wav_path),
+            sentences=[asdict(t) for t in timings], audio_file=_jsonable(wav_path),
             errors=res.errors,
         )
         yield res

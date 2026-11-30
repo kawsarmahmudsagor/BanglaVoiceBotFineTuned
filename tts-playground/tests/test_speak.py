@@ -34,12 +34,12 @@ def test_speak_streams_and_measures(speaker, log_path):
     res = out[-1]
     chunks = out[:-1]
     assert len(chunks) == 6 and [s.text for s in res.sentences] == SENTS
-    # >= 0: on Windows time.monotonic ticks every 15.6 ms, so a warm fake worker can land in the same tick
-    assert 0 <= res.first_audio_ms <= res.total_ms and res.audio_s == pytest.approx(0.6)
+    assert 0 < res.first_audio_ms <= res.total_ms and res.audio_s == pytest.approx(0.6)
     assert res.wav_path.exists() and sf.info(res.wav_path).samplerate == 16000
     assert res.rtf is not None and res.errors == []
     rec = json.loads(log_path.read_text(encoding="utf-8").splitlines()[-1])
-    assert rec["event"] == "speak" and rec["slot"] == "A"
+    assert rec["event"] == "speak" and rec["slot"] == "A" and rec["audio_file"] == str(res.wav_path)
+    assert "wav_path" not in rec
 
 
 def test_speak_empty_text(speaker, log_path):

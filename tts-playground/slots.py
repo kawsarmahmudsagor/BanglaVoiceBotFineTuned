@@ -44,11 +44,23 @@ class Slot:
         self._client: WorkerClient | None = None
         self._engine: WorkerEngine | None = None
         self._speaker: Speaker | None = None
+        self._run = 0  # id of the current speak; a stale generator's cleanup must not stop a newer one
+        self.status = "Not loaded."
+
+    def _settle(self) -> None:
+        """Stop the previous stream and wait for it: TextToAudioStream.stop joins the play thread, which joins the
+        synthesis thread, so the engine's in-flight synthesize() has returned and nothing else reads the worker."""
+        self._run += 1
+        self.stop()
 
     def load(self, entry: Entry, warm_ref: Ref | None) -> str:
-        """Load entry into this slot's worker and warm it up; returns the status line."""
-        self.stop()
-        self.entry = self._speaker = None
+        """Load entry into this slot's worker and warm it up; returns (and keeps) the status line."""
+        self.status = self._load(entry, warm_ref)
+        return self.status
+
+    def _load(self, entry: Entry, warm_ref: Ref | None) -> str:
+        self._settle()
+        self.entry = self._engine = self._speaker = None
         if self._client is not None and (self._family != entry.family or not self._client.alive()):
             self._client.close()
             self._client = None
@@ -68,7 +80,7 @@ class Slot:
         runlog.log("load", slot=self.name, label=entry.label, ckpt=entry.ckpt, family=entry.family,
                    load_s=info.get("load_s"), warmup_s=warmup_s, device=info.get("device"),
                    gpu=info.get("gpu"), sample_rate=client.sample_rate, warmup_error=warm_err)
-        status = f"loaded {entry.label} on {info.get('gpu')} in {float(info.get('load_s', 0)):.1f}s"
+        status = f"loaded {entry.label} on {info.get('gpu')} in {float(info.get('load_s') or 0):.1f}s"
         if warm_err:
             return f"{status}, warm-up failed: {warm_err}"
         if warmup_s is None:
@@ -80,24 +92,26 @@ class Slot:
         """One synth with id 0 (audio discarded) so the first real Speak skips lazy initialisation."""
         if ref is None:
             return None, None
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         error = None
         req = {"op": "synth", "id": 0, "text": "আমি বাংলায় কথা বলি।", "ref_wav": str(ref.wav),
                "ref_text": ref.text, "seed": 0, "nfe_step": 32}
         for kind, payload in client.synth(req):
             if kind == "J" and payload.get("ev") == "error":
                 error = payload.get("message") or "synthesis error"
-        return time.monotonic() - t0, error
+        return time.perf_counter() - t0, error
 
     def speak(self, text: str, ref: Ref | None, seed: int, nfe_step: int,
               ab_id: str | None = None) -> Iterator[np.ndarray | SpeakResult]:
         """Yield int16 chunks as they arrive, then one SpeakResult. Closing it early stops the stream."""
-        if self.entry is None or self._client is None or not self._client.alive():
-            self.entry = None
+        if self.entry is not None and (self._client is None or not self._client.alive()):
+            self._unload()
+        if self.entry is None:
             raise NotReady("Load a model first.")
         if ref is None:
             raise NotReady("Pick a reference clip, or upload one with its transcript.")
-        entry, speaker, client = self.entry, self._speaker, self._client
+        self._settle()
+        run_id, entry, speaker, client = self._run, self.entry, self._speaker, self._client
         self._engine.configure(str(ref.wav), ref.text, int(seed), int(nfe_step))
         meta = {"slot": self.name, "label": entry.label, "ckpt": entry.ckpt, "family": entry.family,
                 "ref": "upload" if ref.label == "upload" else str(ref.wav), "ref_text": ref.text,
@@ -111,11 +125,16 @@ class Slot:
                 yield item
             finished = True
         finally:
-            if not finished:
+            if not finished and self._run == run_id:
                 speaker.stop()
-                run.close()
-            if not client.alive():  # killed after a synth timeout or crashed
-                self.entry = None
+            run.close()
+            if self._client is client and not client.alive():  # killed after a synth timeout or crashed
+                self._unload()
+
+    def _unload(self) -> None:
+        if self.entry is not None:
+            self.status = f"unloaded: the worker for {self.entry.label} exited; Load again"
+        self.entry = None
 
     @property
     def sample_rate(self) -> int | None:
@@ -130,6 +149,7 @@ class Slot:
         if self._client is not None:
             self._client.close()
         self._client = self._engine = self._speaker = self.entry = None
+        self.status = "Not loaded."
 
 
 def _ms(seconds: float | None) -> float | None:
