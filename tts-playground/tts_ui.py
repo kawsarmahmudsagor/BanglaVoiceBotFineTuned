@@ -133,6 +133,8 @@ def speak_one(choice, upload, upload_text, text, seed, steps, history):
         else:
             md, wav, rows, history = _finish("A", *rest, history)
             yield skip, md, wav, rows, history, history, *_view()
+    # a worker death mid-Speak unloads the slot; show it in the Speak tab
+    yield *(skip,) * 6, *_view()
 
 
 def _summary(results: dict) -> str:
