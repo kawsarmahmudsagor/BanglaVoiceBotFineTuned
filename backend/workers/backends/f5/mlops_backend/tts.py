@@ -27,10 +27,9 @@ from app.core.backend_kit.runutil import dir_artifact, eval_ds, eval_rows, free_
 from app.core.backend_kit.whisper import asr_baseline_key
 from app.core.contract import Phase, RunConfig, RunDir, read_prepared_refs
 from app.core.evaluation import baseline_metrics, merge_results, run_tts_eval
-from app.core.text import bn_normalize
 from app.core.tts_refs import DEFAULT_SPEAKER
 
-from .prepare.f5 import _safe, pick_vocab_file
+from .prepare.f5 import _safe, f5_text, pick_vocab_file
 
 BACKEND = "f5"
 CKPT_FORMAT = "f5-pt"
@@ -536,7 +535,7 @@ def make_synthesizer(model, vocoder, refs: Path, device: str = "cuda"):
         import numpy as np
 
         waves, sr = [], SAMPLE_RATE
-        for sent in split_sentences(bn_normalize(text, mode="tts")) or [text]:
+        for sent in split_sentences(f5_text(text)) or [text]:
             audio, sr, _ = infer_process(ref_audio, ref_text, sent, model, vocoder, mel_spec_type="vocos",
                                          show_info=quiet, device=device)
             waves.append(np.asarray(audio))

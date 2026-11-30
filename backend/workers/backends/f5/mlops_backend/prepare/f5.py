@@ -20,6 +20,8 @@ from app.core.tts_refs import DEFAULT_SPEAKER, pick_reference
 
 SAMPLE_RATE = 24000
 MAX_SECONDS = 30
+# En/em dashes are not in the IndicF5 vocab (a new, untrained embedding row); spoken they are a pause, so a comma.
+_DASHES = re.compile(r"\s*[\u2013\u2014]\s*")
 
 
 class Decoded:
@@ -82,8 +84,13 @@ def pick_vocab_file(files: list[str]) -> str:
     return min(cands, key=lambda f: (f.count("/"), PurePosixPath(f).name != "vocab.txt", f))
 
 
+def f5_text(text: str) -> str:
+    """Training/inference text for F5: bn_normalize(tts), then dashes as commas."""
+    return _DASHES.sub(", ", bn_normalize(text, mode="tts")).strip(" ,")
+
+
 def f5_spec(cfg, base_vocab_sha16: str) -> PrepSpec:
-    return PrepSpec(family="f5-arrow", version=1, params={
+    return PrepSpec(family="f5-arrow", version=2, params={
         "base_model": cfg.base_model,
         "sample_rate": SAMPLE_RATE,
         "bn_normalize_version": BN_NORMALIZE_VERSION,
@@ -103,7 +110,7 @@ def _row(row, res, sid, out) -> tuple[str | None, dict | None]:
     seconds = len(res.audio) / SAMPLE_RATE if isinstance(res, Decoded) else float(res or row.get("duration_s") or 0)
     if seconds > MAX_SECONDS:
         return f"duration {seconds:.1f} s > {MAX_SECONDS} s", None
-    text = bn_normalize(row["text"], mode="tts")
+    text = f5_text(row["text"])
     if not text:
         return "empty text", None
     path = str(Path(row["audio_path"]).resolve())

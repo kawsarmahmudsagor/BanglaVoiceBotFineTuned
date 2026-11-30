@@ -125,3 +125,20 @@ def test_pick_vocab_file():
     assert pick_vocab_file(["a/b/vocab.txt", "x/vocab.txt"]) == "x/vocab.txt"
     with pytest.raises(Exception):
         pick_vocab_file(["config.json"])
+
+
+def test_f5_text_maps_dashes_missing_from_indicf5_vocab_to_comma():
+    from mlops_backend.prepare.f5 import f5_text
+
+    assert f5_text("সে বলল — আমি যাব") == "সে বলল, আমি যাব"
+    assert f5_text("এক–দুই") == "এক, দুই"
+    assert f5_text("আমি ৫টা") == bn_normalize("আমি ৫টা", mode="tts")
+
+
+def test_build_text_has_no_dashes(tmp_path):
+    probe = lambda p: 1.0  # noqa: E731
+    out = tmp_path / "o"
+    build_f5([], probe=probe, loader=lambda p, sr: np.zeros(24000, dtype="float32"))(
+        {"train": [arow(text="সে বলল — আমি যাব")]}, out)
+    assert arrow_rows(out / "train" / "raw.arrow")[0]["text"] == "সে বলল, আমি যাব"
+    assert "—" not in read_vocab(out / "vocab.txt")
