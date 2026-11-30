@@ -1,0 +1,147 @@
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import runlog
+from client import WorkerClient
+from registry import UPLOAD, Entry, Ref
+from slots import (HISTORY_HEADERS, SENTENCE_HEADERS, NotReady, Slot, history_row, metrics_md,
+                   resolve_ref, sentence_rows)
+from speak import SpeakResult
+from test_client import fake_cmd
+
+F5_ENTRY = Entry("Base · f5", "f5", "base-f5", None, None)
+F5_RUN_ENTRY = Entry("FT · f5 · r-1", "f5", "/runs/r-1/export/f5", None, "r-1")
+COSY_ENTRY = Entry("Base · cosy", "cosyvoice", "base-cosy", None, None)
+# RealtimeTTS merges sentences shorter than minimum_sentence_length (10), so test sentences are longer.
+TWO = "আমি ভাত খাই আজ। তুমি কি চা খাও?"
+
+
+@pytest.fixture
+def log_path(tmp_path, monkeypatch):
+    p = tmp_path / "tts.jsonl"
+    monkeypatch.setattr(runlog, "LOG_PATH", p)
+    return p
+
+
+@pytest.fixture
+def spawned():
+    return []
+
+
+@pytest.fixture
+def slot(tmp_path, spawned, log_path):
+    def spawn(family):
+        client = WorkerClient(fake_cmd(), tmp_path / f"worker-{len(spawned)}.log")
+        spawned.append(client)
+        return client
+
+    s = Slot("A", tmp_path, tmp_path / "logs", spawn=spawn)
+    yield s
+    s.close()
+    for c in spawned:
+        c.close()
+
+
+@pytest.fixture
+def ref(tmp_path):
+    return Ref("spk", tmp_path / "spk.wav", "রেফারেন্সের লেখা")
+
+
+def records(log_path, event):
+    return [r for r in map(json.loads, log_path.read_text(encoding="utf-8").splitlines())
+            if r["event"] == event]
+
+
+def test_speak_requires_model_and_ref(slot, ref):
+    with pytest.raises(NotReady, match="Load a model first."):
+        next(slot.speak("ক", ref, 0, 32))
+    slot.load(F5_ENTRY, ref)
+    with pytest.raises(NotReady, match="Pick a reference clip"):
+        next(slot.speak("ক", None, 0, 32))
+
+
+def test_load_reuses_worker_for_same_family(slot, ref, spawned):
+    slot.load(F5_ENTRY, ref)
+    slot.load(F5_RUN_ENTRY, ref)
+    assert len(spawned) == 1 and slot.entry == F5_RUN_ENTRY
+
+
+def test_load_other_family_replaces_worker(slot, ref, spawned):
+    slot.load(F5_ENTRY, ref)
+    slot.load(COSY_ENTRY, ref)
+    assert len(spawned) == 2 and not spawned[0].alive() and spawned[1].alive()
+
+
+def test_load_status_and_log(slot, ref, log_path):
+    status = slot.load(F5_ENTRY, ref)
+    assert status.startswith("loaded Base · f5 on fake in ") and ", warm-up " in status
+    rec = records(log_path, "load")[-1]
+    assert rec["slot"] == "A" and rec["family"] == "f5" and rec["ckpt"] == "base-f5"
+    assert rec["sample_rate"] == 16000 and rec["gpu"] == "fake" and rec["warmup_s"] >= 0
+
+
+def test_warmup_not_in_speak_audio(slot, ref):
+    slot.load(F5_ENTRY, ref)
+    out = list(slot.speak("এক।", ref, 0, 32))
+    assert len(out) == 4
+
+
+def test_speak_streams_and_logs_meta(slot, ref, log_path):
+    slot.load(F5_ENTRY, ref)
+    out = list(slot.speak(TWO, ref, 7, 16, ab_id="ab-1"))
+    chunks, res = out[:-1], out[-1]
+    assert len(chunks) == 6 and all(c.dtype == np.int16 for c in chunks)
+    assert isinstance(res, SpeakResult) and len(res.sentences) == 2 and res.errors == []
+    rec = records(log_path, "speak")[-1]
+    assert rec["slot"] == "A" and rec["label"] == "Base · f5" and rec["ab_id"] == "ab-1"
+    assert rec["ref"] == str(ref.wav) and rec["seed"] == 7 and rec["nfe_step"] == 16
+
+
+def test_closing_speak_early_stops_stream(slot, ref):
+    slot.load(F5_ENTRY, ref)
+    gen = slot.speak(TWO, ref, 0, 32)
+    assert next(gen).dtype == np.int16
+    gen.close()
+    assert not slot._speaker._stream.is_playing()
+    res = list(slot.speak(TWO, ref, 0, 32))[-1]
+    assert len(res.sentences) == 2 and res.audio_s == pytest.approx(0.6)
+
+
+def test_speak_after_worker_died_needs_load(slot, ref, spawned):
+    slot.load(F5_ENTRY, ref)
+    spawned[0].close()
+    with pytest.raises(NotReady, match="Load a model first."):
+        next(slot.speak(TWO, ref, 0, 32))
+    assert slot.entry is None
+
+
+def test_upload_ref_logged_as_upload(slot, tmp_path, log_path, ref):
+    slot.load(F5_ENTRY, ref)
+    up = resolve_ref(UPLOAD, [], str(tmp_path / "u.wav"), " লেখা ")
+    list(slot.speak(TWO, up, 0, 32))
+    assert records(log_path, "speak")[-1]["ref"] == "upload"
+
+
+def test_resolve_ref_upload_needs_text():
+    assert resolve_ref(UPLOAD, [], "/x.wav", "  ") is None
+
+
+def test_resolve_ref_choices(ref):
+    assert resolve_ref("spk", [ref], None, "") == ref
+    assert resolve_ref("other", [ref], None, "") is None
+    assert resolve_ref(UPLOAD, [ref], None, "লেখা") is None
+    assert resolve_ref(UPLOAD, [], "/x.wav", " লেখা ") == Ref("upload", Path("/x.wav"), "লেখা")
+
+
+def test_result_tables(slot, ref):
+    slot.load(F5_ENTRY, ref)
+    res = list(slot.speak(TWO, ref, 0, 32))[-1]
+    rows = sentence_rows(res)
+    assert len(rows) == 2 and all(len(r) == len(SENTENCE_HEADERS) for r in rows)
+    assert rows[0][0] == 1 and rows[0][4] == pytest.approx(0.3)
+    row = history_row("A", "Base · f5", ref, res)
+    assert len(row) == len(HISTORY_HEADERS) and row[:5] == ["A", "Base · f5", "spk", len(TWO), 2]
+    assert "first audio" in metrics_md(res) and "error" not in metrics_md(res)

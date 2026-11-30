@@ -29,3 +29,5 @@ bangla-voice-backend = { path = "../backend", editable = true }
 testpaths = ["tests"]
 markers = ["gpu: needs a GPU and the backend venvs"]
 addopts = "-m 'not gpu'"
+# pydub (pulled in by RealtimeTTS / gradio) imports audioop, deprecated in Python 3.12
+filterwarnings = ["ignore:'audioop' is deprecated:DeprecationWarning:pydub.utils"]
