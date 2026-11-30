@@ -4,6 +4,7 @@ torch, f5_tts and mlops_backend are imported inside methods so resolve_f5 stays 
 """
 from __future__ import annotations
 
+import gc
 from pathlib import Path
 from typing import Callable
 
@@ -40,6 +41,13 @@ class F5Handler:
             SAMPLE_RATE, build_model, hub_files, load_weights, pick_state_dict, read_weights,
         )
 
+        # free the previous model before building the new one (same-family reload)
+        self._model = None
+        self._vocoder = None
+        self._refs = {}
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         local = resolve_f5(ckpt)
         if local is None:
             check_hf_access(ckpt)

@@ -6,6 +6,7 @@ training dataloader and is not called here.
 """
 from __future__ import annotations
 
+import gc
 from pathlib import Path
 from typing import Callable
 
@@ -30,6 +31,11 @@ class CosyVoiceHandler:
         import torch
         from mlops_backend.compat import ensure_deepspeed_stub
 
+        # free the previous model before building the new one (same-family reload)
+        self._model = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         ensure_deepspeed_stub()
         from cosyvoice.cli.cosyvoice import CosyVoice3
 
