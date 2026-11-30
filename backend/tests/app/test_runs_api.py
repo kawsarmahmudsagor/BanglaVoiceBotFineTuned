@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -490,3 +491,39 @@ async def test_directory_zip_skips_symlinks_that_escape(client, session, tmp_pat
     # a symlinked artifact dir pointing outside the run is refused
     os.symlink(tmp_path, rd.export_dir / "outside", target_is_directory=True)
     assert (await client.get(f"/api/runs/{rid}/files/export/outside")).status_code == 404
+
+
+async def test_delete_only_failed_or_cancelled_removes_row_and_dir(client, session, session_factory):
+    rid = await make_run(client, session)
+    run_dir = Path((await client.get(f"/api/runs/{rid}")).json()["run_dir"])
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "logs").mkdir(exist_ok=True)
+    (run_dir / "logs" / "stdout.log").write_text("x")
+    for state in ("queued", "training", "done"):
+        await set_state(session_factory, rid, state=state)
+        r = await client.delete(f"/api/runs/{rid}")
+        assert r.status_code == 409 and state in r.json()["detail"]
+    await set_state(session_factory, rid, state="failed")
+    r = await client.delete(f"/api/runs/{rid}")
+    assert r.status_code == 200 and r.json() == {"deleted": rid}
+    assert (await client.get(f"/api/runs/{rid}")).status_code == 404
+    assert not run_dir.exists()
+    assert (await client.delete(f"/api/runs/{rid}")).status_code == 404
+
+
+async def test_delete_refused_while_a_child_warm_starts_from_it(client, session, session_factory):
+    parent = await make_run(client, session)
+    child = await make_run(client, session, name="r2")
+    await set_state(session_factory, parent, state="cancelled")
+    await set_state(session_factory, child, parent_run_id=parent)
+    r = await client.delete(f"/api/runs/{parent}")
+    assert r.status_code == 409 and child in r.json()["detail"]
+
+
+async def test_delete_never_removes_a_dir_outside_runs_dir(client, session, session_factory, tmp_path):
+    rid = await make_run(client, session)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    await set_state(session_factory, rid, state="cancelled", run_dir=str(outside))
+    assert (await client.delete(f"/api/runs/{rid}")).status_code == 200
+    assert outside.is_dir()

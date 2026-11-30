@@ -6,6 +6,7 @@ import json
 import re
 import os
 import secrets
+import shutil
 import zipfile
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -13,7 +14,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
@@ -26,7 +27,7 @@ from .. import system
 from ..backends import load_capabilities
 from ..db import get_session
 from ..runs_init import list_checkpoints, resolve_init
-from ..models import Dataset, DatasetVersion, Recipe, RecipeVersion, Run
+from ..models import Dataset, DatasetVersion, ModelVersion, Recipe, RecipeVersion, Run
 from .datasets import iso
 from .recipes import check_recipe
 
@@ -34,6 +35,7 @@ router = APIRouter(prefix="/api")
 
 EVENTS_POLL_S = 1.0
 TERMINAL = ("done", "failed", "cancelled")
+DELETABLE = ("failed", "cancelled")  # a done run holds a model; delete only what did not finish
 OOM_HINT = "CUDA out of memory: lower batch_size or enable gradient checkpointing"
 AUDIO_NAME = re.compile(r"^[A-Za-z0-9._-]+\.wav$")
 LOG_WINDOW_BYTES = 256 * 1024  # first read of a log only looks at its end
@@ -245,6 +247,31 @@ async def cancel_run(run_id: str, session: AsyncSession = Depends(get_session)):
     run.cancel_requested = True
     await session.commit()
     return JSONResponse({"state": run.state, "cancel_requested": True}, status_code=202)
+
+
+@router.delete("/runs/{run_id}")
+async def delete_run(run_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> dict:
+    """Delete a failed or cancelled run: its DB row and its run directory (checkpoints, logs, metrics, exports).
+    Shared prepared data and the MLflow run are kept. Refused while another run warm-starts from it or a
+    registered model points at it."""
+    run = await get_run(session, run_id)
+    if run.state not in DELETABLE:
+        raise HTTPException(409, f"only failed or cancelled runs can be deleted; this run is {run.state}")
+    children = (await session.execute(select(Run.id).where(Run.parent_run_id == run_id))).scalars().all()
+    if children:
+        raise HTTPException(409, f"run(s) {', '.join(sorted(children))} warm-start from this run's checkpoints; "
+                                 "delete them first")
+    if (await session.execute(select(ModelVersion.id).where(ModelVersion.run_id == run_id))).first():
+        raise HTTPException(409, "a registered model points at this run")
+    run_dir = Path(run.run_dir)
+    # conditional: a resume may requeue the run between our read and this delete
+    res = await session.execute(delete(Run).where(Run.id == run_id, Run.state.in_(DELETABLE)))
+    await session.commit()
+    if not res.rowcount:
+        raise HTTPException(409, "the run changed state while deleting; reload and try again")
+    if inside_dir(run_dir, request.app.state.settings.runs_dir):  # never remove anything outside runs_dir
+        await asyncio.to_thread(shutil.rmtree, run_dir, True)
+    return {"deleted": run_id}
 
 
 @router.post("/runs/{run_id}/resume")

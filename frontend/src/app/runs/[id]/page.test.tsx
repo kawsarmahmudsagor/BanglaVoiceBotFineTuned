@@ -4,12 +4,13 @@ import RunDetailPage from "./page";
 
 const api = vi.hoisted(() => ({
   getRun: vi.fn(), getLogs: vi.fn(), getMetrics: vi.fn(), getCheckpoints: vi.fn(),
-  getPrepared: vi.fn(), getRecipeVersion: vi.fn(), cancelRun: vi.fn(), resumeRun: vi.fn(), promoteRun: vi.fn(),
+  getPrepared: vi.fn(), getRecipeVersion: vi.fn(), cancelRun: vi.fn(), deleteRun: vi.fn(), resumeRun: vi.fn(), promoteRun: vi.fn(),
   runEventsUrl: vi.fn(() => ""), runExportFileUrl: vi.fn(() => ""),
   ApiError: class extends Error {},
 }));
 vi.mock("@/lib/api", () => api);
-vi.mock("next/navigation", () => ({ useParams: () => ({ id: "r-2" }), useRouter: () => ({ push: vi.fn() }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useParams: () => ({ id: "r-2" }), useRouter: () => ({ push }) }));
 
 const RUN = {
   id: "r-2", state: "done", attempt: 1, resume: false, cancel_requested: false, run_dir: "/x", commercial_ok: true,
@@ -46,5 +47,26 @@ describe("run detail warm start", () => {
     render(<RunDetailPage />);
     fireEvent.click(await screen.findByRole("tab", { name: "Checkpoints" }));
     expect(await screen.findByRole("button", { name: "New run from this checkpoint" })).toBeInTheDocument();
+  });
+});
+describe("run detail delete", () => {
+  it("offers Delete only for failed or cancelled runs", async () => {
+    render(<RunDetailPage />);
+    await screen.findByText("cfg");
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  it("deletes after confirmation and returns to the run list", async () => {
+    api.getRun.mockResolvedValue({ ...RUN, state: "failed" });
+    api.deleteRun.mockResolvedValue({ deleted: "r-2" });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<RunDetailPage />);
+    const button = await screen.findByRole("button", { name: "Delete" });
+    fireEvent.click(button);
+    expect(api.deleteRun).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/runs"));
+    expect(api.deleteRun).toHaveBeenCalledWith("r-2");
+    confirm.mockRestore();
   });
 });

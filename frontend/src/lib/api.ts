@@ -56,6 +56,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const apiGet = <T>(path: string) => request<T>("GET", path);
 export const apiPost = <T>(path: string, body?: unknown) => request<T>("POST", path, body);
 export const apiPatch = <T>(path: string, body?: unknown) => request<T>("PATCH", path, body);
+export const apiDelete = <T>(path: string) => request<T>("DELETE", path);
 
 function qs(params: Record<string, string | number | undefined>): string {
   const sp = new URLSearchParams();
@@ -110,6 +111,8 @@ export const listRuns = (state?: string, limit?: number) =>
 export const getRun = (id: string) => apiGet<RunDetail>(`/api/runs/${enc(id)}`);
 export const cancelRun = (id: string) => apiPost<CancelResult>(`/api/runs/${enc(id)}/cancel`);
 export const resumeRun = (id: string) => apiPost<ResumeResult>(`/api/runs/${enc(id)}/resume`);
+/** Failed or cancelled runs only; removes the run and its directory (checkpoints, logs, exports). */
+export const deleteRun = (id: string) => apiDelete<{ deleted: string }>(`/api/runs/${enc(id)}`);
 export const getMetrics = (id: string, offset = 0) =>
   apiGet<RunMetrics>(`/api/runs/${enc(id)}/metrics${qs({ offset })}`);
 export const getLogs = (id: string, tail?: number) => apiGet<RunLogs>(`/api/runs/${enc(id)}/logs${qs({ tail })}`);
