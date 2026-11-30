@@ -1,0 +1,84 @@
+id: bengali-cosyvoice3
+task: tts
+name: Bengali CosyVoice3 (kawshikbuet17)
+hf_repo: kawshikbuet17/bengali-cosyvoice3-tts
+derived_from: FunAudioLLM/Fun-CosyVoice3-0.5B-2512
+params: 500M
+role: comparison
+license:
+  id: apache-2.0
+  commercial_ok: true
+  url: https://huggingface.co/kawshikbuet17/bengali-cosyvoice3-tts
+  notes: |
+    Tagged Apache-2.0 on Hugging Face, like the base. The card says it was trained on an internal, private Bengali
+    dataset, and it asks users to credit CosyVoice3. Check the data rights with the author before shipping a product on it.
+bangla:
+  status: finetuned
+  evidence: >-
+    A Bengali fine-tune of Fun-CosyVoice3-0.5B. Only llm.pt differs from the base: flow.pt, hift.pt and llm.rl.pt have
+    the same hashes as the base repo. The card publishes no MOS or CER figures; a demo Space is available.
+  url: https://huggingface.co/kawshikbuet17/bengali-cosyvoice3-tts
+runtime:
+  engine: custom
+  streaming: true
+description: |
+  Fun-CosyVoice3-0.5B with its speech-token LLM fine-tuned on Bengali by Kawshik Kumar Paul (BUET). It keeps the base
+  model's file layout, so the `cosyvoice` backend trains it exactly like the base. Like the base, it clones a voice
+  from a short prompt clip (cross-lingual clone mode is recommended), and the architecture supports streaming.
+
+  Because the LLM already reads Bangla, a speaker fine-tune should need far less data than the base model needs.
+  Quality is unmeasured: run a CER-via-ASR check against IndicF5 before adopting it.
+dataset:
+  format: tts
+  required_fields: [file, text, speaker]
+  optional_fields: [style]
+  example: "clips/0001.wav,আপনার অর্ডারটি আগামীকাল বিকেলের মধ্যে পৌঁছে যাবে।,speaker_01"
+  recommended:
+    hours: "5-20"
+    speakers: "1-5"
+    sample_rate: "24000"
+    clip_seconds: "2-15"
+  notes: |
+    Studio-quality, single-microphone recordings with no music or background noise. Transcripts must match the audio
+    exactly, in Bangla script, Unicode NFC, with numbers, dates and prices written out as spoken. Record only voices
+    whose owners gave written consent for cloning and commercial use. The hour range is an estimate for adapting a
+    speaker on a model that already speaks Bangla, not a published figure.
+finetune:
+  methods: [full]
+  frameworks: [cosyvoice]
+  targets:
+    - "Fine-tune the LLM with the upstream CosyVoice3 recipe from this checkpoint; flow and the HiFi-GAN vocoder are unchanged from the base and optional to train."
+    - "Speech tokens and speaker embeddings are extracted once at prepare time with the frozen helper models shipped in the repo."
+    - "At inference, pass a clean reference clip of the target speaker; the author recommends cross-lingual clone mode."
+  hyperparams:
+    learning_rate: 1.0e-5
+    epochs: 10
+    max_frames_in_batch: 2000
+    grad_accum: 2
+    warmup_steps: 2500
+  metrics: [mos, cer_via_asr, speaker_similarity, rtf]
+  pitfalls:
+    - "No published quality figures; measure CER-via-ASR on a held-out set before and after fine-tuning."
+    - "The card warns of mispronounced names, numbers, abbreviations and Bengali-English mixed text, and of instability on very long text."
+    - "Prompt clips with noise or a wrong transcript produce mumbling or skipped words."
+recipe_template:
+  backend: cosyvoice
+  method: {type: full}
+  hparams:
+    components: [llm]
+    learning_rate: 1.0e-5
+    epochs: 10
+    max_frames_in_batch: 2000
+    grad_accum: 2
+    warmup_steps: 2500
+  export: [cosyvoice-dir]
+sources:
+  - title: Bengali CosyVoice3 TTS model card
+    url: https://huggingface.co/kawshikbuet17/bengali-cosyvoice3-tts
+  - title: Demo Space
+    url: https://huggingface.co/spaces/kawshikbuet17/bengali-cosyvoice3-tts-demo
+  - title: Fine-tuning repository
+    url: https://github.com/kawshikbuet17/CosyVoice3-TTS-Bengali-Finetuning
+  - title: Fun-CosyVoice3-0.5B base model card
+    url: https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512
+verified: 2026-11-30

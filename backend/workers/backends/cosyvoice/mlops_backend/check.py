@@ -6,9 +6,10 @@ import sys
 from importlib import import_module, metadata
 from pathlib import Path
 
+from .models import MODELS
+
 _DIST = {"whisper": "openai-whisper", "hyperpyyaml": "HyperPyYAML", "x_transformers": "x-transformers",
          "onnxruntime": "onnxruntime-gpu"}
-_REPO_DIR = "models--FunAudioLLM--Fun-CosyVoice3-0.5B-2512"
 _BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
@@ -20,14 +21,19 @@ def _upstream_commit() -> str:
 
 
 def _model_dir() -> Path | None:
-    """Local snapshot of the base model in the hub cache (HF_HUB_CACHE, else $HF_HOME/hub, else
-    ~/.cache/huggingface/hub, where download_model puts it), or None when not downloaded yet."""
+    """Local snapshot of a supported model in the hub cache (HF_HUB_CACHE, else $HF_HOME/hub, else
+    ~/.cache/huggingface/hub, where download_model puts it), or None when none is downloaded yet.
+    Models are tried in MODELS order, so the base model wins when several are cached."""
     root = os.environ.get("HF_HUB_CACHE")
     if not root:
         hf_home = os.environ.get("HF_HOME") or str(Path.home() / ".cache" / "huggingface")
         root = str(Path(hf_home) / "hub")
-    snaps = sorted((Path(root) / _REPO_DIR / "snapshots").glob("*/cosyvoice3.yaml"))
-    return snaps[-1].parent if snaps else None
+    for repo in MODELS:
+        repo_dir = "models--" + repo.replace("/", "--")
+        snaps = sorted((Path(root) / repo_dir / "snapshots").glob("*/cosyvoice3.yaml"))
+        if snaps:
+            return snaps[-1].parent
+    return None
 
 
 def _load_config() -> bool:

@@ -13,4 +13,6 @@ class ModelInfo:
 
 MODELS: dict[str, ModelInfo] = {
     "FunAudioLLM/Fun-CosyVoice3-0.5B-2512": ModelInfo("tts", "cosyvoice", False),
+    # Bangla fine-tune of the base above; same file layout (llm.pt, flow.pt, hift.pt, cosyvoice3.yaml, ...)
+    "kawshikbuet17/bengali-cosyvoice3-tts": ModelInfo("tts", "cosyvoice", False),
 }

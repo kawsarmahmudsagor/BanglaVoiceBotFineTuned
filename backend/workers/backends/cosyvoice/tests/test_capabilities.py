@@ -12,6 +12,7 @@ ROOT = Path(__file__).parents[1]
 CAPS = json.loads((ROOT / "capabilities.json").read_text(encoding="utf-8"))
 TTS = CAPS["tasks"]["tts"]
 REPO = "FunAudioLLM/Fun-CosyVoice3-0.5B-2512"
+BN_REPO = "kawshikbuet17/bengali-cosyvoice3-tts"
 
 
 def test_capabilities_schema_valid():
@@ -21,9 +22,10 @@ def test_capabilities_schema_valid():
 def test_base_model_enum_matches_registry():
     enum = TTS["schema"]["properties"]["base_model"]["enum"]
     assert sorted(enum) == sorted(k for k, v in MODELS.items() if v.task == "tts")
-    assert enum == [REPO]
-    assert MODELS[REPO].gated is False
-    assert MODELS[REPO].family == "cosyvoice"
+    assert enum == [REPO, BN_REPO]
+    for repo in enum:
+        assert MODELS[repo].gated is False
+        assert MODELS[repo].family == "cosyvoice"
 
 
 def test_methods_exports_and_hparams():

@@ -16,7 +16,8 @@
           "base_model": {
             "type": "string",
             "enum": [
-              "FunAudioLLM/Fun-CosyVoice3-0.5B-2512"
+              "FunAudioLLM/Fun-CosyVoice3-0.5B-2512",
+              "kawshikbuet17/bengali-cosyvoice3-tts"
             ]
           },
           "method": {
