@@ -113,6 +113,14 @@ def test_load_right_after_timeout_kill(tmp_log):
 
 def test_worker_command_paths():
     assert worker_command("f5", Path("/r"))[:4] == [
-        "uv", "run", "--project", str(Path("/r/backend/workers/backends/f5"))]
-    assert worker_command("f5", Path("/r"))[4:] == [
+        "uv", "run", "--frozen", "--project"]
+    assert worker_command("f5", Path("/r"))[4] == str(Path("/r/backend/workers/backends/f5"))
+    assert worker_command("f5", Path("/r"))[5:] == [
         "python", str(Path("/r/tts-playground/worker.py")), "f5"]
+
+
+def test_load_times_out_and_kills_worker(tmp_log):
+    c = WorkerClient(fake_cmd("--hang-on-load"), tmp_log, load_timeout_s=0.5)
+    with pytest.raises(WorkerError, match="no answer to load for 0.5 s"):
+        c.load("x")
+    assert not c.alive()

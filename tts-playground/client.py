@@ -11,6 +11,7 @@ from typing import Iterator
 from protocol import ProtocolError, read_frame, write_json
 
 TTS_SYNTH_TIMEOUT_S = float(os.environ.get("TTS_SYNTH_TIMEOUT_S", "120"))
+TTS_LOAD_TIMEOUT_S = float(os.environ.get("TTS_LOAD_TIMEOUT_S", "1800"))
 _HERE = Path(__file__).resolve().parent
 _EOF = object()
 
@@ -20,13 +21,15 @@ class WorkerError(Exception):
 
 
 def worker_command(family: str, repo: Path) -> list[str]:
-    return ["uv", "run", "--project", str(repo / "backend/workers/backends" / family),
+    return ["uv", "run", "--frozen", "--project", str(repo / "backend/workers/backends" / family),
             "python", str(repo / "tts-playground/worker.py"), family]
 
 
 class WorkerClient:
-    def __init__(self, cmd: list[str], log_path: Path, timeout_s: float = TTS_SYNTH_TIMEOUT_S):
+    def __init__(self, cmd: list[str], log_path: Path, timeout_s: float = TTS_SYNTH_TIMEOUT_S,
+                 load_timeout_s: float | None = None):
         self.cmd, self.log_path, self.timeout_s = cmd, Path(log_path), timeout_s
+        self.load_timeout_s = TTS_LOAD_TIMEOUT_S if load_timeout_s is None else load_timeout_s
         self.sample_rate: int | None = None
         self._frames: queue.Queue = queue.Queue()
         self._proc: subprocess.Popen | None = None
@@ -77,7 +80,12 @@ class WorkerClient:
             self._frames = queue.Queue()
             self._start()
         self._send({"op": "load", "ckpt": ckpt, "device": device})
-        frame = self._frames.get()
+        try:
+            frame = self._frames.get(timeout=self.load_timeout_s)
+        except queue.Empty:
+            self._proc.kill()
+            self._proc.wait()
+            raise WorkerError(f"no answer to load for {self.load_timeout_s:g} s; worker killed") from None
         if frame is _EOF:
             raise self._died("worker exited during load")
         kind, msg = frame
