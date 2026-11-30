@@ -39,15 +39,20 @@ BASE_MODELS = [
 ]
 
 
-def _json(path: Path):
+def _load(path: Path):
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
+        return None
+
+
+def _json(path: Path) -> dict:
+    data = _load(path)
+    return data if isinstance(data, dict) else {}
 
 
 def _prepared_refs(run: Path) -> Path | None:
-    data = _json(run / "prepared_refs.json")
+    data = _load(run / "prepared_refs.json")
     for item in data if isinstance(data, list) else []:
         if isinstance(item, dict) and item.get("role") == "train" and item.get("path"):
             refs = Path(item["path"]) / "refs"
@@ -58,8 +63,8 @@ def _prepared_refs(run: Path) -> Path | None:
 
 def _run_entry(run: Path) -> Entry | None:
     cfg = _json(run / "config.json")
-    backend = cfg.get("backend") if isinstance(cfg, dict) else None
-    if not isinstance(cfg, dict) or cfg.get("task") != "tts" or backend not in _BACKENDS:
+    backend = cfg.get("backend")
+    if cfg.get("task") != "tts" or backend not in _BACKENDS:
         return None
     train = ((cfg.get("datasets") or {}).get("train") or {}).get("name", "?")
     desc = f"FT · {backend} · {run.name} · {train}"
@@ -67,7 +72,10 @@ def _run_entry(run: Path) -> Entry | None:
     msg = str(status.get("message", "")).lower()
     failed = status.get("phase") != "export" and any(w in msg for w in ("error", "killed", "failed"))
     ckpt, kind, export_dir = None, None, None
-    for art in _json(run / "export" / "manifest.json").get("artifacts", []):
+    arts = _json(run / "export" / "manifest.json").get("artifacts")
+    for art in arts if isinstance(arts, list) else []:
+        if not isinstance(art, dict):
+            continue
         p = run / "export" / art.get("path", "")
         if p.is_dir():
             ckpt, kind, export_dir = p, f"{art.get('format')} export", p

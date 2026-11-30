@@ -59,6 +59,16 @@ def test_run_failed_suffix(runs):
     assert not registry(runs)[3].label.endswith(" · run failed")
 
 
+def test_non_dict_json_is_ignored(runs):
+    _w(runs / "r-1" / "export" / "manifest.json", "[1, 2]")
+    _w(runs / "r-1" / "eval" / "results.json", "null")
+    _w(runs / "r-2" / "status.json", "[]")
+    es = registry(runs)
+    assert [e.run for e in es[3:]] == ["r-2"]
+    _w(runs / "r-1" / "export" / "manifest.json", '{"artifacts": [null, 3]}')
+    assert [e.run for e in registry(runs)[3:]] == ["r-2"]
+
+
 def test_refs_need_transcript(runs):
     f5 = next(e for e in registry(runs) if e.run == "r-1")
     assert [r.label for r in refs_for(f5, registry(runs))] == ["default"]
