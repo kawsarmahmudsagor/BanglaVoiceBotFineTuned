@@ -1,4 +1,4 @@
-# IndicF5 full fine-tune on Farhan's voice (YTDS export TTS-test-dataset: 2309 clips, 5.88 h, 15-25 s clips).
+# IndicF5 full fine-tune on Farhan's voice (YTDS export TTS-test-dataset: 2309 clips, 5.88 h, clips 2-15 s, mean 9.5 s).
 # Paste into Recipes > New (YAML) or the recipe editor. Assumes the dataset was uploaded as tts-farhan-dataset (v1).
 name: training-5-indicf5-tts-farhan
 task: tts
@@ -20,10 +20,10 @@ method:
   type: full
 hparams:
   learning_rate: 1.0e-05
-  epochs: 30                 # ~5.3 h of training audio, one speaker: 30 passes is enough to adapt the voice
-  batch_size_frames: 9600    # mel frames per batch (~100 s of audio, 4-6 clips of 15-25 s); fits a 32 GB RTX 5090
+  epochs: 30                 # 5.45 h of training audio, one speaker: 30 passes is enough to adapt the voice
+  batch_size_frames: 9600    # mel frames per batch (~100 s of audio, ~10 clips); fits a 32 GB RTX 5090
   grad_accum: 1
-  warmup_steps: 500          # ~190 updates/epoch at 9600 frames -> ~5.7k updates in total
+  warmup_steps: 500          # 207 updates/epoch at 9600 frames -> 6210 updates in total
   save_steps: 1000
   keep_checkpoints: 3
   seed: 42
