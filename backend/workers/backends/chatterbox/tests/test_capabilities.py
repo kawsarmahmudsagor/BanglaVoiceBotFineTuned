@@ -48,6 +48,14 @@ def test_methods_exports_and_hparams():
     assert (HP["cond_dropout"]["minimum"], HP["cond_dropout"]["maximum"]) == (0, 0.5)
 
 
+def test_learning_rate_required_by_schema():
+    hp = TTS["schema"]["properties"]["hparams"]
+    assert hp["required"] == ["learning_rate"]
+    v = Draft202012Validator(hp)
+    assert any("learning_rate" in e.message for e in v.iter_errors({"max_steps": 5}))
+    assert not list(v.iter_errors({"learning_rate": 1e-5}))
+
+
 def _lora(**over):
     d = {"r": 32, "alpha": 64, "dropout": 0.05, "target_modules": ["q_proj"], "modules_to_save": []}
     d.update(over)

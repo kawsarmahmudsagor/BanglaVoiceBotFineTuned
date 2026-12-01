@@ -8,7 +8,7 @@ from app.core.contract import read_config  # noqa: E402
 
 from mlops_backend import eval as ev  # noqa: E402
 from mlops_backend.code import BASE_REVISION, CODE_REVISION  # noqa: E402
-from mlops_backend.text import chatterbox_text  # noqa: E402
+from mlops_backend.text import TEXT_FN_VERSION, chatterbox_text  # noqa: E402
 
 
 class FakeTTS:
@@ -70,7 +70,7 @@ def test_baseline_key_fields(run_dir):
     cfg = read_config(rd)
     assert ev.chatterbox_baseline_key(cfg, 5) == {
         "backend": "chatterbox", "base_revision": BASE_REVISION, "code_revision": CODE_REVISION, "gen": ev.GEN,
-        "max_samples": 5}
+        "text_fn_version": TEXT_FN_VERSION, "seed": 0, "sentence_gap_s": 0.2, "max_samples": 5}
 
 
 @pytest.mark.heavy

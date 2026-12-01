@@ -81,6 +81,9 @@
           },
           "hparams": {
             "type": "object",
+            "required": [
+              "learning_rate"
+            ],
             "properties": {
               "learning_rate": {
                 "type": "number",

@@ -18,7 +18,7 @@ from app.core.tts_refs import DEFAULT_SPEAKER
 
 from .code import BASE_REVISION, CODE_REVISION, base_dir, import_kit
 from .prepare.chatterbox import _safe
-from .text import chatterbox_text
+from .text import TEXT_FN_VERSION, chatterbox_text
 from .train import T3_FILE, collate, load_t3, prepared_dir
 
 EVAL_CAP = 20
@@ -56,6 +56,7 @@ def pick_ref(refs: Path, speaker: str | None) -> Path:
 
 def chatterbox_baseline_key(cfg: RunConfig, max_samples: int | None) -> dict:
     return {"backend": "chatterbox", "base_revision": BASE_REVISION, "code_revision": CODE_REVISION, "gen": GEN,
+            "text_fn_version": TEXT_FN_VERSION, "seed": SYNTH_SEED, "sentence_gap_s": SENTENCE_GAP_S,
             "max_samples": max_samples}
 
 
