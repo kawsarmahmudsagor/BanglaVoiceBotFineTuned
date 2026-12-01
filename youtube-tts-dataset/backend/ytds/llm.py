@@ -93,6 +93,7 @@ class OllamaClient:
         payload = {
             "model": self.model,
             "stream": False,
+            "think": False,  # gemma4 would otherwise think for up to 32k tokens per call
             "options": {"temperature": 0},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         }

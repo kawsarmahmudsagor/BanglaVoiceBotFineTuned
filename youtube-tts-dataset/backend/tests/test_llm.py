@@ -34,6 +34,7 @@ def test_chat_payload():
         assert request.url.path == "/api/chat"
         assert body["model"] == "m" and body["stream"] is False
         assert body["options"]["temperature"] == 0
+        assert body["think"] is False  # thinking models (gemma4) otherwise reason for minutes per call
         assert [m["role"] for m in body["messages"]] == ["system", "user"]
         return _ok(request)
 
