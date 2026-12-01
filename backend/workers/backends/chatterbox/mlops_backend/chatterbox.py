@@ -12,6 +12,7 @@ from app.core.prepare import ensure_prepared
 from .code import base_dir
 from .prepare.chatterbox import DEFAULT_MAX_TEXT_TOKENS, build_chatterbox, chatterbox_spec
 from .text import vocab_chars
+from .train import train_chatterbox as train  # noqa: F401 - phase handler looked up by phases._dispatch
 
 
 def max_text_tokens(cfg: RunConfig) -> int:
