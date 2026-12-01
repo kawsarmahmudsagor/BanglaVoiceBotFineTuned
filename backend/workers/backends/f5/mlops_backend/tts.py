@@ -182,6 +182,78 @@ def split_sentences(text: str) -> list[str]:
     return [x for x in out if x]
 
 
+# ---- sentence endings ----------------------------------------------------------------------------------------------
+# F5 has no end-of-speech token: it fills exactly the duration it is given, and upstream estimates that duration from
+# the reference's bytes-per-second with no room left after the last word. Fine-tuned on clips that end right at the
+# last word, the model then ends sentences mid-breath, "as if it wants to keep talking". Fix (A/B listened on
+# training-8, 2026-12-01; model-specification/TTS/indicf5-specs.md, T5): give each sentence extra length, trim the
+# trailing silence to a fixed tail, and put a short pause between sentences.
+TAIL_PAD_S = 0.6        # extra output length per sentence, on top of upstream's estimate
+TAIL_KEEP_S = 0.25      # trailing silence kept after the last voiced 20 ms frame
+SENTENCE_GAP_S = 0.2    # silence between sentences (on top of TAIL_KEEP_S)
+SILENCE_DB = -35.0      # a 20 ms frame quieter than this (relative to the loudest frame) is silence
+
+
+def default_duration_s(ref_frames: int, ref_sr: int, ref_text: str, gen_text: str, speed: float = 1.0) -> float:
+    """Total output length (reference + generated, seconds) that f5_tts' infer_batch_process picks when no
+    fix_duration is given: reference mel frames + the reference's frames-per-byte times the new text's UTF-8 bytes."""
+    if ref_text and len(ref_text[-1].encode("utf-8")) == 1:
+        ref_text = ref_text + " "
+    ref_len = int(ref_frames * SAMPLE_RATE / ref_sr) // HOP
+    gen_bytes = len(gen_text.encode("utf-8"))
+    local_speed = 0.3 if gen_bytes < 10 else speed
+    return (ref_len + int(ref_len / len(ref_text.encode("utf-8")) * gen_bytes / local_speed)) * HOP / SAMPLE_RATE
+
+
+def trim_tail(wave, sr: int = SAMPLE_RATE, keep_s: float = TAIL_KEEP_S, silence_db: float = SILENCE_DB):
+    """Cut trailing silence down to `keep_s` after the last frame louder than `silence_db` below the peak. A wave
+    with less trailing silence than that is returned unchanged."""
+    import numpy as np
+
+    wave = np.asarray(wave, dtype=np.float32)
+    win = int(sr * 0.02)
+    n = len(wave) // win
+    if n == 0:
+        return wave
+    rms = np.sqrt((wave[:n * win].reshape(n, win) ** 2).mean(1) + 1e-12)
+    db = 20 * np.log10(rms / (rms.max() + 1e-9))
+    voiced = np.flatnonzero(db > silence_db)
+    if voiced.size == 0:
+        return wave
+    return wave[:min(len(wave), (int(voiced[-1]) + 1) * win + int(keep_s * sr))]
+
+
+def synth_sentence(model, vocoder, ref_audio: str, ref_text: str, text: str, device: str,
+                   tail_pad_s: float = TAIL_PAD_S, **infer_kwargs):
+    """One sentence with F5's infer_process, given `tail_pad_s` more length than upstream's estimate, trailing
+    silence trimmed to TAIL_KEEP_S. `ref_audio`/`ref_text` are preprocess_ref_audio_text's output."""
+    import numpy as np
+    import soundfile as sf
+    from f5_tts.infer.utils_infer import infer_process
+
+    fix = None
+    if tail_pad_s > 0:
+        info = sf.info(ref_audio)
+        fix = default_duration_s(info.frames, info.samplerate, ref_text, text) + tail_pad_s
+    audio, _sr, _spec = infer_process(ref_audio, ref_text, text, model, vocoder, mel_spec_type="vocos",
+                                      device=device, fix_duration=fix, **infer_kwargs)
+    audio = np.asarray(audio, dtype=np.float32)
+    return trim_tail(audio) if tail_pad_s > 0 else audio
+
+
+def join_sentences(waves: list, sr: int = SAMPLE_RATE, gap_s: float = SENTENCE_GAP_S):
+    """Concatenate sentence waves with `gap_s` of silence between them (none after the last)."""
+    import numpy as np
+
+    gap = np.zeros(int(gap_s * sr), dtype=np.float32)
+    out: list = []
+    for i, w in enumerate(waves):
+        if i:
+            out.append(gap)
+        out.append(np.asarray(w, dtype=np.float32))
+    return np.concatenate(out) if out else np.zeros(0, dtype=np.float32)
+
+
 def write_slim_final(src: Path, final: Path, cfg: RunConfig, step: int, vocab: Path) -> None:
     import torch
 
@@ -242,7 +314,8 @@ def pick_ref(refs: Path, speaker: str | None) -> Path:
 
 
 def f5_baseline_key(cfg: RunConfig, max_samples: int | None) -> dict:
-    return asr_baseline_key(cfg, max_samples)  # max_samples + init checkpoint
+    # max_samples + init checkpoint + synthesis settings (a cached baseline made with other endings is stale)
+    return {**asr_baseline_key(cfg, max_samples), "tail_pad_s": TAIL_PAD_S, "sentence_gap_s": SENTENCE_GAP_S}
 
 
 def step_line(step: int, total: int, loss: float | None, lr: float | None, epoch: float | None,
@@ -518,7 +591,7 @@ def _require_final(rd: RunDir) -> Path:
 
 
 def make_synthesizer(model, vocoder, refs: Path, device: str = "cuda"):
-    from f5_tts.infer.utils_infer import infer_process, preprocess_ref_audio_text
+    from f5_tts.infer.utils_infer import preprocess_ref_audio_text
 
     cache: dict[Path, tuple[str, str]] = {}
 
@@ -534,14 +607,9 @@ def make_synthesizer(model, vocoder, refs: Path, device: str = "cuda"):
             cache[wav] = preprocess_ref_audio_text(str(wav), ref_text, show_info=quiet)
         ref_audio, ref_text = cache[wav]
         torch.manual_seed(SYNTH_SEED)
-        import numpy as np
-
-        waves, sr = [], SAMPLE_RATE
-        for sent in split_sentences(f5_text(text)) or [text]:
-            audio, sr, _ = infer_process(ref_audio, ref_text, sent, model, vocoder, mel_spec_type="vocos",
-                                         show_info=quiet, device=device)
-            waves.append(np.asarray(audio))
-        return np.concatenate(waves), int(sr)
+        waves = [synth_sentence(model, vocoder, ref_audio, ref_text, sent, device, show_info=quiet)
+                 for sent in split_sentences(f5_text(text)) or [text]]
+        return join_sentences(waves), SAMPLE_RATE
 
     return synthesize
 

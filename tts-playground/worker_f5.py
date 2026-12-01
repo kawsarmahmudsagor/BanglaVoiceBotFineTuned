@@ -68,7 +68,8 @@ class F5Handler:
     def synth(self, text: str, ref_wav: str, ref_text: str, seed: int, nfe_step: int,
               emit: Callable[[np.ndarray], None]) -> None:
         import torch
-        from f5_tts.infer.utils_infer import infer_process, preprocess_ref_audio_text
+        from f5_tts.infer.utils_infer import preprocess_ref_audio_text
+        from mlops_backend.tts import SAMPLE_RATE, SENTENCE_GAP_S, synth_sentence
 
         def quiet(*_a, **_k) -> None:
             return None
@@ -78,7 +79,8 @@ class F5Handler:
             self._refs[key] = preprocess_ref_audio_text(ref_wav, ref_text, show_info=quiet)
         ref_audio, ref_processed = self._refs[key]
         torch.manual_seed(seed)
-        audio, _sr, _spec = infer_process(
-            ref_audio, ref_processed, text, self._model, self._vocoder, mel_spec_type="vocos",
-            nfe_step=nfe_step, show_info=quiet, device=self._device)
-        emit(np.asarray(audio, dtype=np.float32))
+        # Same sentence endings as the training eval: extra length, trimmed tail (mlops_backend.tts.synth_sentence).
+        # RealtimeTTS sends one sentence per call and joins them with no pause, so the pause rides on each sentence.
+        audio = synth_sentence(self._model, self._vocoder, ref_audio, ref_processed, text, self._device,
+                               nfe_step=nfe_step, show_info=quiet)
+        emit(np.concatenate([audio, np.zeros(int(SENTENCE_GAP_S * SAMPLE_RATE), dtype=np.float32)]))

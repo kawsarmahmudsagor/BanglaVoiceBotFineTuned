@@ -1,0 +1,39 @@
+# Continue IndicF5 on Farhan (cleaned dataset v2: 1396 train clips, 4.00 h) from run r-ac60368d
+# (training-7, 100 epochs, 15200 updates; its LR had decayed to ~0 and loss was still easing down, 0.636 -> 0.629).
+# This pass warm-starts from that run's final weights with a lower peak LR to refine without
+# undoing what it learned. Eval baseline = the training-7 model, so samples compare old vs new directly.
+name: training-8-indicf5-tts-farhan-clean-cont
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: tts-farhan-dataset@v2
+  eval: null                 # evaluation uses the dataset's own val split
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 5.0e-06     # half of training-7: fine refinement on a model that already fits the voice
+  epochs: 40                 # 152 updates/epoch -> 6080 updates (~16 min on the 5090)
+  batch_size_frames: 9600
+  grad_accum: 1
+  warmup_steps: 300          # short re-warmup: fresh optimizer state, weights already trained
+  save_steps: 1000
+  keep_checkpoints: 7        # keep every 1000-update checkpoint, to roll back if later ones over-fit
+  seed: 43                   # new data order vs training-7
+  eval:
+    baseline: true           # baseline = the init checkpoint (training-7 final), not raw IndicF5
+    max_samples: 78
+export:
+  - f5-ckpt
+init_from:
+  run: r-ac60368d
+  checkpoint: final

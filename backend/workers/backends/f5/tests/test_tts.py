@@ -1,6 +1,7 @@
 """F5 train / eval / export (light: no torch / f5_tts / network, except the heavy-marked ones)."""
 import json
 import math
+import sys
 
 import pytest
 
@@ -405,6 +406,101 @@ def test_baseline_key_has_max_samples_and_init(run_dir):
     assert f5_baseline_key(cfg, 5)["max_samples"] == 5
     cfg2 = cfg.model_copy(update={"init_from": InitRef(path="/x", source_run="r0", checkpoint="final", method="full", format="f5-pt")})
     assert f5_baseline_key(cfg2, 5) != f5_baseline_key(cfg, 5)
+    assert f5_baseline_key(cfg, 5)["tail_pad_s"] == 0.6
+
+
+# ---- sentence endings ----------------------------------------------------------------------------------------------
+
+def test_default_duration_matches_upstream_formula():
+    from mlops_backend.tts import default_duration_s
+
+    # 10 s reference at 24 kHz = 937 frames; ref text 100 bytes (ends in "." -> " " appended = 101 bytes)
+    ref_text = "a" * 99 + "."
+    gen = "b" * 50
+    expect = (937 + int(937 / 101 * 50)) * 256 / 24000
+    assert default_duration_s(240000, 24000, ref_text, gen) == pytest.approx(expect)
+    # a 16 kHz reference is measured after resampling to 24 kHz
+    assert default_duration_s(160000, 16000, ref_text, gen) == pytest.approx(expect)
+    # Bangla: bytes, not characters; a multi-byte last char gets no extra space
+    assert default_duration_s(240000, 24000, "আমি।", "তুমি") == pytest.approx(
+        (937 + int(937 / 12 * 12)) * 256 / 24000)
+    # under 10 bytes upstream slows to speed 0.3
+    assert default_duration_s(240000, 24000, ref_text, "ab") == pytest.approx(
+        (937 + int(937 / 101 * 2 / 0.3)) * 256 / 24000)
+
+
+def _tone_then_silence(speech_s: float, silence_s: float, sr: int = 24000):
+    import numpy as np
+
+    t = np.arange(int(speech_s * sr)) / sr
+    return np.concatenate([0.5 * np.sin(2 * np.pi * 220 * t), np.zeros(int(silence_s * sr))]).astype(np.float32)
+
+
+def test_trim_tail_keeps_fixed_silence_after_speech():
+    from mlops_backend.tts import trim_tail
+
+    out = trim_tail(_tone_then_silence(1.0, 1.0))
+    assert len(out) / 24000 == pytest.approx(1.25, abs=0.021)
+
+
+def test_trim_tail_leaves_short_tails_and_silence_alone():
+    import numpy as np
+    from mlops_backend.tts import trim_tail
+
+    w = _tone_then_silence(1.0, 0.1)
+    assert len(trim_tail(w)) == len(w)
+    z = np.zeros(24000, dtype=np.float32)
+    assert len(trim_tail(z)) == len(z)
+    assert len(trim_tail(np.zeros(10, dtype=np.float32))) == 10
+
+
+def test_join_sentences_puts_gap_between_only():
+    import numpy as np
+    from mlops_backend.tts import join_sentences
+
+    a, b = np.ones(100, dtype=np.float32), np.ones(50, dtype=np.float32)
+    out = join_sentences([a, b], sr=1000, gap_s=0.2)
+    assert len(out) == 350 and out[100:300].max() == 0 and out[-1] == 1
+    assert len(join_sentences([a], sr=1000)) == 100
+    assert len(join_sentences([])) == 0
+
+
+def _fake_infer(monkeypatch, calls, wave):
+    import types
+
+    mod = types.ModuleType("f5_tts.infer.utils_infer")
+
+    def infer_process(ref_audio, ref_text, text, model, vocoder, **kw):
+        calls.append(kw)
+        return wave, 24000, None
+
+    mod.infer_process = infer_process
+    monkeypatch.setitem(sys.modules, "f5_tts.infer.utils_infer", mod)
+
+
+def test_synth_sentence_pads_duration_and_trims(monkeypatch, tmp_path):
+    import soundfile as sf
+    from mlops_backend.tts import default_duration_s, synth_sentence
+
+    ref = tmp_path / "ref.wav"
+    sf.write(ref, _tone_then_silence(2.0, 0.0), 24000)
+    calls: list = []
+    _fake_infer(monkeypatch, calls, _tone_then_silence(1.0, 1.0))
+    out = synth_sentence("m", "v", str(ref), "আমি যাব। ", "তুমি এসো।", "cpu", nfe_step=16)
+    want = default_duration_s(48000, 24000, "আমি যাব। ", "তুমি এসো।") + 0.6
+    assert calls[0]["fix_duration"] == pytest.approx(want)
+    assert calls[0]["nfe_step"] == 16 and calls[0]["mel_spec_type"] == "vocos"
+    assert len(out) / 24000 == pytest.approx(1.25, abs=0.021)
+
+
+def test_synth_sentence_without_pad_is_upstream(monkeypatch, tmp_path):
+    from mlops_backend.tts import synth_sentence
+
+    calls: list = []
+    wave = _tone_then_silence(1.0, 1.0)
+    _fake_infer(monkeypatch, calls, wave)
+    out = synth_sentence("m", "v", str(tmp_path / "unused.wav"), "x", "y", "cpu", tail_pad_s=0)
+    assert calls[0]["fix_duration"] is None and len(out) == len(wave)
 
 
 # ---- heavy (GPU VM only) -----------------------------------------------------------------------------------------
