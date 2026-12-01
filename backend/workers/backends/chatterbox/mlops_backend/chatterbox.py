@@ -51,3 +51,5 @@ def prepare_chatterbox(rd: RunDir, cfg: RunConfig, rep) -> int:
 
 
 prepare = prepare_chatterbox  # phase handler looked up by phases._dispatch
+
+from .eval import eval_chatterbox as eval  # noqa: E402,A001,F401  (phase handler names looked up by phases._dispatch)
