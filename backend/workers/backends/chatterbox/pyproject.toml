@@ -1,9 +1,11 @@
 [project]
-name = "tts-worker-chatterbox"
+name = "mlops-backend-chatterbox"
 version = "0.1.0"
-description = "Venv of the TTS playground's Chatterbox worker (BosonLab/chatterbox-bangla). Not a training backend yet (no capabilities.json)."
+description = "Chatterbox (BosonLab/chatterbox-bangla) training backend; also the venv of the TTS playground's Chatterbox worker."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+  "bangla-voice-backend[prepare,audio]",
+  "peft==0.22.0",  # newest release whose metadata accepts transformers==4.46.3 (uv lock resolves it)
   "torch==2.7.1",
   "torchaudio==2.7.1",
   "numpy",
@@ -30,10 +32,9 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = ["pytest", "jsonschema"]
 
 [tool.uv]
-package = false
 # win32 too, so the worker can be tried on a workstation GPU; the playground itself runs on the VM.
 environments = [
   "sys_platform == 'linux' and platform_machine == 'x86_64'",
@@ -43,8 +44,16 @@ environments = [
 [tool.uv.sources]
 torch = { index = "pytorch-cu128" }
 torchaudio = { index = "pytorch-cu128" }
+bangla-voice-backend = { path = "../../..", editable = true }
 
 [[tool.uv.index]]
 name = "pytorch-cu128"
 url = "https://download.pytorch.org/whl/cu128"
 explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["mlops_backend"]
