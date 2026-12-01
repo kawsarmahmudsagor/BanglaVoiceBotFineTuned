@@ -1,0 +1,171 @@
+{
+  "name": "chatterbox",
+  "label": "Chatterbox (Bangla)",
+  "tasks": {
+    "tts": {
+      "methods": [
+        "full",
+        "lora"
+      ],
+      "export_formats": [
+        "chatterbox-dir"
+      ],
+      "serve_formats": [],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "base_model": {
+            "type": "string",
+            "enum": [
+              "BosonLab/chatterbox-bangla"
+            ]
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "full",
+                  "lora"
+                ]
+              },
+              "lora": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "r": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 256,
+                    "default": 32
+                  },
+                  "alpha": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 512,
+                    "default": 64
+                  },
+                  "dropout": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.5,
+                    "default": 0.05
+                  },
+                  "target_modules": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "default": [
+                      "q_proj",
+                      "k_proj",
+                      "v_proj",
+                      "o_proj",
+                      "gate_proj",
+                      "up_proj",
+                      "down_proj",
+                      "spkr_enc"
+                    ]
+                  },
+                  "modules_to_save": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "default": []
+                  }
+                }
+              }
+            }
+          },
+          "hparams": {
+            "type": "object",
+            "required": [
+              "learning_rate"
+            ],
+            "properties": {
+              "learning_rate": {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 0.001
+              },
+              "epochs": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              "max_steps": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "batch_size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32,
+                "default": 16
+              },
+              "grad_accum": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64,
+                "default": 2
+              },
+              "warmup_steps": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 0
+              },
+              "cond_dropout": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.5,
+                "default": 0.2
+              },
+              "save_steps": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 500
+              },
+              "keep_checkpoints": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 2
+              },
+              "seed": {
+                "type": "integer"
+              },
+              "eval": {
+                "type": "object"
+              },
+              "prepare": {
+                "type": "object",
+                "properties": {
+                  "max_text_tokens": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2046,
+                    "default": 254
+                  },
+                  "max_skip_share": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            }
+          },
+          "export": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "chatterbox-dir"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

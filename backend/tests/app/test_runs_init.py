@@ -162,6 +162,23 @@ async def test_resolve_init_rejects_checkpoint_without_init_meta(session, done_r
     assert errors == [f"init_from: run {done_run.id} checkpoint 'final' has no init_meta.json"]
 
 
+async def test_lora_checkpoint_unstartable(session, settings, done_run):
+    from app.runs_init import list_checkpoints
+
+    rd = RunDir(done_run.run_dir)
+    for name, fmt, step in (("checkpoint-200", "chatterbox-lora-adapter", 200), ("checkpoint-100", "chatterbox-t3", 100)):
+        d = rd.checkpoints_dir / name
+        d.mkdir(parents=True)
+        write_init_meta(d, backend="fake", base_model="m", method="none", format=fmt, step=step)
+        mark_complete(d)
+    _, errors = await resolve_init(session, _spec(init_from={"run": done_run.id, "checkpoint": 200}), settings)
+    assert errors == ["init_from: checkpoint 'checkpoint-200' is a LoRA adapter checkpoint; use 'final'"]
+    names = [c["name"] for c in list_checkpoints(rd)]
+    assert "checkpoint-200" not in names and "checkpoint-100" in names
+    _, errors = await resolve_init(session, _spec(init_from={"run": done_run.id, "checkpoint": 100}), settings)
+    assert errors == []
+
+
 async def test_resolve_init_rejects_cosyvoice_component_checkpoint(session, settings, done_run):
     d = RunDir(done_run.run_dir).checkpoints_dir / "llm-epoch-3-step-200"
     d.mkdir(parents=True)

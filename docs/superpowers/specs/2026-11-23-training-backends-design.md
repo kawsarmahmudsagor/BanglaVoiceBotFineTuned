@@ -678,3 +678,8 @@ Init format `hf-full`: `from_pretrained(init_path)` in place of the base model. 
   - the capabilities schema;
   - the catalog recipe validating against the schema.
 - Heavy, on the VM: 20 steps on the tiny fixture dataset, then eval with baseline, then the `safetensors` export reloads and transcribes one clip.
+
+## 18. Chatterbox Bangla backend
+
+The `chatterbox` backend fine-tunes the T3 of BosonLab/chatterbox-bangla (full or LoRA); see
+`docs/superpowers/specs/2026-12-01-chatterbox-backend-design.md` and `model-specification/TTS/chatterbox-specs.md`.

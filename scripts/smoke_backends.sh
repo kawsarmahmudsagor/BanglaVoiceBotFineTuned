@@ -2,7 +2,7 @@
 # End-to-end smoke test of the training backends through the API: ingest a tiny dataset, train 20 steps, evaluate,
 # export, then warm-start a second run from the first. Run it on the VM with the stack and worker up (scripts/dev.sh).
 #
-#   bash scripts/smoke_backends.sh [backend...]     default: unsloth hf nemo f5 cosyvoice qwen-asr
+#   bash scripts/smoke_backends.sh [backend...]     default: unsloth hf nemo f5 cosyvoice chatterbox qwen-asr
 #
 # Env: API (default http://localhost:8000/api), SKIP_BACKENDS (space-separated, for a backend skipped at its VM
 # gate), RUN_TIMEOUT (seconds per run, default 3600), INGEST_TIMEOUT (default 600).
@@ -20,7 +20,7 @@ PY=python3
 command -v "$PY" >/dev/null 2>&1 || PY=python
 command -v "$PY" >/dev/null 2>&1 || { echo "python3 or python is required" >&2; exit 2; }
 
-if [ "$#" -gt 0 ]; then BACKENDS=("$@"); else BACKENDS=(unsloth hf nemo f5 cosyvoice qwen-asr); fi
+if [ "$#" -gt 0 ]; then BACKENDS=("$@"); else BACKENDS=(unsloth hf nemo f5 cosyvoice chatterbox qwen-asr); fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -43,16 +43,27 @@ spec_for() {
     nemo)      echo 'ai4bharat/indicconformer_stt_bn_hybrid_ctc_rnnt_large|asr|full|mit|true|["nemo"]|{}' ;;
     f5)        echo 'ai4bharat/IndicF5|tts|full|mit|true|["f5-ckpt"]|{"batch_size_frames":3200}' ;;
     cosyvoice) echo 'FunAudioLLM/Fun-CosyVoice3-0.5B-2512|tts|full|apache-2.0|true|["cosyvoice-dir"]|{"components":["llm","flow"]}' ;;
+    chatterbox) echo 'BosonLab/chatterbox-bangla|tts|lora|mit|true|["chatterbox-dir"]|{"batch_size":4}' ;;
     qwen-asr)  echo 'SayedShaun/Qwen3-ASR-0.6B-Bengali|asr|full|apache-2.0|true|["safetensors"]|{"batch_size":2}' ;;
     *) return 1 ;;
   esac
 }
 
-fixture_for() {  # task -> file path
+# The dataset a backend's smoke run trains on: its task's fixture, except chatterbox, which skips clips of 3 s or
+# less (the first 3 s are its voice prompt) and so gets the 4.5 s tts set.
+dataset_for() {  # backend -> dataset key
+  case "$1" in
+    chatterbox) echo "tts-4s" ;;
+    *) spec_for "$1" | cut -d'|' -f2 ;;
+  esac
+}
+
+fixture_for() {  # dataset key -> file path
   case "$1" in
     llm-sft) echo "scripts/smoke/fixtures/llm.jsonl" ;;
     asr) echo "$WORK/fixtures/asr.zip" ;;
     tts) echo "$WORK/fixtures/tts.zip" ;;
+    tts-4s) echo "$WORK/fixtures/tts-4s.zip" ;;
   esac
 }
 
@@ -60,7 +71,7 @@ metric_for() {
   case "$1" in llm-sft) echo perplexity ;; asr) echo wer ;; tts) echo rtf ;; esac
 }
 
-declare -A DATASET_REF  # task -> name@version
+declare -A DATASET_REF  # dataset key -> name@version
 
 build_fixtures() {
   mkdir -p "$WORK/fixtures"
@@ -86,13 +97,13 @@ upload() {
   echo "${loc##*/}"
 }
 
-# ingest <task>: sets DATASET_REF[task] to name@version.
+# ingest <dataset key> <task>: sets DATASET_REF[key] to name@version.
 ingest_task() {
-  local task="$1" file uid name body iid resp state waited=0
-  [ -z "${DATASET_REF[$task]:-}" ] || return 0
-  file="$(fixture_for "$task")"
+  local key="$1" task="$2" file uid name body iid resp state waited=0
+  [ -z "${DATASET_REF[$key]:-}" ] || return 0
+  file="$(fixture_for "$key")"
   uid="$(upload "$file")" || { echo "upload failed for $file"; return 1; }
-  name="smoke-${task}-${STAMP}"
+  name="smoke-${key}-${STAMP}"
   body="{\"upload_id\":\"$uid\",\"name\":\"$name\",\"task\":\"$task\",\"provenance\":{\"source\":\"smoke\",\"license\":\"internal\",\"consent\":\"true\",\"commercial_ok\":false}}"
   resp="$(curl -sS -f -X POST "$API/datasets/ingest" -H 'Content-Type: application/json' -d "$body")" \
     || { echo "ingest request rejected"; return 1; }
@@ -107,14 +118,14 @@ ingest_task() {
     [ "$waited" -lt "$INGEST_TIMEOUT" ] || { echo "ingest timed out"; return 1; }
     sleep 2; waited=$((waited + 2))
   done
-  DATASET_REF[$task]="$name@$(echo "$resp" | jget 'd["version"]["number"]')"
+  DATASET_REF[$key]="$name@$(echo "$resp" | jget 'd["version"]["number"]')"
 }
 
 # recipe_json <recipe-name> <backend> <init-run-or-empty>
 recipe_json() {
   local rname="$1" backend="$2" init="$3" spec
   spec="$(spec_for "$backend")"
-  SPEC="$spec" RNAME="$rname" BACKEND="$backend" INIT="$init" TRAIN="${DATASET_REF[$(echo "$spec" | cut -d'|' -f2)]}" \
+  SPEC="$spec" RNAME="$rname" BACKEND="$backend" INIT="$init" TRAIN="${DATASET_REF[$(dataset_for "$backend")]}" \
   "$PY" -c '
 import json, os
 model, task, method, lic, comm, export, extra = os.environ["SPEC"].split("|", 6)
@@ -171,7 +182,7 @@ smoke_backend() {
   spec="$(spec_for "$backend")" || { echo "FAIL $backend: unknown backend"; return 1; }
   model="$(echo "$spec" | cut -d'|' -f1)"
   task="$(echo "$spec" | cut -d'|' -f2)"
-  ingest_task "$task" || { echo "FAIL $backend/$model: dataset ingest"; return 1; }
+  ingest_task "$(dataset_for "$backend")" "$task" || { echo "FAIL $backend/$model: dataset ingest"; return 1; }
   run_one "$backend/$model" "$backend" "smoke-$backend-$STAMP" "" 0 || return 1
   echo "PASS $backend/$model"
   first="$RUN_ID"

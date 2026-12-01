@@ -52,7 +52,7 @@ From your PC: `ssh -L 7862:localhost:7862 <vm>`, then open http://localhost:7862
   the VM, `muted=True`).
 - Each backend venv must be synced once, since the workers run in them:
   `cd backend/workers/backends/f5 && uv sync`, `cd backend/workers/backends/cosyvoice && uv sync` and
-  `cd backend/workers/backends/chatterbox && uv sync` (a worker-only venv; Chatterbox is not trainable here yet).
+  `cd backend/workers/backends/chatterbox && uv sync` (this venv is the Chatterbox playground worker and also the Chatterbox training backend).
 - IndicF5 is gated on the Hub: accept its terms and log in (`hf auth login`) or the load shows the access error.
 
 ## Env vars

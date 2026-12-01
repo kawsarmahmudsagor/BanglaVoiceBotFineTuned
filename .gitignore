@@ -5,6 +5,7 @@ __pycache__/
 node_modules/
 .next/
 data/
+!backend/workers/backends/chatterbox/tests/data/
 !tools/dataprep/data/
 !youtube-tts-dataset/backend/tests/data/
 runs/

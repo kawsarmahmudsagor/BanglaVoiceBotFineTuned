@@ -84,8 +84,9 @@ def _seed(seed: int) -> None:
 
 
 class ChatterboxHandler:
-    def __init__(self, tts_class=None) -> None:
+    def __init__(self, tts_class=None, text_fn: Callable[[str], str] | None = None) -> None:
         self._tts_class = tts_class  # tests inject a fake; None: BosonLab's ChatterboxTTS
+        self._text_fn = text_fn  # None: the training text normalisation, imported on first synth
         self._model = None
         self._builtin = None  # the checkpoint's conds.pt conditionals, or None
         self._cond_ref: str | None = None  # ref_wav the model's current conditionals were computed from
@@ -112,6 +113,10 @@ class ChatterboxHandler:
                 raise ValueError(f"this checkpoint has no built-in voice ({BUILTIN_VOICE}); pick a reference clip")
             model.conds = self._builtin
             self._cond_ref = None
+        if self._text_fn is None:  # lazy: mlops_backend is only installed in the chatterbox venv, not the UI venv
+            from mlops_backend.text import chatterbox_text
+
+            self._text_fn = chatterbox_text
         _seed(seed)
-        wav = model.generate(text, exaggeration=EXAGGERATION, cfg_weight=CFG_WEIGHT, temperature=TEMPERATURE)
+        wav = model.generate(self._text_fn(text), exaggeration=EXAGGERATION, cfg_weight=CFG_WEIGHT, temperature=TEMPERATURE)
         emit(wav.squeeze(0).float().cpu().numpy())
