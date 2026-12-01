@@ -1,4 +1,4 @@
-"""Scoring of the two transcripts (model A: Whisper, model B: Qwen) of a clip and choice of the one to keep (spec 4.6)."""
+"""Scoring of the two transcripts (model A and B) of a clip and choice of the one to keep (spec 4.6)."""
 from __future__ import annotations
 
 from typing import Literal
@@ -14,18 +14,17 @@ def _outside(x: float, lo: float, hi: float) -> float:
     return max(0.0, lo - x, x - hi)
 
 
-def score(text: str, duration_s: float, th: Thresholds, whisper_stats: dict | None = None) -> float:
-    """Plausibility of one transcript; `whisper_stats` (model A only) adds Whisper's compression / retry penalties."""
+def score(text: str, duration_s: float, th: Thresholds, b_stats: dict | None = None) -> float:
     if route(text, duration_s, th) == "broken":
         return 0.0
     from .routing import bn_ratio
     cps = len(_chars(text)) / max(duration_s, 0.1)
     s = (1.0 - (1 - bn_ratio(text)) - 0.1 * max(0, longest_repeat(text) - 2)
          - min(0.3, 0.02 * _outside(cps, 8, 20)))
-    if whisper_stats:
-        if (whisper_stats.get("max_compression") or 0) > 2.4:
+    if b_stats:
+        if (b_stats.get("max_compression") or 0) > 2.4:
             s -= 0.3
-        if whisper_stats.get("retry_failed"):
+        if b_stats.get("retry_failed"):
             s -= 0.2
     return min(1.0, max(0.0, s))
 
@@ -53,11 +52,11 @@ def select_clip(piece_rows: list[dict], duration_s: float, th: Thresholds) -> di
     reviewer's approval exports it. A CER above `disagree_cer` sets `flag=disagree`."""
     text_a = " ".join(t for t in ((p.get("text_a") or "").strip() for p in piece_rows) if t)
     text_b = " ".join(t for t in ((p.get("text_b") or "").strip() for p in piece_rows) if t)
-    comps = [p["a_compression"] for p in piece_rows if p.get("a_compression") is not None]
-    a_stats = {"max_compression": max(comps) if comps else 0.0,
-               "retry_failed": any(p.get("a_retry_failed") for p in piece_rows)}
-    sa = score(text_a, duration_s, th, a_stats)
-    sb = score(text_b, duration_s, th)
+    comps = [p["b_compression"] for p in piece_rows if p.get("b_compression") is not None]
+    b_stats = {"max_compression": max(comps) if comps else 0.0,
+               "retry_failed": any(p.get("b_retry_failed") for p in piece_rows)}
+    sa = score(text_a, duration_s, th)
+    sb = score(text_b, duration_s, th, b_stats)
     cer = ab_cer(text_a, text_b)
     out = {"text_a": text_a, "text_b": text_b, "score_a": sa, "score_b": sb,
            "text_pick": pick(sa, sb, th), "cer": cer, "flag": None, "status": "needs_review", "drop_reason": None}

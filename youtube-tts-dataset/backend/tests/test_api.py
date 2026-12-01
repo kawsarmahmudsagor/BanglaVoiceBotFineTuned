@@ -462,29 +462,29 @@ def test_settings_lists_stage_models(env):
     assert set(models) == {"separate", "vad", "dnsmos", "speaker", "model_a", "model_b", "llm"}
     assert "translate" not in models
     assert models["separate"] == "htdemucs" and models["llm"] == "m3"
-    assert models["model_a"].startswith("Whisper") and models["model_b"].startswith("Qwen3-ASR 0.6B")
+    assert models["model_a"].startswith("Qwen3-ASR 0.6B") and models["model_b"].startswith("Whisper")
 
 
 def test_settings_transcription_choices(env, tmp_path):
     client, store, _, runner, _ = env
     body = client.get("/api/settings").json()
     tr = body["transcription"]
-    assert tr["a"]["current"] == "whisper-bn-ft2" and tr["b"]["current"] == "qwen3-asr-bn-ft1"
+    assert tr["a"]["current"] == "qwen3-asr-bn-ft1" and tr["b"]["current"] == "whisper-bn-ft1"
     opts = tr["a"]["options"] + tr["b"]["options"]
-    assert len(opts) == 5
+    assert len(opts) == 4
     assert all(set(o) == {"id", "label", "available", "expected"} for o in opts)
     moz = next(o for o in opts if o["id"] == "whisper-bn-mozilla")
     assert moz["available"] is True and moz["expected"] == "mozilla-ai/whisper-large-v3-turbo-bn"
 
-    r = client.put("/api/settings", json={"model_a": "whisper-bn-mozilla"})
+    r = client.put("/api/settings", json={"model_b": "whisper-bn-mozilla"})
     assert r.status_code == 200
-    assert r.json()["transcription"]["a"]["current"] == "whisper-bn-mozilla"
-    assert store.get_setting("model_a") == "whisper-bn-mozilla"
-    assert runner.gpu.unloaded == ["model_a"]
+    assert r.json()["transcription"]["b"]["current"] == "whisper-bn-mozilla"
+    assert store.get_setting("model_b") == "whisper-bn-mozilla"
+    assert runner.gpu.unloaded == ["model_b"]
 
-    assert client.put("/api/settings", json={"model_b": "whisper-bn-ft1"}).status_code == 422
-    assert client.put("/api/settings", json={"model_a": "nope"}).status_code == 422
-    assert store.get_setting("model_b") is None and runner.gpu.unloaded == ["model_a"]
+    assert client.put("/api/settings", json={"model_a": "whisper-bn-ft1"}).status_code == 422
+    assert client.put("/api/settings", json={"model_b": "nope"}).status_code == 422
+    assert store.get_setting("model_a") is None and runner.gpu.unloaded == ["model_b"]
 
 
 def test_settings_rejects_unavailable_local_model(tmp_path, monkeypatch):
@@ -495,9 +495,9 @@ def test_settings_rejects_unavailable_local_model(tmp_path, monkeypatch):
     app = create_app(settings, runner=runner, store=Store(tmp_path / "ytds.db"), bus=EventBus())
     with TestClient(app) as client:
         a = client.get("/api/settings").json()["transcription"]["a"]["options"][0]
-        assert a == {"id": "whisper-bn-ft2", "label": a["label"], "available": False, "expected": missing}
-        client.put("/api/settings", json={"model_a": "whisper-bn-mozilla"})
-        r = client.put("/api/settings", json={"model_a": "whisper-bn-ft2"})
+        assert a == {"id": "qwen3-asr-bn-ft1", "label": a["label"], "available": False, "expected": missing}
+        client.put("/api/settings", json={"model_a": "qwen3-asr-bn-sayedshaun"})
+        r = client.put("/api/settings", json={"model_a": "qwen3-asr-bn-ft1"})
         assert r.status_code == 422 and missing in r.json()["detail"]
         assert runner.gpu.unloaded == ["model_a"]
 
@@ -548,11 +548,11 @@ def test_settings_resending_current_unavailable_model_is_accepted(tmp_path, monk
     with TestClient(app) as client:
         body = client.get("/api/settings").json()
         body["thresholds"]["clip_min_s"] = 14.0
-        r = client.put("/api/settings", json={"thresholds": body["thresholds"], "model_a": "whisper-bn-ft2"})
+        r = client.put("/api/settings", json={"thresholds": body["thresholds"], "model_a": "qwen3-asr-bn-ft1"})
         assert r.status_code == 200
         assert store.get_thresholds().clip_min_s == 14.0
         assert runner.gpu.unloaded == []
-        assert client.put("/api/settings", json={"model_a": "qwen3-asr-bn-ft1"}).status_code == 422
+        assert client.put("/api/settings", json={"model_a": "whisper-bn-ft1"}).status_code == 422
 
 
 def test_create_empty_dataset_needs_allow_empty(env):

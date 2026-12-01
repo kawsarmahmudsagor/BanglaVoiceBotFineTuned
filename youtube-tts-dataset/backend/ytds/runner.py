@@ -49,8 +49,8 @@ log = logging.getLogger(__name__)
 
 _ACTIVE = ("fetching", "queued", "running")  # `fetching` only while download is not done
 _QUALITY_FIELDS = ("dnsmos", "speaker_sim", "drop_reason", "status")
-_PIECE_KEYS = ("idx", "range_idx", "start_s", "end_s", "text_a", "text_b", "a_tokens", "a_compression",
-               "a_retry_failed", "text", "broken", "no_punct")
+_PIECE_KEYS = ("idx", "range_idx", "start_s", "end_s", "text_a", "text_b", "b_tokens", "b_compression",
+               "b_retry_failed", "text", "broken", "no_punct")
 _SELECT_FIELDS = ("text_a", "text_b", "score_a", "score_b", "text_pick", "cer", "flag", "status", "drop_reason")
 _PUNCT_STATUSES = ["auto", "flagged", "needs_review"]
 
@@ -81,9 +81,8 @@ def vocals_path(data_dir: Path, dataset_id: str, video_id: str) -> Path:
     return video_dir(data_dir, dataset_id, video_id) / "separate" / "vocals.wav"
 
 
-def _transcribe_whisper(pieces: list[dict], vocals_wav: Path, model,
-                        on_progress: Callable[[int, int], None]) -> list[dict]:
-    """Default transcribe_a: the vocals at 16 kHz through the loaded Whisper model A (one batched decode of all pieces)."""
+def _transcribe_b(pieces: list[dict], vocals_wav: Path, model, on_progress: Callable[[int, int], None]) -> list[dict]:
+    """Default transcribe_b: the vocals at 16 kHz through the loaded model B (one batched decode of all pieces)."""
     if not pieces:
         return []
     from .pipeline.audio16k import load_16k
@@ -121,8 +120,8 @@ class StageFns:
     cut: Callable[..., list]            # (audio_wav, out_dir, cuts) -> time map
     separate: Callable[..., None]       # (audio_wav, out_wav, model, segment_s, on_progress)
     pieces: Callable[..., list]         # (vocals_wav, cmap, th) -> [{idx, range_idx, start_s, end_s}]
-    transcribe_a: Callable[..., list]   # Whisper: (pieces, vocals_wav, model, on_progress) -> [{text, tokens, compression, retry_failed}]
-    transcribe_b: Callable[..., list]   # Qwen: (pieces, vocals_wav, model, on_progress) -> [text]
+    transcribe_a: Callable[..., list]   # (pieces, vocals_wav, model, on_progress) -> [text]
+    transcribe_b: Callable[..., list]   # (pieces, vocals_wav, model, on_progress) -> [{text, tokens, compression, retry_failed}]
     quality: Callable[..., list]        # (vocals_wav, clips, th, embedder=) -> clips
     punctuate: Callable[..., tuple]     # (text, llm) -> (text, no_punct)
     llm_unload: Callable[[Any], None] = field(default=_llm_unload)  # (llm): free the LLM's VRAM
@@ -136,10 +135,10 @@ class StageFns:
         from .pipeline.punct import punctuate
         from .pipeline.quality import quality
         from .pipeline.separate import separate
-        from .pipeline.transcribe import transcribe_pieces_qwen
+        from .pipeline.transcribe import transcribe_pieces_a
 
         return cls(download=download, cut=cut_audio, separate=separate, pieces=pieces,
-                   transcribe_a=_transcribe_whisper, transcribe_b=transcribe_pieces_qwen, quality=quality,
+                   transcribe_a=transcribe_pieces_a, transcribe_b=_transcribe_b, quality=quality,
                    punctuate=punctuate, llm_unload=_llm_unload, ingest=_ingest_local)
 
 
@@ -539,30 +538,28 @@ class JobRunner:
         self._write_pieces(ds, vid, ps)
 
     def _stage_transcribe_a(self, ds: str, vid: str) -> None:
-        """Model A (Whisper): text plus its token count, compression ratio and retry flag per piece."""
         pieces = self.store.pieces(ds, vid)
         if not pieces:
             return  # no speech: do not load model A for nothing
         model = self.gpu.use("model_a")  # once per stage run: a Settings change mid-stage does not affect it
-        outs = self.stages.transcribe_a(pieces, self._vocals(ds, vid), model, self._progress(ds, vid, "transcribe_a"))
-        if len(outs) != len(pieces):
-            raise RuntimeError(f"model A returned {len(outs)} results for {len(pieces)} pieces")
-        self._write_pieces(ds, vid, [
-            {**p, "text_a": o["text"], "a_tokens": o["tokens"], "a_compression": o["compression"],
-             "a_retry_failed": int(bool(o["retry_failed"]))} for p, o in zip(pieces, outs)
-        ])
+        texts = self.stages.transcribe_a(pieces, self._vocals(ds, vid), model, self._progress(ds, vid, "transcribe_a"))
+        if len(texts) != len(pieces):
+            raise RuntimeError(f"model A returned {len(texts)} texts for {len(pieces)} pieces")
+        self._write_pieces(ds, vid, [{**p, "text_a": t} for p, t in zip(pieces, texts)])
         self.store.update_video(ds, vid, model_a=getattr(model, "option_id", None))
 
     def _stage_transcribe_b(self, ds: str, vid: str) -> None:
-        """Model B (Qwen): text per piece."""
         pieces = self.store.pieces(ds, vid)
         if not pieces:
             return
         model = self.gpu.use("model_b")
-        texts = self.stages.transcribe_b(pieces, self._vocals(ds, vid), model, self._progress(ds, vid, "transcribe_b"))
-        if len(texts) != len(pieces):
-            raise RuntimeError(f"model B returned {len(texts)} texts for {len(pieces)} pieces")
-        self._write_pieces(ds, vid, [{**p, "text_b": t} for p, t in zip(pieces, texts)])
+        outs = self.stages.transcribe_b(pieces, self._vocals(ds, vid), model, self._progress(ds, vid, "transcribe_b"))
+        if len(outs) != len(pieces):
+            raise RuntimeError(f"model B returned {len(outs)} results for {len(pieces)} pieces")
+        self._write_pieces(ds, vid, [
+            {**p, "text_b": o["text"], "b_tokens": o["tokens"], "b_compression": o["compression"],
+             "b_retry_failed": int(bool(o["retry_failed"]))} for p, o in zip(pieces, outs)
+        ])
         self.store.update_video(ds, vid, model_b=getattr(model, "option_id", None))
 
     def _stage_punctuate_pieces(self, ds: str, vid: str) -> None:
@@ -575,8 +572,8 @@ class JobRunner:
         for p in pieces:
             dur = p["end_s"] - p["start_s"]
             a, b = p["text_a"] or "", p["text_b"] or ""
-            a_stats = {"max_compression": p["a_compression"] or 0.0, "retry_failed": bool(p["a_retry_failed"])}
-            kept = a if pick(score(a, dur, th, a_stats), score(b, dur, th), th) == "a" else b
+            b_stats = {"max_compression": p["b_compression"] or 0.0, "retry_failed": bool(p["b_retry_failed"])}
+            kept = a if pick(score(a, dur, th), score(b, dur, th, b_stats), th) == "a" else b
             broken = route(a, dur, th) == "broken" and route(b, dur, th) == "broken"
             out.append({**p, "text": kept, "broken": int(broken), "no_punct": 0})
         # Pieces are punctuated in context (runs of consecutive unbroken pieces of one range), so that a

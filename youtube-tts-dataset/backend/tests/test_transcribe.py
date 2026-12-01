@@ -18,34 +18,34 @@ def _vocals(tmp_path) -> Path:
     return wav
 
 
-def test_transcribe_pieces_qwen_slices_vocals_and_reports_progress(tmp_path):
+def test_transcribe_pieces_a_slices_vocals_and_reports_progress(tmp_path):
     seen: list[list[int]] = []
 
-    def qwen(audios):
+    def model_a(audios):
         seen.append([len(a) for a in audios])
         return [f"t{i}" for i in range(len(audios))]
 
     pieces = [{"idx": i, "start_s": i * 1.0, "end_s": i * 1.0 + 0.5} for i in range(10)]
     progress: list[tuple[int, int]] = []
-    out = tr.transcribe_pieces_qwen(pieces, _vocals(tmp_path), qwen, lambda d, t: progress.append((d, t)))
+    out = tr.transcribe_pieces_a(pieces, _vocals(tmp_path), model_a, lambda d, t: progress.append((d, t)))
 
     assert out == [f"t{i}" for i in range(8)] + ["t0", "t1"]
     assert seen == [[8000] * 8, [8000] * 2]  # 0.5 s at 16 kHz, batches of eight
     assert progress == [(8, 10), (10, 10)]
 
 
-def test_transcribe_pieces_qwen_strips_glosses_via_model_helpers(tmp_path):
-    out = tr.transcribe_pieces_qwen([{"start_s": 0.0, "end_s": 1.0}], _vocals(tmp_path),
+def test_transcribe_pieces_a_strips_glosses_via_model_helpers(tmp_path):
+    out = tr.transcribe_pieces_a([{"start_s": 0.0, "end_s": 1.0}], _vocals(tmp_path),
                                  lambda audios: [tr.split_transcript("language Bengali<asr_text>স্কিল {Skill}")],
                                  lambda d, t: None)
     assert out == ["স্কিল"]
 
 
-def test_transcribe_pieces_qwen_no_pieces_skips_model(tmp_path):
-    def qwen(audios):
+def test_transcribe_pieces_a_no_pieces_skips_model(tmp_path):
+    def model_a(audios):
         raise AssertionError("not called")
 
-    assert tr.transcribe_pieces_qwen([], tmp_path / "missing.wav", qwen, lambda d, t: None) == []
+    assert tr.transcribe_pieces_a([], tmp_path / "missing.wav", model_a, lambda d, t: None) == []
 
 
 def test_batches_of_eight():
@@ -66,12 +66,12 @@ def test_ported_qwen_helpers():
 
 
 @pytest.mark.gpu
-def test_qwen_loads_and_transcribes():
+def test_model_a_loads_and_transcribes():
     from ytds.config import load_settings
 
-    model = tr.load_qwen(load_settings().model_b_path)
+    model = tr.load_model_a(load_settings().model_a_path)
     out = model([load_16k(BN_CLIP)])
-    print("qwen:", out)
+    print("model_a:", out)
     assert len(out) == 1 and any("ঀ" <= ch <= "৿" for ch in out[0])
 
 

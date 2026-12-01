@@ -79,10 +79,8 @@ def test_model_paths_env_and_defaults(tmp_path):
     s = load_settings(env={"MODEL_A_PATH": "x", "MODEL_B_PATH": "y"}, sub_env=none, root_env=none)
     assert (s.model_a_path, s.model_b_path) == ("x", "y")
     d = load_settings(env={}, sub_env=none, root_env=none)
-    assert d.model_a_path == r"C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-2\modelswhisper-v3-bn-version2"
-    assert d.model_b_path == r"C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors"
-    assert d.whisper_ft1_path == r"C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1"
-    assert load_settings(env={"WHISPER_FT1_PATH": "z"}, sub_env=none, root_env=none).whisper_ft1_path == "z"
+    assert d.model_a_path == r"C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors"
+    assert d.model_b_path == r"C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1"
 
 
 def test_llm_gpu_picks_the_machine(tmp_path):

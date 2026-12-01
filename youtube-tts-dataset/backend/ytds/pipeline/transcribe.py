@@ -1,6 +1,6 @@
-"""Model B (Qwen3-ASR Bengali, transformers): loader and piece transcription, batched on the GPU.
+"""Model A (Qwen3-ASR Bengali, transformers): loader and piece transcription, batched on the GPU.
 
-The GPU worker's "model_b" loader is built by ytds.models.loader, which resolves the chosen option to a path.
+The GPU worker's "model_a" loader is built by ytds.models.loader, which resolves the chosen option to a path.
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ _GLOSS = re.compile(r"\s*\{[^{}]*\}")
 
 
 def strip_glosses(text: str) -> str:
-    """Drop the English glosses Qwen sometimes adds after loanwords ("স্কিল {Skill}" -> "স্কিল")."""
+    """Drop the English glosses model A sometimes adds after loanwords ("স্কিল {Skill}" -> "স্কিল")."""
     return re.sub(r"\s+", " ", _GLOSS.sub("", text)).strip()
 
 
@@ -79,7 +79,7 @@ def in_batches(model: Transcriber, audios: list[np.ndarray],
     return out
 
 
-def load_qwen(path: str) -> Transcriber:
+def load_model_a(path: str) -> Transcriber:
     """A Qwen3-ASR checkpoint (local safetensors folder or HF repo id), bf16 on CUDA."""
     import torch
     from transformers import AutoProcessor, Qwen3ASRForConditionalGeneration
@@ -101,9 +101,9 @@ def load_qwen(path: str) -> Transcriber:
     return lambda audios: in_batches(batch, audios)
 
 
-def transcribe_pieces_qwen(pieces: list[dict], vocals_wav: Path, model: Transcriber,
-                           on_progress: Callable[[int, int], None]) -> list[str]:
-    """Model B (Qwen) text per piece (start_s/end_s on the vocals), in piece order. Progress total is len(pieces)."""
+def transcribe_pieces_a(pieces: list[dict], vocals_wav: Path, model: Transcriber,
+                        on_progress: Callable[[int, int], None]) -> list[str]:
+    """Model A text per piece (start_s/end_s on the vocals), in piece order. Progress total is len(pieces)."""
     if not pieces:
         return []
     y = load_16k(vocals_wav)

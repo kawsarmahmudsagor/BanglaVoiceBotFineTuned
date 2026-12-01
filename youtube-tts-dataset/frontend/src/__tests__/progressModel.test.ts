@@ -86,8 +86,8 @@ test("skipped on pieces makes speech stopped and later steps waiting", () => {
 });
 
 test("gpu tenant labels", () => {
-  expect(gpuTenant("transcribe_b")).toBe("Model B (Qwen)");
-  expect(gpuTenant("transcribe_a")).toBe("Model A (Whisper)");
+  expect(gpuTenant("transcribe_b")).toBe("Model B (Whisper)");
+  expect(gpuTenant("transcribe_a")).toBe("Model A (Qwen)");
   expect(gpuTenant("separate")).toBe("Vocal separation model");
   expect(gpuTenant("quality")).toBe("Quality model");
   expect(gpuTenant("punctuate_pieces")).toBe("LLM (gemma)");
