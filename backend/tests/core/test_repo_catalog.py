@@ -26,6 +26,7 @@ IN_SCOPE = {
     "cosyvoice3": "cosyvoice",
     "bengali-cosyvoice3": "cosyvoice",
     "qwen3-asr-0-6b-bn": "qwen-asr",
+    "chatterbox-bangla": "chatterbox",
 }
 
 

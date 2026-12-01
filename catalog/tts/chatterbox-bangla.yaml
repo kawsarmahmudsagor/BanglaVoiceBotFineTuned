@@ -1,0 +1,61 @@
+id: chatterbox-bangla
+task: tts
+name: Chatterbox Bangla
+hf_repo: BosonLab/chatterbox-bangla
+params: 520M (T3)
+role: primary
+license:
+  id: mit
+  commercial_ok: true
+  url: https://huggingface.co/BosonLab/chatterbox-bangla
+  notes: MIT. Record only voices whose owners gave written consent for cloning and commercial use.
+bangla:
+  status: finetuned
+  evidence: Fine-tuned by BosonLab on ~99 h (Shrutilipi, Rasa, IndicTTS bn).
+  url: https://huggingface.co/BosonLab/chatterbox-bangla
+runtime:
+  engine: custom
+  streaming: false
+description: |
+  Resemble AI's Chatterbox (a T3 text-to-speech-token language model, an S3Gen flow decoder and a voice encoder),
+  with the T3 fine-tuned for Bangla by BosonLab. It clones a voice from a short reference clip.
+
+  The platform fine-tunes the T3 only (full or LoRA); S3Gen and the voice encoder stay as published. It generates
+  whole sentences, so the voice stack must synthesise sentence by sentence.
+dataset:
+  format: tts
+  required_fields: [file, text, speaker]
+  optional_fields: [style]
+  example: "clips/0001.wav,আপনার অর্ডারটি আগামীকাল বিকেলের মধ্যে পৌঁছে যাবে।,speaker_01"
+  recommended:
+    hours: "1-10"
+    speakers: "1"
+    sample_rate: "16000"
+    clip_seconds: "3-15"
+  notes: |
+    One speaker per fine-tune. Clips of 1-30 s are used; the first 3 s of each clip is its voice prompt. Transcripts
+    must match the audio exactly, in Bangla script, Unicode NFC.
+finetune:
+  methods: [full, lora]
+  frameworks: [chatterbox-finetuning]
+  targets:
+    - "Fine-tune the T3 only, from the BosonLab checkpoint, on one speaker's clips."
+    - "At inference, pass a reference clip of the target speaker."
+  hyperparams:
+    learning_rate: 1.0e-4
+    epochs: 10
+  metrics: [val_loss, cer_via_asr, speaker_similarity, rtf]
+  pitfalls:
+    - "learning_rate has no default: use 1e-5 for full and 1e-4 for LoRA."
+    - "Clips whose text exceeds max_text_tokens are skipped; raise it for long YouTube clips."
+recipe_template:
+  backend: chatterbox
+  method: {type: lora}
+  hparams:
+    learning_rate: 1.0e-4
+    epochs: 10
+  export: [chatterbox-dir]
+sources:
+  - title: BosonLab/chatterbox-bangla model card
+    url: https://huggingface.co/BosonLab/chatterbox-bangla
+verified: 2026-12-01

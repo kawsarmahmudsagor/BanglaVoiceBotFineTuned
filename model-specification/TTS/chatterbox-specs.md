@@ -176,3 +176,17 @@ model speaks in that voice with no reference.
 - Which Unicode form BosonLab trained on (compare tokenized training-set statistics if a sample of their data is
   checked).
 - Whether `punc_norm`'s `।.` ending matters for prosody.
+
+## Platform settings (backend `chatterbox`)
+
+- Prepare: 16 kHz mono clips of 1-30 s (30 s cap); the first 3 s of each clip is its voice prompt. Clips over the cap
+  or over `max_text_tokens` are skipped.
+- `prepare.max_text_tokens`: default 254 (maximum 2046). The default suits studio sentences of 3-15 s; YouTube clips
+  run up to 30 s and carry longer text, so raise it (up to 2046) or they are skipped.
+- Text: `chatterbox_text` is the one normalisation, used for training, eval and the playground worker.
+- `learning_rate` is required, with no default: 1e-5 for `full`, 1e-4 for `lora`.
+- LoRA defaults: r 32, alpha 64, dropout 0.05, targets `q_proj k_proj v_proj o_proj gate_proj up_proj down_proj
+  spkr_enc`, `modules_to_save` empty.
+- Export `chatterbox-dir`: `export/chatterbox-dir/` holds `t3_cfg.safetensors`, `s3gen.safetensors`,
+  `ve.safetensors`, `tokenizer.json` and `refs/<speaker>.wav|txt`; no `conds.pt` (pick a reference clip in the
+  playground).

@@ -39,7 +39,7 @@ recipe YAML ─► platform (run dir, splits, prepare cache) ─► backend chat
                                                              ├─ prepare: dataset rows ─► per-clip .pt + refs/
                                                              ├─ train:   T3 (full | LoRA) ─► checkpoints/, final/
                                                              ├─ eval:    val loss + 20 sentences (+ cached baseline)
-                                                             └─ export:  export/chatterbox/ (model dir + refs/)
+                                                             └─ export:  export/chatterbox-dir/ (model dir + refs/)
 tts-playground ◄─ reads export/manifest.json + refs/*.wav|txt (unchanged registry)
 ```
 
@@ -176,8 +176,8 @@ method:
 
 ## 8. Export (`chatterbox-dir`)
 
-- `export/chatterbox/` = copy of `final/` model files + `refs/<speaker>.wav|txt`; `export/manifest.json` artifact
-  `{format: "chatterbox-dir", path: "chatterbox", serve_with: "chatterbox"}`.
+- `export/chatterbox-dir/` = copy of `final/` model files + `refs/<speaker>.wav|txt`; `export/manifest.json` artifact
+  `{format: "chatterbox-dir", path: "chatterbox-dir", serve_with: "chatterbox"}`.
 - Before it is listed: merged-key check (§6.3) and one `ChatterboxTTS.from_local` load on CPU.
 - No `conds.pt`. The playground's built-in-voice choice on such a run tells the user to pick a reference clip.
 
