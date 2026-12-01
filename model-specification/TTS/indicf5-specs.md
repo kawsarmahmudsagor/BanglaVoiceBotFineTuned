@@ -282,6 +282,16 @@ It still has these problems:
 
 After v3, continue from the current checkpoint: the voice is already learned.
 
+**Dataset v3** (`73745bb60571191a`, built 2026-12-01 for Chatterbox; rules in
+`/srv/mlops/import/tts-farhan-v3/curation.json`). Measuring all of v2 showed it still had 436 clips (28%) at the
+15 s cap, 86% of them still voiced at the cut. v3 keeps 1020 of 1549 clips (2.45 h; train 914, val 54, test 52):
+- dropped 343 cap clips still voiced or with under 0.1 s of trailing silence, 120 labels ending in `-`, `--` or
+  `...`, and 66 other clips still voiced in the last 100 ms;
+- padded 248 endings with under 0.2 s of trailing silence to 0.25 s of digital silence;
+- turned 38 final `।` after an open word (`যে`, `কারণ`, `এবং`, ...) into `,`.
+Not done yet: re-cutting the dropped cap clips at their last real sentence end (needs ASR word timestamps), which
+would recover up to ~1.5 h.
+
 ## T9. Latency in a voice bot
 
 Measured in `tts-playground` (RTX 5090, nfe 32, 10.5 s reference, before T5):

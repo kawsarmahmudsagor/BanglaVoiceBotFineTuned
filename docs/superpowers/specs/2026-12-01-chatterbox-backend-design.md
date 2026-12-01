@@ -77,13 +77,13 @@ clip is skipped with reason `characters not in the Chatterbox vocab: <chars>`.
 Input: the platform `tts` dataset rows (`file`, `text`, `speaker`) per split, with the run's split assignment.
 
 Per clip, skipped with a logged reason when any check fails (the platform's skip-share limit applies):
-1. Duration over 3 s up to 30 s (header probe; 30 s keeps margin under the 850-token ≈ 34 s cap, so speech is never
-   truncated and every target keeps its stop token). Clips of 3 s or less are skipped ("duration X s <= 3.0 s prompt:
+1. Duration over 3 s up to `hparams.prepare.max_seconds` (default 40 s, max 60; header probe; our trainer never
+   truncates, so every target keeps its stop token, and T3 holds 4096 speech positions). Clips of 3 s or less are skipped ("duration X s <= 3.0 s prompt:
    no speech target"): the training loss masks the batch's prompt width (3 s of tokens), so such a clip has no speech
    target. Clips under 1 s keep their own reason.
 2. Text: `chatterbox_text`, non-empty, vocab check, at most `hparams.prepare.max_text_tokens` text tokens (default
-   254, the kit's cap; max 2046, the model's learned text positions are 2050) so training never truncates text.
-   Bangla is one token per code point, so 15–25 s clips often exceed 254: raise the cap in the recipe for such data;
+   1024, raised from the kit's 254 on 2026-12-01; max 2046, the model's learned text positions are 2050) so training
+   never truncates text. Bangla is one token per code point, so a 15 s clip already carries up to ~350 tokens;
    the platform's skip-share limit (`hparams.prepare.max_skip_share`, default 0.05) fails prepare loudly otherwise.
 3. Audio loaded as 16 kHz mono (no trim, no loudness change: datasets are curated upstream).
 4. On the GPU, with the pinned model's voice encoder and S3 tokenizer, write `<split>/<sample_id>.pt`:

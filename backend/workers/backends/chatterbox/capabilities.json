@@ -145,7 +145,13 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 2046,
-                    "default": 254
+                    "default": 1024
+                  },
+                  "max_seconds": {
+                    "type": "number",
+                    "minimum": 4,
+                    "maximum": 60,
+                    "default": 40
                   },
                   "max_skip_share": {
                     "type": "number",

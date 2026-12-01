@@ -10,13 +10,17 @@ from app.core.contract import RunConfig, RunDir, write_prepared_refs
 from app.core.prepare import ensure_prepared
 
 from .code import base_dir
-from .prepare.chatterbox import DEFAULT_MAX_TEXT_TOKENS, build_chatterbox, chatterbox_spec
+from .prepare.chatterbox import DEFAULT_MAX_SECONDS, DEFAULT_MAX_TEXT_TOKENS, build_chatterbox, chatterbox_spec
 from .text import vocab_chars
 from .train import train_chatterbox as train  # noqa: F401 - phase handler looked up by phases._dispatch
 
 
 def max_text_tokens(cfg: RunConfig) -> int:
     return int((cfg.hparams.get("prepare") or {}).get("max_text_tokens", DEFAULT_MAX_TEXT_TOKENS))
+
+
+def max_seconds(cfg: RunConfig) -> float:
+    return float((cfg.hparams.get("prepare") or {}).get("max_seconds", DEFAULT_MAX_SECONDS))
 
 
 def check_chatterbox_files(info) -> None:
@@ -35,14 +39,15 @@ def prepare_chatterbox(rd: RunDir, cfg: RunConfig, rep) -> int:
     model_dir = base_dir()
     vocab = vocab_chars(model_dir / "tokenizer.json")
     cap = max_text_tokens(cfg)
-    spec = chatterbox_spec(cap)
+    secs = max_seconds(cfg)
+    spec = chatterbox_spec(cap, secs)
     share = max_skip_share(cfg)
     refs = []
     for role, key, splits in (("train", "train", ["train", "val"]), ("eval", "eval", None)):
         ds = cfg.datasets.get(key)
         if ds is None:
             continue
-        pi = ensure_prepared(cfg, ds, spec, build_chatterbox(vocab, cap, model_dir, rep), splits=splits,
+        pi = ensure_prepared(cfg, ds, spec, build_chatterbox(vocab, cap, model_dir, rep, max_seconds=secs), splits=splits,
                              max_skip_share=share)
         check_chatterbox_files(pi)
         refs.append({"role": role, **pi.model_dump()})

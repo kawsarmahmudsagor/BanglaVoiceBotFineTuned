@@ -62,11 +62,11 @@ def test_writes_pt_index_and_refs(tiny_tts_ds, tmp_path):
 
 def test_duration_bounds_skip(tmp_path):
     pytest.importorskip("torch")
-    probe = lambda p: {"/x/short.wav": 0.5, "/x/long.wav": 31.0}.get(p, 4.0)  # noqa: E731
+    probe = lambda p: {"/x/short.wav": 0.5, "/x/long.wav": 41.0}.get(p, 4.0)  # noqa: E731
     res = build(probe=probe)({"train": [row("ok"), row("s", path="/x/short.wav"), row("l", path="/x/long.wav")]},
                              tmp_path)
     assert res.counts["train"] == 1
-    assert [s.reason for s in res.skipped] == ["duration 0.5 s < 1.0 s", "duration 31.0 s > 30 s"]
+    assert [s.reason for s in res.skipped] == ["duration 0.5 s < 1.0 s", "duration 41.0 s > 40 s"]
 
 
 def test_clip_within_prompt_skipped(tmp_path):
@@ -163,7 +163,7 @@ def test_spec_params():
     assert spec.params == {
         "base_model": BASE_REPO, "base_revision": BASE_REVISION, "code_revision": CODE_REVISION,
         "bn_normalize_version": BN_NORMALIZE_VERSION, "text_fn_version": TEXT_FN_VERSION,
-        "sample_rate": 16000, "max_seconds": 30, "prompt_seconds": 3.0, "max_text_tokens": 254,
+        "sample_rate": 16000, "max_seconds": 40, "prompt_seconds": 3.0, "max_text_tokens": 1024,
     }
     assert chatterbox_spec(600).params["max_text_tokens"] == 600
 
@@ -194,7 +194,7 @@ def test_prepare_chatterbox_writes_prepared_refs(run_dir, monkeypatch, tmp_path)
     assert fam.prepare is fam.prepare_chatterbox
     refs = read_prepared_refs(rd)
     assert [r["role"] for r in refs] == ["train", "eval"]
-    assert refs[0]["spec"]["params"]["max_text_tokens"] == 254 and refs[0]["counts"]["train"] == 2
+    assert refs[0]["spec"]["params"]["max_text_tokens"] == 1024 and refs[0]["counts"]["train"] == 2
     # second run: cache hit, same prepared dir
     assert fam.prepare_chatterbox(rd, cfg, None) == 0
     assert read_prepared_refs(rd)[0]["path"] == refs[0]["path"]
@@ -208,3 +208,25 @@ def test_prepare_chatterbox_max_text_tokens_from_hparams(run_dir, monkeypatch, t
     rd = run_dir("tts", "BosonLab/chatterbox-bangla", {"prepare": {"max_text_tokens": 600}}, texts=["আমি যাব"] * 4)
     assert fam.prepare_chatterbox(rd, read_config(rd), None) == 0
     assert read_prepared_refs(rd)[0]["spec"]["params"]["max_text_tokens"] == 600
+
+
+def test_max_seconds_from_hparams(run_dir, monkeypatch, tmp_path):
+    """hparams.prepare.max_seconds raises the clip cap (default 40 s) and is part of the prep spec."""
+    pytest.importorskip("torch")
+    from app.core.contract import read_config, read_prepared_refs
+
+    fam = _patch_family(monkeypatch, tmp_path)
+    rd = run_dir("tts", "BosonLab/chatterbox-bangla", {"prepare": {"max_seconds": 55}}, texts=["আমি যাব"] * 4)
+    assert fam.prepare_chatterbox(rd, read_config(rd), None) == 0
+    assert read_prepared_refs(rd)[0]["spec"]["params"]["max_seconds"] == 55
+
+
+def test_long_clip_kept_under_raised_cap(tmp_path):
+    pytest.importorskip("torch")
+    probe = lambda p: 50.0 if p == "/x/long.wav" else 4.0  # noqa: E731
+    rows = {"train": [row("ok"), row("x", path="/x/long.wav")]}
+    assert build(probe=probe)(rows, tmp_path / "a").skipped[0].reason == "duration 50.0 s > 40 s"
+    from mlops_backend.prepare.chatterbox import build_chatterbox
+
+    res = build_chatterbox(VOCAB, 254, probe=probe, extractor=fake_extractor(), loader=loader, max_seconds=55)(rows, tmp_path / "b")
+    assert res.counts["train"] == 2 and not res.skipped

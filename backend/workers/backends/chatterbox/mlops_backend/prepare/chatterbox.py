@@ -24,16 +24,17 @@ from ..text import TEXT_FN_VERSION, chatterbox_text, oov_chars
 SAMPLE_RATE = 16000          # the kit's S3_SR: VE and the S3 tokenizer both take 16 kHz
 REF_SAMPLE_RATE = 24000      # refs/<speaker>.wav (the playground and eval load the reference at 24 kHz)
 MIN_SECONDS = 1.0             # below PROMPT_SECONDS anyway: clips up to 3 s are skipped (no speech target)
-MAX_SECONDS = 30             # 30 s ~ 750 speech tokens + stop: under the kit's 850 cap, so no target loses its stop
+DEFAULT_MAX_SECONDS = 40     # hparams.prepare.max_seconds: 40 s ~ 1000 speech tokens + stop (T3 holds 4096)
+MAX_SECONDS_LIMIT = 60       # schema maximum: 1500 speech tokens; longer clips cost VRAM and teach little more
 PROMPT_SECONDS = 3.0         # the kit's prompt_duration: the clip's own first 3 s
-DEFAULT_MAX_TEXT_TOKENS = 254  # the kit's cap (max_text_len 256 minus SOT/EOT)
+DEFAULT_MAX_TEXT_TOKENS = 1024  # hparams.prepare.max_text_tokens; T3 holds 2048 (the kit's own cap was 254)
 REF_MIN_SECONDS = 5.0
 
 # extract(audio16k, normalized_text) -> {"speech_tokens", "speaker_emb", "prompt_tokens", "text_tokens"} tensors
 Extractor = Callable[..., dict]
 
 
-def chatterbox_spec(max_text_tokens: int) -> PrepSpec:
+def chatterbox_spec(max_text_tokens: int, max_seconds: float = DEFAULT_MAX_SECONDS) -> PrepSpec:
     return PrepSpec(family="chatterbox", version=1, params={
         "base_model": BASE_REPO,
         "base_revision": BASE_REVISION,
@@ -41,7 +42,7 @@ def chatterbox_spec(max_text_tokens: int) -> PrepSpec:
         "bn_normalize_version": BN_NORMALIZE_VERSION,
         "text_fn_version": TEXT_FN_VERSION,
         "sample_rate": SAMPLE_RATE,
-        "max_seconds": MAX_SECONDS,
+        "max_seconds": max_seconds,
         "prompt_seconds": PROMPT_SECONDS,
         "max_text_tokens": max_text_tokens,
     })
@@ -90,12 +91,13 @@ def _safe(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|\s]', "_", name) or DEFAULT_SPEAKER
 
 
-def _check(row: dict, seconds: float, vocab: frozenset[str]) -> tuple[str | None, str]:
+def _check(row: dict, seconds: float, vocab: frozenset[str],
+           max_seconds: float = DEFAULT_MAX_SECONDS) -> tuple[str | None, str]:
     """(skip reason | None, normalised text) for the checks that need no audio decode."""
     if seconds < MIN_SECONDS:
         return f"duration {seconds:.1f} s < {MIN_SECONDS:.1f} s", ""
-    if seconds > MAX_SECONDS:
-        return f"duration {seconds:.1f} s > {MAX_SECONDS} s", ""
+    if seconds > max_seconds:
+        return f"duration {seconds:.1f} s > {max_seconds:g} s", ""
     if seconds <= PROMPT_SECONDS:  # the prompt (first 3 s) masks every speech target of the clip
         return f"duration {seconds:.1f} s <= {PROMPT_SECONDS:.1f} s prompt: no speech target", ""
     text = chatterbox_text(row["text"])
@@ -121,7 +123,7 @@ def _write_refs(out: Path, recs: list[dict], load: Callable) -> None:
 
 def build_chatterbox(vocab: frozenset[str], max_text_tokens: int, model_dir: Path | None = None, rep=None,
                      probe: Callable | None = None, extractor: Extractor | None = None,
-                     loader: Callable | None = None) -> Callable[[dict[str, list[dict]], Path], BuildResult]:
+                     loader: Callable | None = None, max_seconds: float = DEFAULT_MAX_SECONDS) -> Callable[[dict[str, list[dict]], Path], BuildResult]:
     probe = probe or probe_duration
 
     def build(rows: dict[str, list[dict]], out: Path) -> BuildResult:
@@ -143,7 +145,7 @@ def build_chatterbox(vocab: frozenset[str], max_text_tokens: int, model_dir: Pat
                     skipped.append(Skip(sample_id=sid, split=split, reason=f"undecodable audio: {type(res).__name__}"))
                     continue
                 seconds = float(res)
-                reason, text = _check(row, seconds, vocab)
+                reason, text = _check(row, seconds, vocab, max_seconds)
                 feats = None
                 if reason is None:
                     try:

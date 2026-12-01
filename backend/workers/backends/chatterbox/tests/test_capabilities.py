@@ -82,6 +82,9 @@ def test_prepare_block_schema():
     assert not list(v.iter_errors({"max_text_tokens": 254, "max_skip_share": 0.1}))
     assert list(v.iter_errors({"max_text_tokens": 2047}))
     assert list(v.iter_errors({"max_skip_share": 1.5}))
+    assert (p["max_text_tokens"]["default"], p["max_seconds"]["default"]) == (1024, 40)
+    assert (p["max_seconds"]["minimum"], p["max_seconds"]["maximum"]) == (4, 60)
+    assert not list(v.iter_errors({"max_seconds": 55})) and list(v.iter_errors({"max_seconds": 61}))
 
 
 def test_pins_match_playground_worker():

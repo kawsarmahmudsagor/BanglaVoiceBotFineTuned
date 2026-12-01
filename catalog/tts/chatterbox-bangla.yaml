@@ -33,7 +33,7 @@ dataset:
     sample_rate: "16000"
     clip_seconds: "3-15"
   notes: |
-    One speaker per fine-tune. Clips over 3 s up to 30 s train speech; the first 3 s of each clip is its voice prompt,
+    One speaker per fine-tune. Clips over 3 s up to max_seconds (default 40 s, max 60) train speech; the first 3 s of each clip is its voice prompt,
     so clips of 3 s or less are skipped (no speech target). Transcripts
     must match the audio exactly, in Bangla script, Unicode NFC.
 finetune:
@@ -48,7 +48,8 @@ finetune:
   metrics: [val_loss, cer_via_asr, speaker_similarity, rtf]
   pitfalls:
     - "learning_rate has no default: use 1e-5 for full and 1e-4 for LoRA."
-    - "Clips whose text exceeds max_text_tokens are skipped; raise it for long YouTube clips."
+    - "Clips over hparams.prepare.max_seconds (default 40 s) or max_text_tokens (default 1024) are skipped."
+    - "Clips cut mid-word (speech still loud at the end) teach the stop token to stop mid-word: drop or re-cut them."
 recipe_template:
   backend: chatterbox
   method: {type: lora}

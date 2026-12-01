@@ -179,11 +179,17 @@ model speaks in that voice with no reference.
 
 ## Platform settings (backend `chatterbox`)
 
-- Prepare: 16 kHz mono clips over 3 s up to 30 s (30 s cap) train speech; the first 3 s of each clip is its voice
+- Prepare: 16 kHz mono clips over 3 s up to `prepare.max_seconds` (default 40 s, max 60) train speech; the first 3 s of each clip is its voice
   prompt, so clips of 3 s or less are skipped (no speech target). Clips over the cap or over `max_text_tokens` are
   skipped.
-- `prepare.max_text_tokens`: default 254 (maximum 2046). The default suits studio sentences of 3-15 s; YouTube clips
-  run up to 30 s and carry longer text, so raise it (up to 2046) or they are skipped.
+- `prepare.max_text_tokens`: default 1024 (maximum 2046; T3 has 2048 learned text positions and 4096 speech
+  positions, so neither cap is a model limit). Raised from the kit's 254 on 2026-12-01: a 15 s Bangla clip already
+  carries up to ~350 tokens (one per code point), and real replies can be longer. Batches pad to their longest item
+  only, so a high cap costs nothing unless the data really has long clips (then VRAM grows with batch x length).
+- Farhan data: use `tts-farhan-dataset@v3` (2.45 h; see indicf5-specs.md T8 for how it was cleaned from v2).
+  Recipe: `recipes/training-9-chatterbox-tts-farhan-v3-lora.yaml` (LoRA r 32, lr 1e-4, 20 epochs, effective batch 32).
+- Data rule (Chatterbox has a stop token, unlike F5): a clip cut while the speaker is still voiced teaches T3 to emit
+  the stop token mid-word. Drop such clips; pad clips with under 0.2 s of trailing silence to 0.25 s.
 - Text: `chatterbox_text` is the one normalisation, used for training, eval and the playground worker.
 - `learning_rate` is required, with no default: 1e-5 for `full`, 1e-4 for `lora`.
 - LoRA defaults: r 32, alpha 64, dropout 0.05, targets `q_proj k_proj v_proj o_proj gate_proj up_proj down_proj
