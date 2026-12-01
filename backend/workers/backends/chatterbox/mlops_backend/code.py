@@ -21,7 +21,7 @@ def code_dir() -> Path:
     from huggingface_hub import snapshot_download
 
     root = snapshot_download(CODE_SPACE, repo_type="space", revision=CODE_REVISION,
-                             allow_patterns=["chatterbox-finetuning/src/**/*.py"])
+                             allow_patterns=["chatterbox-finetuning/src/**/*.py", "chatterbox-finetuning/src/*.py"])
     return Path(root) / "chatterbox-finetuning"
 
 

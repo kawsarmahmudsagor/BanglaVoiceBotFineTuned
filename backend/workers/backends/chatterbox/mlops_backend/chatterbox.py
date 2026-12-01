@@ -10,7 +10,7 @@ from app.core.contract import RunConfig, RunDir, write_prepared_refs
 from app.core.prepare import ensure_prepared
 
 from .code import base_dir
-from .prepare.chatterbox import DEFAULT_MAX_TEXT_TOKENS, build_chatterbox, chatterbox_spec, make_extractor
+from .prepare.chatterbox import DEFAULT_MAX_TEXT_TOKENS, build_chatterbox, chatterbox_spec
 from .text import vocab_chars
 
 
