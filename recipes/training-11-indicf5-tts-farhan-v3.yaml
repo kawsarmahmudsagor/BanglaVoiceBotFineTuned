@@ -1,0 +1,40 @@
+# IndicF5 full fine-tune on Farhan's voice from the base model, on the cleaned dataset v3
+# (tts-farhan-dataset@v3, hash 73745bb60571191a: 1020 clips, 2.45 h; train 914 clips / 2.19 h, val 54, test 52).
+# v3 drops v2's clips cut mid-speech at the 15 s cap and pads tight endings to 0.25 s (indicf5-specs.md T8), so this
+# run tests whether cleaner endings fix T5 at the source. Starts from ai4bharat/IndicF5, not from r-238b721e, so it
+# is a clean comparison with training-7/8 (v2). Paste into Recipes > New (YAML).
+name: training-11-indicf5-tts-farhan-v3
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: tts-farhan-dataset@v3
+  eval: null                 # evaluation uses the dataset's own val split
+  split:
+    use_dataset_splits: true # keep v3's split: train 914 / val 54 / test 52
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05     # as training-7 (the good v2 run from base)
+  epochs: 120                # 2.19 h at 9600 frames -> ~83 updates/epoch -> ~10000 updates. training-7 (100 epochs
+                             # on v2) was still easing down at the end and training-8 added 40 more, so ~140
+                             # epochs-equivalent was the best so far; 120 on cleaner data is the comparable budget
+  batch_size_frames: 9600    # mel frames per batch (~100 s of audio, ~10 clips); fits the 32 GB RTX 5090
+  grad_accum: 1
+  warmup_steps: 1000         # as training-7
+  save_steps: 2000
+  keep_checkpoints: 5        # update-2000 ... update-10000 (5.1 GB each), to roll back if the late ones over-fit
+  seed: 42
+  eval:
+    baseline: true           # also scores the untouched IndicF5 on the same sentences
+    max_samples: 54          # the whole val split
+export:
+  - f5-ckpt
+init_from: null
