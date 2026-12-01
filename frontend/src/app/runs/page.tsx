@@ -1,19 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { GitCompareArrows } from "lucide-react";
+import { GitCompareArrows, Trash2 } from "lucide-react";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FilterCheckbox, FilterSelect } from "@/components/filter-select";
 import { PageHeader, Panel } from "@/components/matra";
 import { EmptyState, ErrorNotice } from "@/components/notice";
 import { StatusBadge } from "@/components/status-badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { listRuns } from "@/lib/api";
+import { deleteRun, listRuns } from "@/lib/api";
 import { formatDuration } from "@/lib/format";
+import { deleteRunPrompt } from "@/lib/run-delete";
 import { applyRunFilter, compareHref, filterToQuery, queryToFilter, type RunFilter } from "@/lib/run-filters";
-import { RUN_STATES, type RunListItem, type RunState, type Task } from "@/lib/types";
+import { RUN_STATES, isTerminal, type RunListItem, type RunState, type Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 5000;
@@ -50,6 +51,8 @@ function RunsList() {
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [selected, setSelected] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -83,6 +86,20 @@ function RunsList() {
   const backends = useMemo(() => uniq((items ?? []).map((r) => r.backend)), [items]);
   const toggle = (id: string) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= MAX_COMPARE ? s : [...s, id]));
+  const onDelete = async (r: RunListItem) => {
+    if (deleting || !window.confirm(deleteRunPrompt(r.id, r.state === "done"))) return;
+    setDeleting(r.id);
+    setDeleteError(null);
+    try {
+      await deleteRun(r.id);
+      setItems((cur) => cur?.filter((x) => x.id !== r.id) ?? cur);
+      setSelected((s) => s.filter((x) => x !== r.id));
+    } catch (e) {
+      setDeleteError(`Cannot delete run ${r.id} (${e instanceof Error ? e.message : String(e)})`);
+    } finally {
+      setDeleting(null);
+    }
+  };
   const canCompare = selected.length >= 2 && selected.length <= MAX_COMPARE;
   const filtered = Object.keys(filter).length > 0;
 
@@ -128,6 +145,7 @@ function RunsList() {
       </div>
 
       {error && <ErrorNotice>Cannot load runs ({error})</ErrorNotice>}
+      {deleteError && <ErrorNotice>{deleteError}</ErrorNotice>}
 
       <Panel>
         {items && rows.length === 0 ? (
@@ -151,6 +169,7 @@ function RunsList() {
                 <TableHead>License</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead>Duration</TableHead>
+                <TableHead className="w-12"><span className="sr-only">Delete</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -184,6 +203,19 @@ function RunsList() {
                     </TableCell>
                     <TableCell className="text-muted-foreground">{r.created_at ? new Date(r.created_at).toLocaleString() : ""}</TableCell>
                     <TableCell className="font-mono text-[13px]">{duration(r, now)}</TableCell>
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground hover:text-destructive"
+                        aria-label={`Delete run ${r.id}`}
+                        title={isTerminal(r.state) ? "Delete this run and its model" : "Cancel the run before deleting it"}
+                        disabled={!isTerminal(r.state) || deleting !== null}
+                        onClick={() => void onDelete(r)}
+                      >
+                        <Trash2 className="size-4" aria-hidden />
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 );
               })}

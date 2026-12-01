@@ -50,10 +50,18 @@ describe("run detail warm start", () => {
   });
 });
 describe("run detail delete", () => {
-  it("offers Delete only for failed or cancelled runs", async () => {
-    render(<RunDetailPage />);
+  it("offers Delete only for finished runs", async () => {
+    api.getRun.mockResolvedValue({ ...RUN, state: "training" });
+    // a running run opens the live event stream; jsdom has no EventSource
+    vi.stubGlobal("EventSource", class { addEventListener() {} close() {} onerror = null; onmessage = null; });
+    const { unmount } = render(<RunDetailPage />);
     await screen.findByText("cfg");
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    unmount();
+    api.getRun.mockResolvedValue(RUN);
+    render(<RunDetailPage />);
+    expect(await screen.findByRole("button", { name: "Delete" })).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it("deletes after confirmation and returns to the run list", async () => {

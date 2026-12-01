@@ -19,12 +19,10 @@ import {
   ApiError, cancelRun, deleteRun, getLogs, getMetrics, getPrepared, getRecipeVersion, getRun, promoteRun, resumeRun, runEventsUrl, runExportFileUrl,
 } from "@/lib/api";
 import { formatBytes, formatDuration } from "@/lib/format";
+import { deleteRunPrompt } from "@/lib/run-delete";
 import { LOG_LIMIT, appendLog, mergeMetrics, metricRows, metricsToSeries } from "@/lib/metrics";
 import { runProgress } from "@/lib/run-filters";
-import type { PreparedRef, RunDetail, RunMetric, RunState, RunStatus } from "@/lib/types";
-
-const TERMINAL: RunState[] = ["done", "failed", "cancelled"];
-const isTerminal = (s: RunState) => TERMINAL.includes(s);
+import { isTerminal, type PreparedRef, type RunDetail, type RunMetric, type RunState, type RunStatus } from "@/lib/types";
 
 type TabKey = "metrics" | "logs" | "config" | "eval" | "checkpoints" | "artifacts";
 
@@ -159,7 +157,7 @@ function RunDetailView({ id }: { id: string }) {
   const onCancel = () => act(async () => { await cancelRun(id); await refresh(); });
   const onResume = () => act(async () => { await resumeRun(id); await refresh(); });
   const onDelete = () => {
-    if (!window.confirm(`Delete run ${id}? Its checkpoints, logs, metrics and exports are removed. This cannot be undone.`)) return;
+    if (!window.confirm(deleteRunPrompt(id, run?.state === "done"))) return;
     void act(async () => {
       await deleteRun(id);
       router.push("/runs");
@@ -227,7 +225,7 @@ function RunDetailView({ id }: { id: string }) {
               </Button>
             )}
             {canResume && <Button size="lg" className="px-3" disabled={busy} onClick={onResume}>Resume</Button>}
-            {canResume && (
+            {terminal && (
               <Button variant="destructive" size="lg" className="px-3" disabled={busy} onClick={onDelete}>Delete</Button>
             )}
             {run.state === "done" && <Button size="lg" className="px-3" disabled={busy} onClick={onPromote}>Promote to registry</Button>}

@@ -493,13 +493,13 @@ async def test_directory_zip_skips_symlinks_that_escape(client, session, tmp_pat
     assert (await client.get(f"/api/runs/{rid}/files/export/outside")).status_code == 404
 
 
-async def test_delete_only_failed_or_cancelled_removes_row_and_dir(client, session, session_factory):
+async def test_delete_only_finished_runs_removes_row_and_dir(client, session, session_factory):
     rid = await make_run(client, session)
     run_dir = Path((await client.get(f"/api/runs/{rid}")).json()["run_dir"])
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "logs").mkdir(exist_ok=True)
     (run_dir / "logs" / "stdout.log").write_text("x")
-    for state in ("queued", "training", "done"):
+    for state in ("queued", "training"):
         await set_state(session_factory, rid, state=state)
         r = await client.delete(f"/api/runs/{rid}")
         assert r.status_code == 409 and state in r.json()["detail"]
@@ -509,6 +509,17 @@ async def test_delete_only_failed_or_cancelled_removes_row_and_dir(client, sessi
     assert (await client.get(f"/api/runs/{rid}")).status_code == 404
     assert not run_dir.exists()
     assert (await client.delete(f"/api/runs/{rid}")).status_code == 404
+
+
+async def test_delete_done_run_removes_its_model(client, session, session_factory):
+    rid = await make_run(client, session)
+    run_dir = Path((await client.get(f"/api/runs/{rid}")).json()["run_dir"])
+    (run_dir / "export" / "ct2").mkdir(parents=True, exist_ok=True)
+    (run_dir / "export" / "ct2" / "model.bin").write_bytes(b"x")
+    await set_state(session_factory, rid, state="done")
+    r = await client.delete(f"/api/runs/{rid}")
+    assert r.status_code == 200 and r.json() == {"deleted": rid}
+    assert not run_dir.exists()
 
 
 async def test_delete_refused_while_a_child_warm_starts_from_it(client, session, session_factory):

@@ -35,7 +35,7 @@ router = APIRouter(prefix="/api")
 
 EVENTS_POLL_S = 1.0
 TERMINAL = ("done", "failed", "cancelled")
-DELETABLE = ("failed", "cancelled")  # a done run holds a model; delete only what did not finish
+DELETABLE = TERMINAL  # anything that is no longer running; a queued or training run must be cancelled first
 OOM_HINT = "CUDA out of memory: lower batch_size or enable gradient checkpointing"
 AUDIO_NAME = re.compile(r"^[A-Za-z0-9._-]+\.wav$")
 LOG_WINDOW_BYTES = 256 * 1024  # first read of a log only looks at its end
@@ -251,12 +251,12 @@ async def cancel_run(run_id: str, session: AsyncSession = Depends(get_session)):
 
 @router.delete("/runs/{run_id}")
 async def delete_run(run_id: str, request: Request, session: AsyncSession = Depends(get_session)) -> dict:
-    """Delete a failed or cancelled run: its DB row and its run directory (checkpoints, logs, metrics, exports).
-    Shared prepared data and the MLflow run are kept. Refused while another run warm-starts from it or a
-    registered model points at it."""
+    """Delete a finished (done, failed or cancelled) run: its DB row and its run directory (checkpoints, logs,
+    metrics, exports, so a done run's model too). Shared prepared data and the MLflow run are kept. Refused while
+    the run is queued or running, while another run warm-starts from it, or while a registered model points at it."""
     run = await get_run(session, run_id)
     if run.state not in DELETABLE:
-        raise HTTPException(409, f"only failed or cancelled runs can be deleted; this run is {run.state}")
+        raise HTTPException(409, f"only finished runs can be deleted; this run is {run.state}: cancel it first")
     children = (await session.execute(select(Run.id).where(Run.parent_run_id == run_id))).scalars().all()
     if children:
         raise HTTPException(409, f"run(s) {', '.join(sorted(children))} warm-start from this run's checkpoints; "

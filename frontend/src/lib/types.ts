@@ -6,6 +6,9 @@ export const RUN_STATES = [
   "queued", "preparing", "training", "evaluating", "exporting", "done", "failed", "cancelled",
 ] as const;
 export type RunState = (typeof RUN_STATES)[number];
+/** No longer running: can be resumed (failed/cancelled) or deleted (all three). */
+export const TERMINAL_STATES: readonly RunState[] = ["done", "failed", "cancelled"];
+export const isTerminal = (s: RunState) => TERMINAL_STATES.includes(s);
 
 export type Phase = "prepare" | "train" | "eval" | "export";
 
