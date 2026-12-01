@@ -81,3 +81,22 @@ def test_model_paths_env_and_defaults(tmp_path):
     d = load_settings(env={}, sub_env=none, root_env=none)
     assert d.model_a_path == r"C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors"
     assert d.model_b_path == r"C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1"
+
+
+def test_llm_gpu_picks_the_machine(tmp_path):
+    from ytds.config import llm_target
+    none = tmp_path / "none.env"
+    assert llm_target(load_settings({}, sub_env=none, root_env=none)) is None
+    vm = load_settings({"LLM_GPU": "VM"}, sub_env=none, root_env=none)
+    assert vm.llm_gpu == "vm" and llm_target(vm) == ("http://10.112.145.130:11434", "gemma4:26b")
+    local = load_settings({"LLM_GPU": "local", "LLM_MODEL_LOCAL": "gemma3:4b"}, sub_env=none, root_env=none)
+    assert llm_target(local) == ("http://localhost:11434", "gemma3:4b")
+    env_file = _write(tmp_path / "sub.env", "LLM_GPU=vm\nOLLAMA_HOST_VM=http://vm:1\n")
+    assert llm_target(load_settings({}, sub_env=env_file, root_env=none)) == ("http://vm:1", "gemma4:26b")
+
+
+def test_llm_gpu_rejects_unknown_value(tmp_path):
+    import pytest
+    none = tmp_path / "none.env"
+    with pytest.raises(ValueError, match="LLM_GPU"):
+        load_settings({"LLM_GPU": "cloud"}, sub_env=none, root_env=none)

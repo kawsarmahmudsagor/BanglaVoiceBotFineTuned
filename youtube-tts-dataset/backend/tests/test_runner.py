@@ -75,6 +75,11 @@ def _vid(path) -> str:
     return Path(path).parent.parent.name  # <dataset>/<video>/<stage>/<file>
 
 
+def _fake_punct(text):
+    """A full stop after every word "end": a sentence end the LLM can see, wherever it is in its input."""
+    return " ".join(w + "।" if w == "end" else w for w in text.split())
+
+
 def default_texts(vid, i):
     t = f"{vid} {BN}" + (" end" if i % 3 == 2 else "")
     return t, t
@@ -167,7 +172,7 @@ class Fakes:
         self.order.append(("llm",))
         if not self.llm_up or (self.llm_down_if and self.llm_down_if(text)):
             return text, True
-        return (text + "।" if "end" in text else text), False
+        return _fake_punct(text), False
 
     def llm_unload(self, llm):
         self.order.append(("llm_unload",))
@@ -254,7 +259,7 @@ def test_runs_all_stages_in_order(env):
         assert dur >= th.clip_min_s or (dur >= th.tail_min_s and c["text_final"].endswith("।"))
         assert c["range_idx"] == 0 and c["flag"] is None and c["status"] == "needs_review"
         assert c["text_pick"] == "a" and c["cer"] == 0.0 and c["text_source"] == "stt"
-        assert c["text_final"] == _kept(c) + "।" and c["no_punct"] == 0
+        assert c["text_final"] == _fake_punct(_kept(c)) and c["no_punct"] == 0
         assert c["dnsmos"] == 3.5
     assert [e["stage"] for e in bus.of("stage_done")] == list(STAGES)
     assert len(bus.of("video_done")) == 1
@@ -501,7 +506,8 @@ def test_llm_down_flags_unsplit_and_retry_regroups(env):
     live = [c for c in clips if c["status"] != "dropped"]
     assert len(live) == 4
     assert all(c["flag"] is None and c["status"] == "needs_review" for c in live)
-    assert all(c["no_punct"] == 0 and c["text_final"] == _kept(c) + "।" for c in live)
+    assert all(c["no_punct"] == 0 and c["text_final"] == _fake_punct(_kept(c)) for c in live)
+    assert all(c["text_final"].endswith("end।") for c in live)
     assert all(p["no_punct"] == 0 for p in store.pieces(ds, "v1"))
     assert _video(store, ds, "v1")["status"] == "done"
     # the retry obeys the GPU tenancy too
@@ -517,7 +523,8 @@ def test_one_rejected_piece_keeps_sentence_grouping(env):
     ds = _dataset(store, "v1")
     _run(make(fakes), ds)
     pieces = store.pieces(ds, "v1")
-    assert [p["no_punct"] for p in pieces] == [int(i == 4) for i in range(12)]
+    # piece 3 is only ever sent along with piece 4, its next piece, so it is left unpunctuated too
+    assert [p["no_punct"] for p in pieces] == [int(i in (3, 4)) for i in range(12)]
     live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
     assert len(live) == 4
     assert all(c["flag"] is None and c["status"] == "needs_review" for c in live)
@@ -603,8 +610,9 @@ def test_skip_video(env):
 def test_retry_llm_punctuates_no_punct_clips(env):
     store, bus, settings, make = env
     fakes = Fakes()
-    fakes.llm_down_if = lambda text: text.count("আমি") > 1  # clip-level punctuation fails, piece-level works
     ds = _dataset(store, "v1")
+    # clip-level punctuation fails, piece-level works
+    fakes.llm_down_if = lambda text: store.stage_done(ds, "v1", "punctuate_pieces")
     runner = make(fakes)
     _run(runner, ds)
     live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
@@ -614,8 +622,48 @@ def test_retry_llm_punctuates_no_punct_clips(env):
     runner.retry_llm(ds)
     assert runner.wait_idle(IDLE_S)
     live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
-    assert all(c["no_punct"] == 0 and c["text_final"] == _kept(c) + "।" for c in live)
+    assert all(c["no_punct"] == 0 and c["text_final"] == _fake_punct(_kept(c)) for c in live)
+    assert all(c["text_final"].endswith("end।") for c in live)
     assert _video(store, ds, "v1")["status"] == "done"
+
+
+def test_pieces_punctuated_in_context(env):
+    """The LLM sees several pieces at once, and a piece's text only ends in a full stop where a sentence ends."""
+    store, bus, settings, make = env
+    fakes = Fakes()
+    inputs = []
+    orig = fakes.punctuate
+
+    def punctuate(text, llm):
+        inputs.append(text)
+        out, no_punct = orig(text, llm)
+        return (out if out.endswith("।") else out + "।"), no_punct  # like the LLM: a stop at the end of its input
+
+    fakes.punctuate = punctuate
+    ds = _dataset(store, "v1")
+    _run(make(fakes), ds)
+    pieces = store.pieces(ds, "v1")
+    assert [p["text"].endswith("।") for p in pieces] == [i % 3 == 2 or i == 11 for i in range(12)]
+    assert all(p["no_punct"] == 0 for p in pieces)
+    assert any(t.count("আমি") > 1 for t in inputs)  # windows of several pieces, not one call per piece
+    clips = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
+    assert clips and all(c["flag"] is None for c in clips)
+
+
+def test_remote_llm_needs_no_gpu_swap(env):
+    """An LLM on another machine (the VM) shares no VRAM: no release before it, no unload after it."""
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    remote = type("RemoteLlm", (), {"local": False})()
+    runner = JobRunner(store, bus, FakeGpu(fakes.order), llm=remote, settings=settings, stages=fakes.stage_fns())
+    try:
+        _run(runner, ds)
+        assert _video(store, ds, "v1")["status"] == "done"
+        assert ("llm",) in fakes.order
+        assert ("release",) not in fakes.order and ("llm_unload",) not in fakes.order
+    finally:
+        runner.stop()
 
 
 def test_vocals_and_cut_path_layout(tmp_path):
@@ -631,7 +679,7 @@ def test_review_edit_during_punctuate_survives(env):
     acted = []
 
     def punctuate(text, llm):  # the reviewer acts after the clip-level punctuate took its snapshot
-        if text.count("আমি") > 1 and not acted:
+        if store.stage_done(ds, "v1", "punctuate_pieces") and not acted:
             acted.append(1)
             store.update_clip(ds, "v1_0002", text_final="edited")
             store.update_clip(ds, "v1_0003", text_final="human", status="approved")
@@ -649,8 +697,8 @@ def test_review_edit_during_punctuate_survives(env):
 def test_retry_llm_keeps_review_edits_and_approvals(env):
     store, bus, settings, make = env
     fakes = Fakes()
-    fakes.llm_down_if = lambda text: text.count("আমি") > 1
     ds = _dataset(store, "v1")
+    fakes.llm_down_if = lambda text: store.stage_done(ds, "v1", "punctuate_pieces")  # clip-level only
     runner = make(fakes)
     _run(runner, ds)
     c1 = store.get_clip(ds, "v1_0001")

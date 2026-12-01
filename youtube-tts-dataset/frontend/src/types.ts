@@ -250,6 +250,8 @@ export interface AppSettings {
   cookies_path: string;
   llm_host: string;
   llm_model: string;
+  /** "local" or "vm" when LLM_GPU in .env picks the LLM's machine (host and model are then read-only); "" otherwise. */
+  llm_gpu: string;
   models: StageModels;
   transcription: { a: ModelSlotInfo; b: ModelSlotInfo };
 }

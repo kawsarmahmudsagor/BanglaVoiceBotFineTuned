@@ -7,6 +7,7 @@ import time
 from typing import Callable
 
 import httpx
+from urllib.parse import urlsplit
 
 PUNCT_SYSTEM = (
     "You add punctuation to Bangla transcripts. Return the same words in the same order. "
@@ -27,6 +28,12 @@ class LlmUnavailable(RuntimeError):
     pass
 
 
+def is_local_host(host: str) -> bool:
+    """True when the Ollama host is this machine."""
+    name = urlsplit(host if "://" in host else f"http://{host}").hostname or ""
+    return name in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or name.startswith("127.")
+
+
 class OllamaClient:
     def __init__(self, host: str, model: str, api_key: str | None,
                  transport: httpx.BaseTransport | None = None,
@@ -40,6 +47,9 @@ class OllamaClient:
         self._failures = 0
         self._open_until = 0.0
         self._http = httpx.Client(base_url=host.rstrip("/"), headers=headers, transport=transport, timeout=timeout)
+        # False when Ollama runs on another machine (e.g. the RTX 5090 VM) or in Ollama cloud: then it shares
+        # no VRAM with this PC's torch models, and the runner neither frees the GPU for it nor unloads it.
+        self.local = is_local_host(host) and not model.endswith("-cloud")
 
     def show(self) -> bool:
         try:

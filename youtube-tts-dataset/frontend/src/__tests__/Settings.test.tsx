@@ -15,6 +15,7 @@ const settings: AppSettings = {
   cookies_path: "",
   llm_host: "http://localhost:11434",
   llm_model: "gemma",
+  llm_gpu: "",
   models: { separate: "s", vad: "v", dnsmos: "d", speaker: "sp", model_a: "Qwen", model_b: "Whisper", llm: "gemma" },
   transcription: {
     a: { current: "qwen3-asr-bn", options: [{ id: "qwen3-asr-bn", label: "Qwen3 ASR Bangla", available: true, expected: "C:\a" }] },
@@ -55,4 +56,19 @@ test("changing Model B saves only that field", async () => {
   const b = await screen.findByLabelText("Model B");
   fireEvent.change(b, { target: { value: "whisper-bn-mozilla" } });
   await waitFor(() => expect(api.putSettings).toHaveBeenCalledWith({ model_b: "whisper-bn-mozilla" }));
+});
+
+test("LLM_GPU from .env makes host and model read-only and keeps them out of saves", async () => {
+  const vm = { ...settings, llm_gpu: "vm", llm_host: "http://10.112.145.130:11434", llm_model: "gemma4:26b" };
+  vi.mocked(api.getSettings).mockResolvedValue(vm);
+  vi.mocked(api.putSettings).mockResolvedValue(vm);
+  render(<Settings dataset={null} onDatasetChanged={() => {}} />);
+  const host = (await screen.findByDisplayValue("http://10.112.145.130:11434")) as HTMLInputElement;
+  expect(host.readOnly).toBe(true);
+  expect(screen.getByText(/Runs on the VM GPU/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /save/i }));
+  await waitFor(() => expect(api.putSettings).toHaveBeenCalled());
+  const body = vi.mocked(api.putSettings).mock.calls.at(-1)![0];
+  expect(body).not.toHaveProperty("llm_host");
+  expect(body).not.toHaveProperty("llm_model");
 });

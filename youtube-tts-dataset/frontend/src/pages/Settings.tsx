@@ -191,7 +191,8 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
     setSaving(true);
     try {
       const thresholds = Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, Number(v)])) as unknown as Thresholds;
-      apply(await putSettings({ thresholds, cookies_path: cookies.trim(), llm_host: llmHost, llm_model: llmModel }));
+      const llm = loaded?.llm_gpu ? {} : { llm_host: llmHost, llm_model: llmModel };
+      apply(await putSettings({ thresholds, cookies_path: cookies.trim(), ...llm }));
       setShowErrors(false);
       setSaveStatus({ text: "Settings saved. They apply to clips processed from now on.", error: false });
     } catch (err) {
@@ -208,7 +209,7 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
     setTestResult(null);
     try {
       // the test uses the saved host and model, so save edited ones first
-      if (loaded && (llmHost.trim() !== loaded.llm_host || llmModel.trim() !== loaded.llm_model)) {
+      if (loaded && !loaded.llm_gpu && (llmHost.trim() !== loaded.llm_host || llmModel.trim() !== loaded.llm_model)) {
         const s = await putSettings({ llm_host: llmHost, llm_model: llmModel });
         setLoaded(s);
         setLlmHost(s.llm_host);
@@ -291,14 +292,20 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
             <label className="field">
               Host
               <input className="input" value={llmHost} onChange={(e) => setLlmHost(e.target.value)} spellCheck={false}
-                autoComplete="off" placeholder="http://localhost:11434" />
+                autoComplete="off" placeholder="http://localhost:11434" readOnly={!!loaded?.llm_gpu} />
             </label>
             <label className="field">
               Model
               <input className="input" value={llmModel} onChange={(e) => setLlmModel(e.target.value)} spellCheck={false}
-                autoComplete="off" />
+                autoComplete="off" readOnly={!!loaded?.llm_gpu} />
             </label>
           </div>
+          {loaded?.llm_gpu && (
+            <p className="field__hint">
+              Runs on the {loaded.llm_gpu === "vm" ? "VM" : "local"} GPU: set by <code>LLM_GPU={loaded.llm_gpu}</code> in
+              youtube-tts-dataset/.env. Change it there and restart to switch.
+            </p>
+          )}
           <div className="settings-test">
             <button type="button" className="btn" onClick={() => void test()} disabled={testing}>
               {testing ? "Testing…" : "Test connection"}

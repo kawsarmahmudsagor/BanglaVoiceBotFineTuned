@@ -361,6 +361,24 @@ def test_settings_roundtrip_updates_live_llm(env, tmp_path):
     assert store.get_dataset(ds)["speaker"] == "Rahim"
 
 
+def test_llm_gpu_in_env_decides_the_llm(env):
+    """LLM_GPU=vm: the VM's host and model are used and shown; Settings-page values are not stored."""
+    client, store, _, runner, settings = env
+    settings.llm_gpu = "vm"
+    got = client.get("/api/settings").json()
+    assert (got["llm_gpu"], got["llm_host"], got["llm_model"]) == (
+        "vm", settings.ollama_host_vm, settings.llm_model_vm)
+    r = client.put("/api/settings", json={"llm_host": "http://h:1", "llm_model": "m2"})
+    assert r.status_code == 200 and r.json()["llm_host"] == settings.ollama_host_vm
+    assert store.get_setting("llm_host") is None
+    FakeLlm.ok = False
+    try:
+        err = client.post("/api/settings/llm-test").json()["error"]
+    finally:
+        FakeLlm.ok = True
+    assert settings.llm_model_vm in err and settings.ollama_host_vm in err
+
+
 def test_lifespan_starts_and_stops_runner(tmp_path):
     runner = FakeRunner()
     app = create_app(Settings(data_dir=tmp_path), runner=runner, store=Store(tmp_path / "db"), bus=EventBus())

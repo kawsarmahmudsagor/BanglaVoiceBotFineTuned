@@ -208,3 +208,12 @@ def test_unload_skips_cloud_models_and_ignores_errors():
     assert seen == []
     _client(handler).unload()  # a local model with Ollama down: logged, not raised
     assert seen == ["/api/generate"]
+
+
+def test_local_only_for_this_machine():
+    from ytds.llm import OllamaClient, is_local_host
+    assert is_local_host("http://localhost:11434") and is_local_host("127.0.0.1:11434")
+    assert not is_local_host("http://10.112.145.130:11434") and not is_local_host("https://ollama.com")
+    assert OllamaClient("http://localhost:11434", "gemma4:e4b", None).local
+    assert not OllamaClient("http://localhost:11434", "gemma4:31b-cloud", None).local
+    assert not OllamaClient("http://10.112.145.130:11434", "gemma4:e4b", None).local

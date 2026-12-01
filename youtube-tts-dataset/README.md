@@ -34,7 +34,8 @@ Open a new terminal after installing so PATH is refreshed. Optional settings go 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OLLAMA_HOST` | `http://localhost:11434` | Local Ollama daemon; when signed in it routes `*-cloud` models to Ollama cloud. |
+| `LLM_GPU` | empty | `local` or `vm`: the machine whose GPU runs the punctuation LLM. When set it picks `OLLAMA_HOST_LOCAL` + `LLM_MODEL_LOCAL` (defaults `http://localhost:11434`, `gemma4:e4b`) or `OLLAMA_HOST_VM` + `LLM_MODEL_VM` (defaults `http://10.112.145.130:11434`, `gemma4:26b`), and the Settings page shows them read-only. Restart to switch. A VM LLM shares no VRAM with this PC, so the local models are not unloaded around punctuation. |
+| `OLLAMA_HOST` | `http://localhost:11434` | Used when `LLM_GPU` is empty. Local Ollama daemon; when signed in it routes `*-cloud` models to Ollama cloud. |
 | `OLLAMA_API_KEY` | empty | Only for `OLLAMA_HOST=https://ollama.com` (direct cloud API). |
 | `LLM_MODEL` | `gemma4:e4b` | Punctuation model (local Ollama). |
 | `YTDS_DATA_DIR` | `youtube-tts-dataset/var` | Work data (SQLite db, downloads, stems, model cache). |
@@ -162,7 +163,7 @@ outputs are written, so a restart resumes where it stopped.
 | 4 | pieces | Silero VAD into speech pieces ≤ `piece_max_s` (10 s), split at pauses ≥ `piece_gap_s`, or at the quietest 20 ms frame | CPU |
 | 5 | transcribe_a | Model A (Qwen3-ASR, bf16) on every piece, batched | GPU |
 | 6 | transcribe_b | Model B (Whisper turbo-bn, CT2 float16) on every piece: `max_length=880`, batched decode, ≤5 s retry of windows that look cut | GPU |
-| 7 | punctuate_pieces | Per piece keep the better of the A/B texts; LLM punctuation, rejected if any word changes | GPU thread + LLM |
+| 7 | punctuate_pieces | Per piece keep the better of the A/B texts; LLM punctuation in context (5 consecutive pieces per call, so a full stop only lands where a sentence really ends, not at every VAD fragment end), rejected if any word changes | GPU thread + LLM |
 | 8 | group | Builds 15–25 s clips that end on a sentence (rules below) | CPU |
 | 9 | quality | DNSMOS P.835 OVRL (drop < 3.0); ECAPA speaker similarity to the video centroid (drop < 0.60) | CPU / GPU |
 | 10 | select | Clip texts from its pieces' A and B texts; score both, keep the better (ties go to A; B only when it scores more than `tie_margin` higher); every clip not dropped goes to review (`needs_review`, never auto-accepted); CER > `disagree_cer` → `flag=disagree`; both broken → dropped `bad_stt` | CPU |

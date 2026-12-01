@@ -30,6 +30,7 @@ from typing import Any, Callable
 from .gpu import run_with_oom_retry
 from .pipeline import STAGES
 from .pipeline.group import group_pieces
+from .pipeline.punct import punctuate_in_context
 from .pipeline.routing import route
 from .pipeline.select import pick, score, select_clip
 
@@ -342,7 +343,7 @@ class JobRunner:
             return
         stage, vids = batch
         started = 0
-        llm = stage in LLM_STAGES
+        llm = stage in LLM_STAGES and self._llm_local()
         try:
             if llm:
                 self.gpu.release()  # the Ollama model needs the VRAM the torch model holds
@@ -373,8 +374,16 @@ class JobRunner:
         except Exception as e:  # a failed unload must not fail the batch
             self._worker_error("llm unload", e)
 
+    def _llm_local(self) -> bool:
+        """True when the LLM shares this PC's GPU (local Ollama); a remote one (the VM) needs no VRAM swap."""
+        return getattr(self.llm, "local", True)
+
     def _with_llm(self, fn: Callable[[], None]) -> None:
-        """Run LLM work on the GPU thread: release the torch model first, unload the Ollama model after."""
+        """Run LLM work on the GPU thread: release the torch model first, unload the Ollama model after.
+        A remote LLM shares no VRAM with the torch models, so then fn just runs."""
+        if not self._llm_local():
+            fn()
+            return
         self.gpu.release()
         try:
             fn()
@@ -560,18 +569,30 @@ class JobRunner:
         pieces = self.store.pieces(ds, vid)
         cb = self._progress(ds, vid, "punctuate_pieces")
         out = []
-        for i, p in enumerate(pieces, 1):
+        for p in pieces:
             dur = p["end_s"] - p["start_s"]
             a, b = p["text_a"] or "", p["text_b"] or ""
             b_stats = {"max_compression": p["b_compression"] or 0.0, "retry_failed": bool(p["b_retry_failed"])}
             kept = a if pick(score(a, dur, th), score(b, dur, th, b_stats), th) == "a" else b
             broken = route(a, dur, th) == "broken" and route(b, dur, th) == "broken"
-            if broken:
-                text, no_punct = kept, False
+            out.append({**p, "text": kept, "broken": int(broken), "no_punct": 0})
+        # Pieces are punctuated in context (runs of consecutive unbroken pieces of one range), so that a
+        # full stop marks a real sentence end and not just the end of a VAD fragment.
+        runs: list[list[dict]] = []
+        for p in out:
+            if p["broken"]:
+                continue
+            if runs and runs[-1][-1]["range_idx"] == p["range_idx"] and runs[-1][-1]["idx"] + 1 == p["idx"]:
+                runs[-1].append(p)
             else:
-                text, no_punct = self.stages.punctuate(kept, self.llm)
-            out.append({**p, "text": text, "broken": int(broken), "no_punct": int(no_punct)})
-            cb(i, len(pieces))
+                runs.append([p])
+        done, total = 0, sum(len(r) for r in runs)
+        for run in runs:
+            res = punctuate_in_context([p["text"] for p in run], lambda t: self.stages.punctuate(t, self.llm),
+                                       lambda d, _n, base=done: cb(base + d, total))
+            for p, (text, no_punct) in zip(run, res):
+                p.update(text=text, no_punct=int(no_punct))
+            done += len(run)
         self._write_pieces(ds, vid, out)
 
     def _stage_group(self, ds: str, vid: str) -> None:

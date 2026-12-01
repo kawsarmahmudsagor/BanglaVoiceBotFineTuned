@@ -9,7 +9,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from .. import models as model_registry
-from ..config import Settings, Thresholds
+from ..config import Settings, Thresholds, llm_target
 from .. import sysload
 from ..llm import OllamaClient
 from ..store import Store
@@ -30,7 +30,11 @@ class SettingsUpdate(BaseModel):
 
 
 def llm_config(store: Store, settings: Settings) -> tuple[str, str]:
-    """(host, model): the Settings page values win over the environment."""
+    """(host, model): LLM_GPU in .env decides when set; otherwise the Settings page values win over the
+    environment."""
+    target = llm_target(settings)
+    if target is not None:
+        return target
     return (store.get_setting("llm_host") or settings.ollama_host,
             store.get_setting("llm_model") or settings.llm_model)
 
@@ -79,7 +83,7 @@ def _settings_body(request: Request) -> dict:
     store, settings = request.app.state.store, request.app.state.settings
     host, model = llm_config(store, settings)
     return {"thresholds": store.get_thresholds().model_dump(), "cookies_path": store.get_setting("cookies_path") or "",
-            "llm_host": host, "llm_model": model, "models": stage_models(model, store),
+            "llm_host": host, "llm_model": model, "llm_gpu": settings.llm_gpu, "models": stage_models(model, store),
             "transcription": transcription_choices(store, settings)}
 
 
@@ -105,7 +109,7 @@ def put_settings(body: SettingsUpdate, request: Request) -> dict:
     llm_changed = False
     for key in ("llm_host", "llm_model"):
         value = getattr(body, key)
-        if value is not None and value.strip():
+        if value is not None and value.strip() and not settings.llm_gpu:  # LLM_GPU in .env decides then
             store.set_setting(key, value.strip())
             llm_changed = True
     if llm_changed:

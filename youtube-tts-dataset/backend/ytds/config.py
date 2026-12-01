@@ -29,16 +29,33 @@ class Thresholds(BaseModel):
     demucs_segment_s: float = 7.0
 
 
+LLM_GPUS = ("local", "vm")
+
+
 class Settings(BaseModel):
     ollama_host: str = "http://localhost:11434"
     ollama_api_key: str = ""
     llm_model: str = "gemma4:e4b"
+    # LLM_GPU picks the machine whose GPU runs the punctuation LLM: "local" (this PC) or "vm" (the RTX 5090 VM).
+    # Empty: OLLAMA_HOST / LLM_MODEL, which the Settings page may override.
+    llm_gpu: str = ""
+    ollama_host_local: str = "http://localhost:11434"
+    llm_model_local: str = "gemma4:e4b"
+    ollama_host_vm: str = "http://10.112.145.130:11434"
+    llm_model_vm: str = "gemma4:26b"
     data_dir: Path = SUB_ROOT / "var"
     export_dir: Path = REPO_ROOT / "var" / "import"
     port: int = 8765
     hf_token: str = ""
     model_a_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors"
     model_b_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1"
+
+
+def llm_target(settings: Settings) -> tuple[str, str] | None:
+    """(host, model) of the machine LLM_GPU names, or None when LLM_GPU is not set."""
+    if not settings.llm_gpu:
+        return None
+    return (getattr(settings, f"ollama_host_{settings.llm_gpu}"), getattr(settings, f"llm_model_{settings.llm_gpu}"))
 
 
 def _file_values(path: Path | None) -> dict[str, str]:
@@ -74,9 +91,18 @@ def load_settings(
         ("HF_TOKEN", "hf_token"),
         ("MODEL_A_PATH", "model_a_path"),
         ("MODEL_B_PATH", "model_b_path"),
+        ("OLLAMA_HOST_LOCAL", "ollama_host_local"),
+        ("LLM_MODEL_LOCAL", "llm_model_local"),
+        ("OLLAMA_HOST_VM", "ollama_host_vm"),
+        ("LLM_MODEL_VM", "llm_model_vm"),
     ]:
         if merged.get(key):
             kw[field] = merged[key]
+    gpu = (merged.get("LLM_GPU") or "").strip().lower()
+    if gpu:
+        if gpu not in LLM_GPUS:
+            raise ValueError(f"LLM_GPU must be one of {', '.join(LLM_GPUS)} (or empty), not {merged['LLM_GPU']!r}")
+        kw["llm_gpu"] = gpu
     if merged.get("YTDS_DATA_DIR"):
         kw["data_dir"] = _resolve_dir(merged["YTDS_DATA_DIR"])
     if merged.get("YTDS_EXPORT_DIR"):
