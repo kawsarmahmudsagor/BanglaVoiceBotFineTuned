@@ -1,4 +1,4 @@
-"""Model B (Whisper turbo-bn fine-tune, CTranslate2) decoding with the Bangla-safe rules of
+"""Model A (Whisper turbo-bn fine-tune, CTranslate2) decoding with the Bangla-safe rules of
 model-specification/STT/whisper-specs.md (spec section 4.5).
 
 P1: `model.max_length = MAX_LENGTH` lifts the 224-token cap to 440 (never higher).
@@ -35,7 +35,7 @@ MAX_COMPRESSION = 2.4  # faster-whisper's own repetition threshold
 BATCH_SIZE = 16
 BEAM_SIZE = 5
 
-DecodeB = Callable[[np.ndarray, list[dict]], list[dict]]
+Decode = Callable[[np.ndarray, list[dict]], list[dict]]
 
 
 @dataclasses.dataclass
@@ -197,8 +197,8 @@ def decode_pieces(pipeline, audio16k: np.ndarray, pieces: list[dict], token_cap:
     return result
 
 
-def load_whisper(path: str) -> DecodeB:
-    """GPU loader body for model B: a CT2 folder or repo id, float16 on CUDA, P1 applied."""
+def load_whisper(path: str) -> Decode:
+    """GPU loader body for model A: a CT2 folder or repo id, float16 on CUDA, P1 applied."""
     import torch  # noqa: F401  on Windows this loads torch/lib's cuBLAS/cuDNN DLLs, which CTranslate2 needs
     from faster_whisper import BatchedInferencePipeline, WhisperModel
 

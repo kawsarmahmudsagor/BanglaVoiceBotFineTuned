@@ -147,18 +147,18 @@ class Fakes:
         return [{"idx": i, "range_idx": 0, "start_s": i * step, "end_s": i * step + self.piece_s}
                 for i in range(self.n_pieces)]
 
-    def transcribe_a(self, pieces, vocals_wav, model, on_progress):
+    def transcribe_a(self, pieces, vocals_wav, model, on_progress):  # Whisper: text + stats
         vid = _vid(vocals_wav)
         self._rec("transcribe_a", vid)
         on_progress(len(pieces), len(pieces))
-        return [self.texts(vid, p["idx"])[0] for p in pieces]
+        return [{"text": self.texts(vid, p["idx"])[0], "tokens": 10, "compression": 1.2, "retry_failed": False}
+                for p in pieces]
 
-    def transcribe_b(self, pieces, vocals_wav, model, on_progress):
+    def transcribe_b(self, pieces, vocals_wav, model, on_progress):  # Qwen: text
         vid = _vid(vocals_wav)
         self._rec("transcribe_b", vid)
         on_progress(len(pieces), len(pieces))
-        return [{"text": self.texts(vid, p["idx"])[1], "tokens": 10, "compression": 1.2, "retry_failed": False}
-                for p in pieces]
+        return [self.texts(vid, p["idx"])[1] for p in pieces]
 
     def quality(self, vocals_wav, clips, th, scorer=None, embedder=None):
         assert embedder == "ecapa"
@@ -244,7 +244,7 @@ def test_runs_all_stages_in_order(env):
 
     pieces = store.pieces(ds, "v1")
     assert len(pieces) == 12
-    assert all(p["text_a"] == p["text_b"] and p["b_tokens"] == 10 and p["b_compression"] == 1.2 for p in pieces)
+    assert all(p["text_a"] == p["text_b"] and p["a_tokens"] == 10 and p["a_compression"] == 1.2 for p in pieces)
     assert all(p["broken"] == 0 and p["no_punct"] == 0 for p in pieces)
     assert [p["text"].endswith("।") for p in pieces] == [i % 3 == 2 for i in range(12)]
 
@@ -449,7 +449,7 @@ def test_running_reset_on_start(env):
         store.mark_stage(ds, "v1", s, True)
     store.replace_pieces(ds, "v1", [
         {"idx": i, "range_idx": 0, "start_s": i * 4.5, "end_s": i * 4.5 + 4, "text_a": default_texts("v1", i)[0],
-         "text_b": default_texts("v1", i)[1], "b_compression": 1.0,
+         "text_b": default_texts("v1", i)[1], "a_compression": 1.0,
          "text": default_texts("v1", i)[0] + ("।" if i % 3 == 2 else "")} for i in range(12)
     ])
     store.update_video(ds, "v1", status="running")  # backend died mid-job
@@ -732,7 +732,7 @@ def test_legacy_clip_punctuate_reads_text_a_when_no_pick(env):
     assert clips["v1_0001"]["text_final"] == "bn"  # a translated legacy clip is left as it is
 
 
-def test_default_transcribe_b_adapter(tmp_path):
+def test_default_transcribe_a_whisper_adapter(tmp_path):
     wav = tmp_path / "v.wav"
     sf.write(str(wav), np.zeros(16000 * 3, dtype="float32"), 16000)
     seen, progress = {}, []
@@ -741,7 +741,7 @@ def test_default_transcribe_b_adapter(tmp_path):
         seen.update(n=len(audio16k), pieces=pieces)
         return [{"text": "t", "tokens": 1, "compression": 1.0, "retry_failed": False}]
 
-    fn = StageFns.default().transcribe_b
+    fn = StageFns.default().transcribe_a
     out = fn([{"idx": 0, "start_s": 0.0, "end_s": 2.0}], wav, model, lambda d, t: progress.append((d, t)))
     assert out == [{"text": "t", "tokens": 1, "compression": 1.0, "retry_failed": False}]
     assert seen["n"] == 48000 and seen["pieces"] == [{"idx": 0, "start_s": 0.0, "end_s": 2.0}]
