@@ -79,7 +79,7 @@ def handler(monkeypatch):
     monkeypatch.setattr(wc, "_seed", calls["seed"].append)
     monkeypatch.setattr(wc, "_download", lambda ckpt: calls["download"].append(ckpt) or f"/hf/{ckpt}")
     FakeTTS.has_builtin = True
-    h = ChatterboxHandler(tts_class=FakeTTS)
+    h = ChatterboxHandler(tts_class=FakeTTS, text_fn=lambda t: t)
     h.calls = calls
     return h
 
@@ -108,6 +108,17 @@ def test_synth_emits_one_chunk_with_demo_defaults(handler):
     assert len(out) == 1 and out[0].shape == (480,)
     assert handler._model.generated[0][2:] == (0.5, 0.5, 0.8)
     assert handler.calls["seed"] == [7]
+
+
+def test_synth_normalizes_text(monkeypatch):
+    monkeypatch.setattr(wc, "_free_gpu", lambda: None)
+    monkeypatch.setattr(wc, "_gpu_name", lambda: "fake-gpu")
+    monkeypatch.setattr(wc, "_seed", lambda s: None)
+    monkeypatch.setattr(wc, "_download", lambda ckpt: f"/hf/{ckpt}")
+    h = ChatterboxHandler(tts_class=FakeTTS, text_fn=lambda t: "N:" + t)
+    h.load("BosonLab/chatterbox-bangla", "cuda")
+    synth(h, "/refs/a.wav")
+    assert h._model.generated[-1][0] == "N:আমি বাংলায় কথা বলি।"
 
 
 def test_conditionals_computed_once_per_clip(handler):
