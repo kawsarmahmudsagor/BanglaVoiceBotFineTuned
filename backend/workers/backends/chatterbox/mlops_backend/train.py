@@ -40,8 +40,10 @@ SOT, EOT = 255, 0  # kit src/config.py start_text_token / stop_text_token
 EMOTION_ADV = 0.5  # kit src/model.py:120
 IGNORE_ID = -100
 COND_DROPOUT = 0.2  # kit src/dataset.py:63 (random.random() < 0.20)
-# capabilities.json defaults; the kit's src/config.py where it has one (batch 16, accum 2, lr 1e-5, save 500, no warmup)
-TRAIN_DEFAULTS = {"batch_size": 16, "grad_accum": 2, "learning_rate": 1e-5, "warmup_steps": 0, "save_steps": 500}
+# capabilities.json defaults (as the kit's src/config.py: batch 16, accum 2, save 500, no warmup). No learning_rate
+# default: spec §6.4 makes it required (check_hparams).
+TRAIN_DEFAULTS = {"batch_size": 16, "grad_accum": 2, "warmup_steps": 0, "save_steps": 500}
+LR_REQUIRED = "hparams.learning_rate is required (suggested: 1e-5 for full, 1e-4 for lora)"
 
 
 # ---- data ----------------------------------------------------------------------------------------------------------
@@ -249,6 +251,13 @@ def prepared_dir(rd: RunDir, role: str = "train") -> Path:
     return Path(ref["path"])
 
 
+def check_hparams(cfg: RunConfig) -> None:
+    """Config errors that must stop a run before any model loads (raised as ValueError: the backend_kit main
+    loop writes it to the run status and exits 1)."""
+    if cfg.hparams.get("learning_rate") is None:
+        raise ValueError(LR_REQUIRED)
+
+
 def _with_defaults(cfg: RunConfig) -> RunConfig:
     return cfg.model_copy(update={"hparams": {**TRAIN_DEFAULTS, **cfg.hparams}})
 
@@ -298,6 +307,7 @@ def train_chatterbox(rd: RunDir, cfg: RunConfig, rep) -> int:
     """0 = finished (`final/` complete), 143 = stopped early (a complete checkpoint was saved; resume continues)."""
     from app.core.backend_kit.hf import MetaContractCallback
 
+    check_hparams(cfg)
     Trainer, TrainingArguments = hf_trainer()
     stop = StopFlag().install()
     device = train_device()

@@ -291,12 +291,31 @@ def test_start_weights_base_without_init(run_dir, tmp_path, monkeypatch):
     assert tr.start_weights(rd, cfg) == tmp_path / "t3_cfg.safetensors"
 
 
+def test_learning_rate_required_before_any_model_load(run_dir, monkeypatch):
+    from app.core.backend_kit import main
+    from app.core.contract import Phase, read_status
+
+    rd, cfg = _cfg(run_dir, {"max_steps": 20})
+    loaded = []
+    monkeypatch.setattr(tr, "load_t3", lambda p: loaded.append(p))
+    monkeypatch.setattr(tr, "start_weights", lambda rd, cfg: loaded.append("start"))
+    with pytest.raises(ValueError, match="learning_rate is required"):
+        tr.train_chatterbox(rd, cfg, None)
+    assert loaded == []
+    # through the backend main loop: exit 1, the message in the run status
+    with pytest.raises(SystemExit) as e:
+        main({Phase.train: tr.train_chatterbox}, ["train", "--run-dir", str(rd.path)])
+    assert e.value.code == 1 and loaded == []
+    assert "hparams.learning_rate is required (suggested: 1e-5 for full, 1e-4 for lora)" in read_status(rd).message
+
+
 class _Done(Exception):
     pass
 
 
 def test_lora_wrapper_built_before_resume(run_dir, tmp_path, monkeypatch):
-    rd, cfg = _cfg(run_dir, {"max_steps": 20, "save_steps": 10}, resume=True, method={"type": "lora"})
+    rd, cfg = _cfg(run_dir, {"max_steps": 20, "save_steps": 10, "learning_rate": 1e-4}, resume=True,
+                   method={"type": "lora"})
     prep = tmp_path / "prep"
     _write_split(prep / "train")
     _write_split(prep / "val", 1)
