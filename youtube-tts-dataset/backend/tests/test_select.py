@@ -37,7 +37,8 @@ def test_b_penalties():
 def test_tie_goes_to_a():
     assert pick(0.87, 0.90, TH) == "a"
     assert pick(0.90, 0.87, TH) == "a"
-    assert pick(0.80, 0.95, TH) == "b"
+    assert pick(0.80, 0.95, TH) == "a"  # a 0.15 edge is not enough (default tie_margin 0.3)
+    assert pick(0.60, 0.95, TH) == "b"
     assert pick(0.0, 0.5, TH) == "b"  # broken A loses
 
 
@@ -66,3 +67,12 @@ def test_select_clip_agree_still_needs_review():
     r = select_clip(_rows(GOOD, GOOD) + _rows(OTHER, OTHER), 6.0, TH)
     assert r["status"] == "needs_review" and r["text_pick"] == "a" and r["flag"] is None
     assert r["text_a"] == GOOD + " " + OTHER
+
+
+def test_default_margin_keeps_a_over_a_small_plausibility_edge():
+    # clip _0018 of the first reviewed video: A lost 0.2 for one extra repeated word, B 0.1; A was still more accurate
+    from ytds.config import Thresholds
+    from ytds.pipeline.select import pick
+    th = Thresholds()
+    assert pick(0.8, 0.9, th) == "a"
+    assert pick(0.6, 0.95, th) == "b"  # B still wins when A is clearly worse

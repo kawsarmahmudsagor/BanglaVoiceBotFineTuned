@@ -223,7 +223,7 @@ warning when little survives.
 | `piece_gap_s` | 0.3 |
 | `tail_min_s` | 5.0 |
 | `disagree_cer` | 0.25 |
-| `tie_margin` | 0.05 |
+| `tie_margin` | 0.3 |
 | `demucs_segment_s` | 7.0 |
 
 Stored thresholds that still held the old clip defaults (2.0 / 15.0) move to 15.0 / 25.0 on startup; values

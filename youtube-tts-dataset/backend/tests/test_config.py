@@ -42,7 +42,7 @@ def test_defaults(tmp_path):
     assert t.dnsmos_min == 3.0
     assert t.speaker_sim_min == 0.60
     assert (t.clip_min_s, t.clip_max_s, t.demucs_segment_s) == (15.0, 25.0, 7.0)
-    assert (t.piece_max_s, t.piece_gap_s, t.tail_min_s, t.disagree_cer, t.tie_margin) == (10.0, 0.3, 5.0, 0.25, 0.05)
+    assert (t.piece_max_s, t.piece_gap_s, t.tail_min_s, t.disagree_cer, t.tie_margin) == (10.0, 0.3, 5.0, 0.25, 0.3)
     assert not hasattr(t, "merge_gap_s")
 
 

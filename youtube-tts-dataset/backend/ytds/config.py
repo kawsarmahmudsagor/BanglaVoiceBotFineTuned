@@ -25,7 +25,9 @@ class Thresholds(BaseModel):
     piece_gap_s: float = 0.3         # minimum pause that may split pieces
     tail_min_s: float = 5.0
     disagree_cer: float = 0.25       # A/B CER above this flags the clip
-    tie_margin: float = 0.05         # model B is kept only if it scores more than this higher than A; otherwise A
+    # model B is kept only if it scores more than this higher than A; otherwise A. 0.3: on 31 reviewed clips A was
+    # closer to the reviewed text in 30 (CER 4.2 % vs 12.4 %); at 0.05 a one-word repeat in A flipped a clip to the worse B
+    tie_margin: float = 0.3
     demucs_segment_s: float = 7.0
 
 
