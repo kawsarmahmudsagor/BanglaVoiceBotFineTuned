@@ -106,6 +106,23 @@ def test_text_and_speech_losses_add():
     assert both == pytest.approx(lt + ls, rel=1e-4)
 
 
+def test_loss_finite_when_every_speech_target_is_in_the_prompt():
+    # clips no longer than the prompt: the prompt width covers every speech target. The kit's mean CE is NaN
+    # there (0 / 0); the loss must be the text CE alone.
+    b = _batch(prompt_width=6)
+    tm, sm = _masks(b, prompt_width=6)
+    bad_t = _logits(b["text_tokens"], b["text_token_lens"], tm, wrong={(0, 0)})
+    speech = _logits(b["speech_tokens"], b["speech_token_lens"], sm)
+    loss = tr.T3Loss(FakeT3(bad_t, speech), cond_cls=_cond)(**b)[0]
+    assert torch.isfinite(loss)
+    text_only = torch.nn.functional.cross_entropy(
+        bad_t[:, :-1, :].transpose(1, 2),
+        b["text_tokens"][:, 1:].masked_fill(
+            torch.arange(3)[None, :] >= (b["text_token_lens"][:, None] - 1), -100),
+        ignore_index=-100)
+    assert float(loss) == pytest.approx(float(text_only), rel=1e-5) and float(loss) > 1.0
+
+
 def test_gradient_checkpointing_reaches_tfmr_through_lora():
     pytest.importorskip("peft")
     from mlops_backend.lora import apply_lora, lora_settings
@@ -278,11 +295,73 @@ def test_init_from_final_of_lora_run_loads_plain_t3(run_dir):
     rd.init_dir.mkdir(parents=True, exist_ok=True)
     write_init_meta(rd.init_dir, backend="chatterbox", base_model=MODEL, method="lora", format="chatterbox-t3",
                     step=5)
+    (rd.init_dir / "t3_cfg.safetensors").write_bytes(b"")
     assert tr.start_weights(rd, _init(cfg, "chatterbox-t3")) == rd.init_dir / "t3_cfg.safetensors"
     write_init_meta(rd.init_dir, backend="chatterbox", base_model=MODEL, method="lora",
                     format="chatterbox-lora-adapter", step=5)
     with pytest.raises(ValueError, match="LoRA adapter"):
         tr.start_weights(rd, _init(cfg, "chatterbox-lora-adapter"))
+
+
+class _KitT3(nn.Module):
+    def __init__(self, hp):
+        super().__init__()
+        self.hp = hp
+        self.text_emb = nn.Embedding(3, 2)
+        self.head = nn.Linear(2, 2)
+
+
+def _fake_kit():
+    return types.SimpleNamespace(T3=_KitT3, T3Config=types.SimpleNamespace(english_only=lambda: "en"))
+
+
+def test_init_from_full_step_checkpoint_strips_wrapper_prefix(run_dir, monkeypatch):
+    """A full run's checkpoint-N/ (the Trainer's save of T3Loss: model.safetensors, keys `t3.`) as the init dir."""
+    from safetensors.torch import save_file
+
+    from app.core.backend_kit import write_init_meta
+
+    rd, cfg = _cfg(run_dir)
+    rd.init_dir.mkdir(parents=True, exist_ok=True)
+    write_init_meta(rd.init_dir, backend="chatterbox", base_model=MODEL, method="full", format="chatterbox-t3",
+                    step=10)
+    ref = _KitT3("en")
+    with torch.no_grad():
+        for p in ref.parameters():
+            p.uniform_()
+    save_file({f"t3.{k}": v.contiguous() for k, v in ref.state_dict().items()}, str(rd.init_dir / "model.safetensors"))
+    (rd.init_dir / "optimizer.pt").write_bytes(b"")
+    path = tr.start_weights(rd, _init(cfg, "chatterbox-t3"))
+    assert path == rd.init_dir / "model.safetensors"
+    monkeypatch.setattr(tr, "import_kit", _fake_kit)
+    t3 = tr.load_t3(path)
+    for k, v in ref.state_dict().items():
+        assert torch.equal(t3.state_dict()[k], v)
+
+
+def test_load_t3_plain_keys_strict(tmp_path, monkeypatch):
+    from safetensors.torch import save_file
+
+    monkeypatch.setattr(tr, "import_kit", _fake_kit)
+    sd = {k: v.contiguous() for k, v in _KitT3("en").state_dict().items()}
+    save_file(sd, str(tmp_path / "t3_cfg.safetensors"))
+    assert set(tr.load_t3(tmp_path / "t3_cfg.safetensors").state_dict()) == set(sd)
+    save_file({**sd, "extra.weight": torch.ones(1)}, str(tmp_path / "bad.safetensors"))
+    with pytest.raises(RuntimeError, match="extra.weight"):
+        tr.load_t3(tmp_path / "bad.safetensors")
+
+
+def test_init_dir_without_weights_names_the_dir(run_dir):
+    from app.core.backend_kit import write_init_meta
+
+    rd, cfg = _cfg(run_dir)
+    rd.init_dir.mkdir(parents=True, exist_ok=True)
+    write_init_meta(rd.init_dir, backend="chatterbox", base_model=MODEL, method="full", format="chatterbox-t3",
+                    step=10)
+    with pytest.raises(FileNotFoundError) as e:
+        tr.start_weights(rd, _init(cfg, "chatterbox-t3"))
+    assert str(rd.init_dir) in str(e.value)
+    assert "t3_cfg.safetensors" in str(e.value) and "model.safetensors" in str(e.value)
 
 
 def test_start_weights_base_without_init(run_dir, tmp_path, monkeypatch):
@@ -356,26 +435,56 @@ def test_lora_wrapper_built_before_resume(run_dir, tmp_path, monkeypatch):
 # ---- heavy (GPU VM only) -------------------------------------------------------------------------------------------
 
 @pytest.mark.heavy
-def test_train_20_steps_full_and_lora(run_dir):
+def test_train_20_steps_full_and_lora(run_dir, tmp_path):
+    """GPU VM only. Clips are 4.5 s so every item has speech targets past the 3 s prompt. Full: 20 steps, then a
+    warm start from its checkpoint-10 (model.safetensors, `t3.` keys). LoRA: 10 steps, then a resume to 20."""
+    import math
     import shutil
 
-    from app.core.backend_kit import Reporter
-    from app.core.contract import read_metrics
+    from app.core.backend_kit import Reporter, latest_checkpoint
+    from app.core.contract import InitRef, RunDir, read_metrics, write_config
 
     from mlops_backend import chatterbox as fam
 
+    def finite_val_loss(rd):
+        metrics, _ = read_metrics(rd)
+        val = [m.value for m in metrics if m.split == "val" and m.name == "loss"]
+        assert val and all(math.isfinite(v) for v in val), val
+
     for method in ("full", "lora"):
-        rd = run_dir("tts", MODEL, {"max_steps": 20, "save_steps": 10, "batch_size": 2, "grad_accum": 1,
-                                    "learning_rate": 1e-5}, method={"type": method}, texts=["আমি যাব"] * 4,
-                     seconds=1.5)
+        hp = {"max_steps": 20 if method == "full" else 10, "save_steps": 10 if method == "full" else 5,
+              "batch_size": 2, "grad_accum": 1, "learning_rate": 1e-5 if method == "full" else 1e-4}
+        rd = run_dir("tts", MODEL, hp, method={"type": method}, texts=["আমি যাব"] * 4, seconds=4.5)
         shutil.rmtree(rd.checkpoints_dir, ignore_errors=True)
         rd.metrics_path.unlink(missing_ok=True)
         cfg = read_config(rd)
         rep = Reporter(rd)
         assert fam.prepare(rd, cfg, rep) == 0
         assert fam.train(rd, cfg, rep) == 0
+        if method == "lora":
+            assert latest_checkpoint(rd).name == "checkpoint-10"
+            assert read_init_meta(rd.checkpoints_dir / "checkpoint-10")["format"] == "chatterbox-lora-adapter"
+            cfg2 = cfg.model_copy(update={"resume": True, "hparams": {**hp, "max_steps": 20}})
+            assert fam.train(rd, cfg2, rep) == 0  # continues from checkpoint-10, not from scratch
+            assert (rd.checkpoints_dir / "checkpoint-20" / ".complete").exists()
         final = rd.checkpoints_dir / "final"
         assert (final / ".complete").exists() and read_init_meta(final)["format"] == "chatterbox-t3"
+        assert read_init_meta(final)["step"] == 20
         assert (final / "adapter").is_dir() == (method == "lora")
-        metrics, _ = read_metrics(rd)
-        assert any(m.split == "val" and m.name == "loss" for m in metrics)
+        finite_val_loss(rd)
+
+        if method == "full":  # warm start from the full run's step checkpoint
+            rd2 = RunDir(tmp_path / "warm")
+            rd2.ensure()
+            rd2.init_dir.mkdir(parents=True, exist_ok=True)
+            src = rd.checkpoints_dir / "checkpoint-10"
+            for f in ("model.safetensors", "init_meta.json"):
+                shutil.copy2(src / f, rd2.init_dir / f)
+            cfg3 = cfg.model_copy(update={
+                "run_id": "r2", "resume": False, "hparams": {**hp, "max_steps": 5, "save_steps": 5},
+                "init_from": InitRef(path=str(rd2.init_dir), source_run="r1", checkpoint="checkpoint-10",
+                                     method="full", format="chatterbox-t3")})
+            write_config(rd2, cfg3)
+            shutil.copy2(rd.prepared_refs_path, rd2.prepared_refs_path)
+            assert fam.train(rd2, cfg3, Reporter(rd2)) == 0
+            assert (rd2.checkpoints_dir / "final" / ".complete").exists()

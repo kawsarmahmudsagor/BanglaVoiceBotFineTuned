@@ -23,7 +23,7 @@ from ..text import TEXT_FN_VERSION, chatterbox_text, oov_chars
 
 SAMPLE_RATE = 16000          # the kit's S3_SR: VE and the S3 tokenizer both take 16 kHz
 REF_SAMPLE_RATE = 24000      # refs/<speaker>.wav (the playground and eval load the reference at 24 kHz)
-MIN_SECONDS = 1.0
+MIN_SECONDS = 1.0             # below PROMPT_SECONDS anyway: clips up to 3 s are skipped (no speech target)
 MAX_SECONDS = 30             # 30 s ~ 750 speech tokens + stop: under the kit's 850 cap, so no target loses its stop
 PROMPT_SECONDS = 3.0         # the kit's prompt_duration: the clip's own first 3 s
 DEFAULT_MAX_TEXT_TOKENS = 254  # the kit's cap (max_text_len 256 minus SOT/EOT)
@@ -96,6 +96,8 @@ def _check(row: dict, seconds: float, vocab: frozenset[str]) -> tuple[str | None
         return f"duration {seconds:.1f} s < {MIN_SECONDS:.1f} s", ""
     if seconds > MAX_SECONDS:
         return f"duration {seconds:.1f} s > {MAX_SECONDS} s", ""
+    if seconds <= PROMPT_SECONDS:  # the prompt (first 3 s) masks every speech target of the clip
+        return f"duration {seconds:.1f} s <= {PROMPT_SECONDS:.1f} s prompt: no speech target", ""
     text = chatterbox_text(row["text"])
     if not text:
         return "empty text", ""

@@ -124,6 +124,12 @@ def _t3_loss_class():
     import torch.nn.functional as F
     from torch import nn
 
+    def _masked_ce(logits, labels):
+        # the kit's mean over valid targets (F.cross_entropy, reduction "mean"), but 0 instead of NaN when a batch
+        # has no valid target (e.g. every speech target inside the prompt width)
+        total = F.cross_entropy(logits, labels, ignore_index=IGNORE_ID, reduction="sum")
+        return total / (labels != IGNORE_ID).sum().clamp(min=1)
+
     class T3Loss(nn.Module):
         """The kit's ChatterboxTrainerWrapper (src/model.py:82-172) for the HF Trainer: forward returns
         (text CE + speech CE, None). `t3` may be the peft-wrapped T3. `cond_cls` defaults to the kit's T3Cond."""
@@ -155,14 +161,14 @@ def _t3_loss_class():
             mask_pad = pos >= (speech_token_lens[:, None] - 1)
             mask_prompt = pos < prompt_tokens.size(1)
             speech_labels = speech_labels.masked_fill(mask_pad | mask_prompt, IGNORE_ID)
-            loss_speech = F.cross_entropy(speech_logits, speech_labels, ignore_index=IGNORE_ID)
+            loss_speech = _masked_ce(speech_logits, speech_labels)
 
             # text (model.py:159-167)
             text_logits = out.text_logits[:, :-1, :].transpose(1, 2)
             text_labels = text_tokens[:, 1:]
             pos = torch.arange(text_labels.size(1), device=device)[None, :]
             text_labels = text_labels.masked_fill(pos >= (text_token_lens[:, None] - 1), IGNORE_ID)
-            loss_text = F.cross_entropy(text_logits, text_labels, ignore_index=IGNORE_ID)
+            loss_text = _masked_ce(text_logits, text_labels)
 
             return (loss_text + loss_speech, None)
 
@@ -178,20 +184,28 @@ def __getattr__(name: str):
 
 # ---- model files ---------------------------------------------------------------------------------------------------
 
+TRAINER_FILE = "model.safetensors"  # a step checkpoint's Trainer save of T3Loss: keys prefixed "t3."
+
+
 def load_t3(path: Path):
-    """T3 (T3Config.english_only(), 2,530 text tokens) with the weights of a plain T3 state dict (strict)."""
+    """T3 (T3Config.english_only(), 2,530 text tokens) with the weights of a plain T3 state dict, or of a full run's
+    step checkpoint (the Trainer's save of T3Loss, every key prefixed `t3.`: the prefix is stripped); strict."""
     from safetensors.torch import load_file
 
+    state = load_file(str(path))
+    if state and all(k.startswith("t3.") for k in state):
+        state = {k[len("t3."):]: v for k, v in state.items()}
     kit = import_kit()
     t3 = kit.T3(kit.T3Config.english_only())
-    t3.load_state_dict(load_file(str(path)), strict=True)
+    t3.load_state_dict(state, strict=True)
     return t3
 
 
 def start_weights(rd: RunDir, cfg: RunConfig) -> Path:
     """The T3 weights a run starts from: the warm-start init dir's t3_cfg.safetensors (a `chatterbox-t3` checkpoint,
-    e.g. any run's `final`) when `init_from` is set, else the base model's. A resume starts from the same weights
-    and the Trainer then loads its own checkpoint."""
+    e.g. any run's `final`) or, for a full run's step checkpoint (`checkpoint-N/`), its model.safetensors, when
+    `init_from` is set, else the base model's. A resume starts from the same weights and the Trainer then loads
+    its own checkpoint."""
     choice = init_source(cfg.model_copy(update={"resume": False}), rd)
     if choice is None:
         return base_dir() / T3_FILE
@@ -201,7 +215,10 @@ def start_weights(rd: RunDir, cfg: RunConfig) -> Path:
     if fmt != CKPT_FORMAT:
         raise ValueError(f"unsupported init checkpoint format '{fmt}' for backend {BACKEND}: only {CKPT_FORMAT} "
                          "checkpoints can be used")
-    return choice.path / T3_FILE
+    for name in (T3_FILE, TRAINER_FILE):
+        if (choice.path / name).is_file():
+            return choice.path / name
+    raise FileNotFoundError(f"init checkpoint {choice.path} has neither {T3_FILE} nor {TRAINER_FILE}")
 
 
 def method_type(cfg: RunConfig) -> str:

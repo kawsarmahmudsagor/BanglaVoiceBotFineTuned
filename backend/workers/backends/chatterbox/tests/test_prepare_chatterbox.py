@@ -15,7 +15,7 @@ VOCAB = frozenset("আমিযাব")
 KEYS = {"speech_tokens", "speaker_emb", "prompt_tokens", "text_tokens"}
 
 
-def row(sid="s", text="আমি যাব", path="/x/a.wav", speaker="a", dur=2.0):
+def row(sid="s", text="আমি যাব", path="/x/a.wav", speaker="a", dur=4.0):
     return {"sample_id": sid, "audio_path": path, "text": text, "speaker": speaker, "duration_s": dur}
 
 
@@ -33,7 +33,7 @@ def fake_extractor(n_text=5):
     return extract
 
 
-def build(vocab=VOCAB, cap=254, probe=lambda p: 2.0, extractor=None, rep=None):
+def build(vocab=VOCAB, cap=254, probe=lambda p: 4.0, extractor=None, rep=None):
     return build_chatterbox(vocab, cap, rep=rep, probe=probe, loader=loader,
                             extractor=extractor or fake_extractor())
 
@@ -53,7 +53,7 @@ def test_writes_pt_index_and_refs(tiny_tts_ds, tmp_path):
         assert set(d) == KEYS
     index = json.loads((out / "train" / "index.json").read_text(encoding="utf-8"))
     assert [e["sample_id"] for e in index] == ["t0", "t1", "t2"]
-    assert index[0] == {"sample_id": "t0", "speaker": "a", "text": chatterbox_text("আমি যাব"), "duration": 2.0}
+    assert index[0] == {"sample_id": "t0", "speaker": "a", "text": chatterbox_text("আমি যাব"), "duration": 4.0}
     assert (out / "val" / "t3.pt").is_file()
     for spk in ("a", "b"):
         assert sf.info(str(out / "refs" / f"{spk}.wav")).samplerate == 24000
@@ -62,11 +62,22 @@ def test_writes_pt_index_and_refs(tiny_tts_ds, tmp_path):
 
 def test_duration_bounds_skip(tmp_path):
     pytest.importorskip("torch")
-    probe = lambda p: {"/x/short.wav": 0.5, "/x/long.wav": 31.0}.get(p, 2.0)  # noqa: E731
+    probe = lambda p: {"/x/short.wav": 0.5, "/x/long.wav": 31.0}.get(p, 4.0)  # noqa: E731
     res = build(probe=probe)({"train": [row("ok"), row("s", path="/x/short.wav"), row("l", path="/x/long.wav")]},
                              tmp_path)
     assert res.counts["train"] == 1
     assert [s.reason for s in res.skipped] == ["duration 0.5 s < 1.0 s", "duration 31.0 s > 30 s"]
+
+
+def test_clip_within_prompt_skipped(tmp_path):
+    pytest.importorskip("torch")
+    probe = lambda p: {"/x/p3.wav": 3.0, "/x/p2.wav": 2.5, "/x/p31.wav": 3.1}.get(p, 4.0)  # noqa: E731
+    res = build(probe=probe)({"train": [row("ok"), row("a", path="/x/p3.wav"), row("b", path="/x/p2.wav"),
+                                        row("c", path="/x/p31.wav")]}, tmp_path)
+    assert res.counts["train"] == 2
+    assert [(s.sample_id, s.reason) for s in res.skipped] == [
+        ("a", "duration 3.0 s <= 3.0 s prompt: no speech target"),
+        ("b", "duration 2.5 s <= 3.0 s prompt: no speech target")]
 
 
 def test_oov_text_skipped(tmp_path):
@@ -103,7 +114,7 @@ def test_empty_text_and_undecodable_audio_skipped(tmp_path):
     def probe(p):
         if p == "/x/bad.wav":
             raise ValueError("boom")
-        return 2.0
+        return 4.0
 
     res = build(probe=probe)({"train": [row("ok"), row("e", text="  "), row("b", path="/x/bad.wav")]}, tmp_path)
     assert [(s.sample_id, s.reason) for s in res.skipped] == [
@@ -130,10 +141,10 @@ def test_empty_split_raises(tmp_path):
 
 def test_short_reference_warns(tmp_path, capsys):
     pytest.importorskip("torch")
-    build(probe=lambda p: 2.0)({"train": [row("a1"), row("a2", speaker="b")]}, tmp_path)
+    build(probe=lambda p: 4.0)({"train": [row("a1"), row("a2", speaker="b")]}, tmp_path)
     err = capsys.readouterr().err
-    assert "reference clip for speaker a is 2.0 s (< 5 s)" in err
-    assert "reference clip for speaker b is 2.0 s (< 5 s)" in err
+    assert "reference clip for speaker a is 4.0 s (< 5 s)" in err
+    assert "reference clip for speaker b is 4.0 s (< 5 s)" in err
 
 
 def test_long_reference_does_not_warn(tmp_path, capsys):
@@ -168,7 +179,7 @@ def _patch_family(monkeypatch, tmp_path):
     import mlops_backend.prepare.chatterbox as prep
 
     monkeypatch.setattr(prep, "make_extractor", lambda d: fake_extractor())
-    monkeypatch.setattr(prep, "probe_duration", lambda p: 2.0)  # the fixture clips are 0.5 s
+    monkeypatch.setattr(prep, "probe_duration", lambda p: 4.0)  # the fixture clips are 0.5 s
     return fam
 
 

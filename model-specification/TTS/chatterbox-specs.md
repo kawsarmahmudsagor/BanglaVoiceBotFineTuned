@@ -179,8 +179,9 @@ model speaks in that voice with no reference.
 
 ## Platform settings (backend `chatterbox`)
 
-- Prepare: 16 kHz mono clips of 1-30 s (30 s cap); the first 3 s of each clip is its voice prompt. Clips over the cap
-  or over `max_text_tokens` are skipped.
+- Prepare: 16 kHz mono clips over 3 s up to 30 s (30 s cap) train speech; the first 3 s of each clip is its voice
+  prompt, so clips of 3 s or less are skipped (no speech target). Clips over the cap or over `max_text_tokens` are
+  skipped.
 - `prepare.max_text_tokens`: default 254 (maximum 2046). The default suits studio sentences of 3-15 s; YouTube clips
   run up to 30 s and carry longer text, so raise it (up to 2046) or they are skipped.
 - Text: `chatterbox_text` is the one normalisation, used for training, eval and the playground worker.
