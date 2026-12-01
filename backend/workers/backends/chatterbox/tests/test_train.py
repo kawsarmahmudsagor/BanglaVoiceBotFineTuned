@@ -508,3 +508,40 @@ def test_resume_rng_state_loads(tmp_path):
     with rng_safe_globals():
         state = torch.load(f)
     assert state["numpy"][0] == "MT19937"
+
+
+# ---- loss parts logging ---------------------------------------------------------------------------------------------
+
+class _Rep:
+    def __init__(self):
+        self.rows = []
+
+    def metric(self, step, split, name, value):
+        self.rows.append((step, split, name, round(value, 4)))
+
+
+def test_loss_parts_logged_per_split():
+    """speech and text CE are logged apart (train at each log, val at each evaluate): the sum hides which one moves."""
+    b = _batch()
+    tm, sm = _masks(b)
+    bad_t = _logits(b["text_tokens"], b["text_token_lens"], tm, wrong={(0, 0)})
+    good_s = _logits(b["speech_tokens"], b["speech_token_lens"], sm)
+    model = tr.T3Loss(FakeT3(bad_t, good_s), cond_cls=_cond)
+    rep = _Rep()
+    cb = tr.loss_parts_callback(model, rep)
+    state = types.SimpleNamespace(global_step=7)
+    total = float(model(**b)[0]) + float(model(**b)[0])  # two micro-batches in train mode
+    cb.on_log(None, state, None, logs={"loss": total / 2})
+    rows = {(s, n): v for _, s, n, v in rep.rows}
+    assert rows[("train", "speech_loss")] < 1e-4
+    assert rows[("train", "text_loss")] == pytest.approx(total / 2, rel=1e-3)
+    model.eval()
+    model(**b)
+    cb.on_evaluate(None, state, None)
+    rows = {(s, n): v for _, s, n, v in rep.rows}
+    assert rows[("val", "text_loss")] == pytest.approx(total / 2, rel=1e-3) and ("val", "speech_loss") in rows
+    # buffers reset: a log with no forward since writes nothing new
+    n = len(rep.rows)
+    cb.on_log(None, state, None, logs={"loss": 1.0})
+    cb.on_evaluate(None, state, None)
+    assert len(rep.rows) == n

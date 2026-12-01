@@ -177,6 +177,19 @@ model speaks in that voice with no reference.
   checked).
 - Whether `punc_norm`'s `।.` ending matters for prosody.
 
+## Measured runs
+
+| Run | Recipe | Data | Method | Updates | Val loss (speech + text CE) |
+|---|---|---|---|---|---|
+| base | `BosonLab/chatterbox-bangla` | — | — | 0 | 9.04 (speech 5.79, text 3.25) |
+| `r-a06953c5` | `training-9-chatterbox-tts-farhan-v3-lora` | `tts-farhan-dataset@v3` | LoRA r 32, lr 1e-4, 16x2 | 560 (20 epochs, 12 min) | 5.60 at 100, then rising every save to 6.92 at 560 (speech 4.60, text 2.31) |
+
+Training-9 over-fitted after ~3.5 epochs: train loss 3.3 at the end, train text CE 0.10 (the 914 transcripts
+memorised), train speech CE 3.21 vs val 4.60. Base and final measured on 48 val + 48 train clips on CPU. For 2.45 h of
+one speaker, ~4 epochs is the right length (`training-10`). The loss is a sum of two cross-entropies: speech CE over
+6,561 S3 tokens at 25 Hz stays around 4-6 nats even for a good model, so judge the trend of val `speech_loss` (logged
+apart since 2026-12-01), not the absolute value.
+
 ## Platform settings (backend `chatterbox`)
 
 - Prepare: 16 kHz mono clips over 3 s up to `prepare.max_seconds` (default 40 s, max 60) train speech; the first 3 s of each clip is its voice

@@ -1,0 +1,51 @@
+# Chatterbox Bangla LoRA on Farhan's voice (tts-farhan-dataset@v3), short run. training-9 (r-a06953c5, 20 epochs,
+# 560 updates) over-fitted: val loss (speech + text CE) was 9.04 for the base model, 5.60 at update 100 (~3.5 epochs),
+# then rose every save to 6.92 at 560, while train loss fell to 3.3 (train text CE 0.10: transcripts memorised).
+# So: 4 epochs (~112 updates), a val point every 25 updates, speech_loss / text_loss logged apart. Watch val
+# speech_loss: if it is still falling at the end, the next run can take 5-6 epochs. Same LoRA settings as training-9.
+# Paste into Recipes > New (YAML).
+name: training-10-chatterbox-tts-farhan-v3-lora-e4
+task: tts
+backend: chatterbox
+base_model: BosonLab/chatterbox-bangla
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: tts-farhan-dataset@v3
+  eval: null                 # evaluation uses the dataset's own val split
+  split:
+    use_dataset_splits: true # keep v3's split: train 914 / val 54 / test 52
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: lora
+  lora:                      # the settled defaults (model-specification/TTS/chatterbox-specs.md)
+    r: 32
+    alpha: 64
+    dropout: 0.05
+    target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj, spkr_enc]
+    modules_to_save: []
+hparams:
+  learning_rate: 1.0e-04     # LoRA rate (full fine-tuning would use 1e-5); required, no default
+  epochs: 4                  # ~28 updates/epoch -> ~112 updates; training-9's val minimum was near update 100
+  batch_size: 16
+  grad_accum: 2              # effective batch 32, as BosonLab trained
+  warmup_steps: 10           # ~10% of the updates
+  cond_dropout: 0.2          # kit default: 20% of items train without speaker embedding / prompt
+  save_steps: 25             # val loss at 25, 50, 75, 100 and the end (112)
+  keep_checkpoints: 5        # all of them (~2 GB each), to compare or roll back
+  seed: 42
+  prepare:
+    max_text_tokens: 1024    # v3's longest label is ~354 tokens; 1024 leaves room (model limit 2046)
+    max_seconds: 40          # v3's clips are at most 15.3 s; the cap only matters for longer future data
+    max_skip_share: 0.1      # clips of 3 s or less are skipped by design (no speech target after the 3 s prompt):
+                             # 32 of 914 train (3.5%) and 4 of 54 val (7.4%), over the 5% default
+  eval:
+    baseline: true           # also scores the untouched BosonLab model on the same sentences and reference clip
+    max_samples: 20          # the backend's eval cap
+export:
+  - chatterbox-dir
+init_from: null

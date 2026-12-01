@@ -138,6 +138,12 @@ def _t3_loss_class():
             super().__init__()
             self.t3 = t3
             self.cond_cls = cond_cls if cond_cls is not None else import_kit().T3Cond
+            self._parts = {}  # "train" | "val" -> [speech CE sum, text CE sum, n] (detached; no GPU sync per step)
+
+        def pop_parts(self, split):
+            """Mean (speech CE, text CE) of the forwards in `split` since the last pop, or None; resets it."""
+            p = self._parts.pop(split, None)
+            return None if p is None else (float(p[0]) / p[2], float(p[1]) / p[2])
 
         def gradient_checkpointing_enable(self, gradient_checkpointing_kwargs=None):
             # T3.gradient_checkpointing_enable does the same; going to tfmr directly also works through peft's
@@ -170,6 +176,10 @@ def _t3_loss_class():
             text_labels = text_labels.masked_fill(pos >= (text_token_lens[:, None] - 1), IGNORE_ID)
             loss_text = _masked_ce(text_logits, text_labels)
 
+            p = self._parts.setdefault("train" if self.training else "val", [0.0, 0.0, 0])
+            p[0] = p[0] + loss_speech.detach()
+            p[1] = p[1] + loss_text.detach()
+            p[2] += 1
             return (loss_text + loss_speech, None)
 
     T3Loss.__module__ = __name__
@@ -333,6 +343,28 @@ def rng_safe_globals():
         [np._core.multiarray._reconstruct, np.ndarray, np.dtype, type(np.dtype(np.uint32))])
 
 
+def loss_parts_callback(model, rep):
+    """TrainerCallback writing train/val `speech_loss` and `text_loss` next to the summed `loss`. The text CE is
+    an auxiliary that falls to ~0 once the transcripts are memorised; the speech CE is what the voice depends on."""
+    from transformers import TrainerCallback
+
+    class LossParts(TrainerCallback):
+        def _emit(self, step, split):
+            parts = model.pop_parts(split)
+            if parts is not None:
+                rep.metric(step, split, "speech_loss", parts[0])
+                rep.metric(step, split, "text_loss", parts[1])
+
+        def on_log(self, args, state, control, logs=None, **kwargs):
+            if logs and "loss" in logs:
+                self._emit(state.global_step, "train")
+
+        def on_evaluate(self, args, state, control, **kwargs):
+            self._emit(state.global_step, "val")
+
+    return LossParts()
+
+
 def train_chatterbox(rd: RunDir, cfg: RunConfig, rep) -> int:
     """0 = finished (`final/` complete), 143 = stopped early (a complete checkpoint was saved; resume continues)."""
     from app.core.backend_kit.hf import MetaContractCallback
@@ -362,11 +394,13 @@ def train_chatterbox(rd: RunDir, cfg: RunConfig, rep) -> int:
     if len(val_ds) == 0:
         args["eval_strategy"] = "no"
         val_ds = None
+    loss_model = _t3_loss_class()(model_t3)
     trainer = Trainer(
-        model=_t3_loss_class()(model_t3), args=TrainingArguments(**args), train_dataset=train_ds,
+        model=loss_model, args=TrainingArguments(**args), train_dataset=train_ds,
         eval_dataset=val_ds, data_collator=collate,
         callbacks=[MetaContractCallback(rep, stop, NanGuard(), train_total_steps(cfg, rd),
-                                        lambda d, step: write_ckpt_meta(d, cfg, step))],
+                                        lambda d, step: write_ckpt_meta(d, cfg, step)),
+                   loss_parts_callback(loss_model, rep)],
     )
     last = latest_checkpoint(rd) if cfg.resume else None
     with rng_safe_globals():  # resume reloads checkpoint-N/rng_state.pth
