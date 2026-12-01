@@ -1,9 +1,11 @@
 """code_dir() asks the hub for every kit source file (no download here)."""
 from fnmatch import fnmatch
 
+import pytest
+
 
 def test_code_dir_patterns_cover_src_root_and_nested(monkeypatch, tmp_path):
-    import huggingface_hub
+    huggingface_hub = pytest.importorskip("huggingface_hub")
 
     import mlops_backend.code as code
 
