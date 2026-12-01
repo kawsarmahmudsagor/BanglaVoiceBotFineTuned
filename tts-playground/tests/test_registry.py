@@ -55,6 +55,20 @@ def test_registry_lists_base_then_tts_runs(runs):
                           "FT · IndicF5 (ai4bharat) · data farhan · r-1 · f5-ckpt export, eval CER 4.1%"]
 
 
+def test_chatterbox_run_export_listed(runs):
+    r6 = runs / "r-6"
+    _w(r6 / "config.json", json.dumps({"task": "tts", "backend": "chatterbox", "base_model": "BosonLab/chatterbox-bangla",
+                                        "datasets": {"train": {"name": "farhan"}}}))
+    _w(r6 / "export" / "manifest.json", json.dumps({"artifacts": [{"format": "chatterbox-dir", "path": "chatterbox-dir",
+                                                                    "serve_with": "chatterbox"}]}))
+    _w(r6 / "export" / "chatterbox-dir" / "t3_cfg.safetensors")
+    _w(r6 / "export" / "chatterbox-dir" / "refs" / "a.wav")
+    _w(r6 / "export" / "chatterbox-dir" / "refs" / "a.txt", "hello")
+    e = next(e for e in registry(runs) if e.run == "r-6")
+    assert e.family == "chatterbox" and e.ckpt == str(r6 / "export" / "chatterbox-dir")
+    assert [r.label for r in refs_for(e, [e])[:1]] == ["Dataset voice · a (farhan)"]
+
+
 def test_registry_skips_broken_runs(runs):
     assert not any(e.run in ("r-3", "r-4", "r-5") for e in registry(runs))
 

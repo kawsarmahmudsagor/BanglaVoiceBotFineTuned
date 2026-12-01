@@ -16,7 +16,10 @@ from .models import ModelVersion, RecipeVersion, Run
 
 FAKE_PAIRS = INIT_METHOD_PAIRS | {("none", "none")}  # the fake backend has method type "none"
 # init_meta formats a new run cannot start from, with the reason (completes "checkpoint '<name>' ...")
-UNSTARTABLE_FORMATS = {"cosyvoice-component": "is a single CosyVoice component; use 'final'"}
+UNSTARTABLE_FORMATS = {
+    "cosyvoice-component": "is a single CosyVoice component; use 'final'",
+    "chatterbox-lora-adapter": "is a LoRA adapter checkpoint; use 'final'",
+}
 
 
 async def resolve_init(
