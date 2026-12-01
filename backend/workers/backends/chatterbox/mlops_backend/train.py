@@ -320,6 +320,19 @@ def train_device() -> str:
 
 # ---- train ---------------------------------------------------------------------------------------------------------
 
+def rng_safe_globals():
+    """Context in which a bare torch.load accepts the numpy RNG state of a Trainer checkpoint (rng_state.pth).
+
+    transformers 4.46 calls torch.load(rng_file) without weights_only; torch >= 2.6 defaults to weights_only=True and
+    refuses the numpy arrays in it, so resume_from_checkpoint failed. Allowlists only numpy's array/dtype rebuilders.
+    """
+    import numpy as np
+    import torch
+
+    return torch.serialization.safe_globals(
+        [np._core.multiarray._reconstruct, np.ndarray, np.dtype, type(np.dtype(np.uint32))])
+
+
 def train_chatterbox(rd: RunDir, cfg: RunConfig, rep) -> int:
     """0 = finished (`final/` complete), 143 = stopped early (a complete checkpoint was saved; resume continues)."""
     from app.core.backend_kit.hf import MetaContractCallback
@@ -356,7 +369,8 @@ def train_chatterbox(rd: RunDir, cfg: RunConfig, rep) -> int:
                                         lambda d, step: write_ckpt_meta(d, cfg, step))],
     )
     last = latest_checkpoint(rd) if cfg.resume else None
-    trainer.train(resume_from_checkpoint=str(last) if last else None)
+    with rng_safe_globals():  # resume reloads checkpoint-N/rng_state.pth
+        trainer.train(resume_from_checkpoint=str(last) if last else None)
     if stopped_early(stop, trainer):
         return 143
     step = int(trainer.state.global_step)

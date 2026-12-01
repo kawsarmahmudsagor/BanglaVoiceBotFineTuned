@@ -488,3 +488,23 @@ def test_train_20_steps_full_and_lora(run_dir, tmp_path):
             shutil.copy2(rd.prepared_refs_path, rd2.prepared_refs_path)
             assert fam.train(rd2, cfg3, Reporter(rd2)) == 0
             assert (rd2.checkpoints_dir / "final" / ".complete").exists()
+
+
+def test_resume_rng_state_loads(tmp_path):
+    """transformers 4.46 reloads checkpoint-N/rng_state.pth with a bare torch.load; torch >= 2.6 defaults to
+    weights_only=True, which rejects the numpy RNG state the Trainer saved (VM failure 2026-12-01)."""
+    torch = pytest.importorskip("torch")
+    import pickle
+    import random as pyrandom
+
+    import numpy as np
+
+    from mlops_backend.train import rng_safe_globals
+
+    f = tmp_path / "rng_state.pth"
+    torch.save({"python": pyrandom.getstate(), "numpy": np.random.get_state(), "cpu": torch.random.get_rng_state()}, f)
+    with pytest.raises(pickle.UnpicklingError):
+        torch.load(f)
+    with rng_safe_globals():
+        state = torch.load(f)
+    assert state["numpy"][0] == "MT19937"
