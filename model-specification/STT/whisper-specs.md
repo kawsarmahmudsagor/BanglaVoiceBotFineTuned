@@ -308,6 +308,26 @@ needed later.
 | 25 s joined clips | 0.30 s, sentences missing | 0.89 s, complete | 3 windows retried |
 | 18.4 s turn, stock cap 224, 30 s window | cut at 224 tokens | 0.64 s, complete | retry on token cap |
 
+## cuBLAS load order on the VM
+
+ctranslate2 (faster-whisper) dlopens `libcublas.so.12` through the system loader. On the VM that finds the Ubuntu
+`nvidia-cuda-toolkit` cuBLAS, CUDA 12.0, which has no RTX 5090 (sm_120) kernels. If torch (cu128) is imported first,
+it has already loaded the venv's `nvidia/cublas/lib/libcublas*.so.12` and ctranslate2 reuses that one.
+
+Measured on the VM (r-5af3e11f, one 10 s Bangla window):
+
+| Decode | System cuBLAS (torch not imported first) | Venv cuBLAS (`import torch` first) |
+|---|---|---|
+| beam 5, float16 | 2.02 s | 0.356 s |
+| greedy, float16 | 0.34 s | 0.29 s |
+| int8_float16 | fails: `CUBLAS_STATUS_NOT_SUPPORTED` | works |
+
+Rule: import torch before faster_whisper or ctranslate2 in every process that decodes (Linux). The voice agent does
+it explicitly in `voicebot.bn.whisper_fixes.load_torch_first` (called by `voicebot.stt` at import, by
+`whisper_fixes.install` and by the CT2 conversion). stt-playground has the same exposure and is not fixed yet. Check
+a running process: `grep libcublas /proc/<pid>/maps` must show the venv's `nvidia/cublas/lib`, not
+`/usr/lib/x86_64-linux-gnu`.
+
 ## Longer term: training
 
 - **Long clips (optional, fixes P2 at the source).** Join 2 to 4 same-speaker clips into 10 to 25 s training

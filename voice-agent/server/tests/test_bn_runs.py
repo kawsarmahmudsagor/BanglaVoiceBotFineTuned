@@ -170,8 +170,7 @@ def test_ensure_ct2_converts_once(tmp_path):
     first = ensure_ct2("mozilla-ai/whisper-large-v3-turbo-bn", cache, converter=FakeConverter)
     second = ensure_ct2("mozilla-ai/whisper-large-v3-turbo-bn", cache, converter=FakeConverter)
     assert first == second and Path(first).parent == cache and (Path(first) / "model.bin").exists()
-    assert FakeConverter.calls == [("mozilla-ai/whisper-large-v3-turbo-bn", ["tokenizer.json", "preprocessor_config.json"],
-                                    "float16", True)]
+    assert FakeConverter.calls == [("mozilla-ai/whisper-large-v3-turbo-bn", ["preprocessor_config.json"], "float16", True)]
     assert not list(cache.glob("*.part"))
 
 
@@ -179,3 +178,60 @@ def test_ensure_ct2_converts_a_transformers_dir(tmp_path):
     d = tmp_path / "hf"; d.mkdir(); (d / "config.json").write_text("{}")
     out = ensure_ct2(str(d), tmp_path / "cache", converter=FakeConverter)
     assert out != str(d) and (Path(out) / "model.bin").exists() and len(FakeConverter.calls) == 1
+
+
+def test_ensure_ct2_reconverts_a_retrained_dir_at_the_same_path(tmp_path):
+    import os
+    d = tmp_path / "hf"; d.mkdir(); (d / "model.safetensors").write_bytes(b"v1")
+    first = ensure_ct2(str(d), tmp_path / "cache", converter=FakeConverter)
+    assert ensure_ct2(str(d), tmp_path / "cache", converter=FakeConverter) == first and len(FakeConverter.calls) == 1
+    (d / "model.safetensors").write_bytes(b"v2 retrained")
+    st = (d / "model.safetensors").stat(); os.utime(d / "model.safetensors", ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    second = ensure_ct2(str(d), tmp_path / "cache", converter=FakeConverter)
+    assert second != first and len(FakeConverter.calls) == 2
+
+
+def test_ensure_ct2_concurrent_conversions_use_their_own_part_dirs(tmp_path):
+    import threading
+    parts, both_in, lock = [], threading.Barrier(2, timeout=5), threading.Lock()
+
+    class Slow(FakeConverter):
+        def convert(self, out, quantization, force):
+            with lock:
+                parts.append(out)
+            both_in.wait()   # both conversions run at once
+            super().convert(out, quantization, force)
+
+    results = []
+    ts = [threading.Thread(target=lambda: results.append(ensure_ct2("org/model", tmp_path / "cache", converter=Slow)))
+          for _ in range(2)]
+    for t in ts: t.start()
+    for t in ts: t.join(10)
+    assert len(set(parts)) == 2 and len(results) == 2 and results[0] == results[1]
+    assert (Path(results[0]) / "model.bin").exists() and not list((tmp_path / "cache").glob("*.part"))
+
+
+def test_ensure_ct2_source_without_tokenizer_json(tmp_path, monkeypatch):
+    """A repo with vocab.json/merges.txt only: the converter is never asked to copy tokenizer.json (it would raise
+    before converting) and tokenizer.json is written from the model's tokenizer afterwards."""
+    from voicebot.bn import ct2
+    d = tmp_path / "hf"; d.mkdir()
+    for f in ("config.json", "vocab.json", "merges.txt", "preprocessor_config.json"):
+        (d / f).write_text("{}")
+
+    class Strict(FakeConverter):
+        def __init__(self, model, copy_files):
+            missing = [f for f in copy_files if not (Path(model) / f).exists()]
+            if missing:
+                raise ValueError(f"File {missing[0]} does not exist in model {model}")
+            super().__init__(model, copy_files)
+
+        def convert(self, out, quantization, force):
+            FakeConverter.calls.append((self.model, self.copy_files, quantization, force))
+            Path(out).mkdir(parents=True)
+            (Path(out) / "model.bin").write_bytes(b"x")   # no tokenizer.json, like the real converter here
+
+    saved = []
+    monkeypatch.setattr(ct2, "_save_tokenizer", lambda model, path: (saved.append(model), path.write_text("{}")))
+    out = ensure_ct2(str(d), tmp_path / "cache", converter=Strict)
+    assert saved == [str(d)] and (Path(out) / "tokenizer.json").exists() and (Path(out) / "model.bin").exists()

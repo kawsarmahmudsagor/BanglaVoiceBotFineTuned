@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import importlib.util
+import logging
+import multiprocessing
 import os
 import sys
 from pathlib import Path
@@ -10,12 +12,28 @@ from typing import Callable
 from voicebot.bn import whisper_fixes
 from voicebot.config import REPO_ROOT, Settings
 
+log = logging.getLogger(__name__)
+
+
+def install_whisper_fixes(install: Callable[[], None] = whisper_fixes.install,
+                          is_parent: Callable[[], bool] = lambda: multiprocessing.parent_process() is None) -> bool:
+    """whisper_fixes.install(); False when faster-whisper cannot be imported. The server process logs that as a warning
+    (without the runtime extra it is expected, and preflight refuses to build a recorder; with it, the install is
+    broken); a spawned STT child does not repeat it."""
+    try:
+        install()
+    except ImportError as e:
+        if is_parent():
+            log.warning("Bangla Whisper fixes not installed: faster-whisper could not be imported (%s)", e)
+        return False
+    return True
+
+
 # RealtimeSTT transcribes in a worker (a thread on Linux, a spawned child process on Windows that re-imports this
-# module): patch faster-whisper here, at import, so both see it.
-try:
-    whisper_fixes.install()
-except ImportError:  # faster-whisper absent (no runtime extra): preflight reports it when a recorder is built
-    pass
+# module): patch faster-whisper here, at import, so both see it. On Linux torch is imported first, before
+# faster_whisper/ctranslate2, so ctranslate2 uses the venv's cuBLAS (whisper_fixes.load_torch_first explains why).
+whisper_fixes.load_torch_first()
+install_whisper_fixes()
 
 
 def _torch_dir() -> Path | None:

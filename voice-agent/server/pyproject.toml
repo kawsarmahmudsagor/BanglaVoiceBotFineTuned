@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "voicebot"
 version = "0.1.0"
-description = "Local voice bot: RealtimeSTT + Qwen3.5-9B + Kokoro TTS"
+description = "Local Bangla voice bot: RealtimeSTT (Whisper) + Qwen3.5-9B + IndicF5/Chatterbox/CosyVoice TTS workers"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi",
@@ -20,7 +20,13 @@ dependencies = [
 [project.optional-dependencies]
 transformers = ["transformers", "accelerate", "bitsandbytes>=0.45"]
 dev = ["pytest", "httpx"]
-runtime = ["RealtimeSTT[faster-whisper]", "RealtimeTTS[minimal]", "faster-whisper==1.2.1", "ctranslate2==4.9.1", "pyaudio>=0.2.14", "soundfile"]
+# av<19: faster-whisper 1.2.1's decode_audio calls av.open(..., metadata_errors="ignore"), which PyAV 19 rejects
+# (TypeError); 15.1-18.0 accept it (checked by opening a WAV with each).
+runtime = ["RealtimeSTT[faster-whisper]", "RealtimeTTS[minimal]", "faster-whisper==1.2.1", "ctranslate2==4.9.1", "av>=11,<19", "pyaudio>=0.2.14", "soundfile",
+           # RealtimeSTT pulls torchaudio; unpinned it resolves to a build for another torch/CUDA (2.11: CUDA 13,
+           # libcudart.so.13 missing on the VM) and transformers' torchaudio import then fails. Matches setup_venv.sh,
+           # which installs both from the cu128 index.
+           "torch==2.7.1", "torchaudio==2.7.1"]
 rag = ["chromadb", "sentence-transformers", "pypdf", "python-docx"]
 diarization = ["transformers==5.23.0", "accelerate"]
 

@@ -18,8 +18,11 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
+import importlib
 import json
+import logging
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -37,6 +40,28 @@ GAP_SPLIT_S = 0.2
 MIN_RETRY_AUDIO_S = 2.5  # shorter windows can legitimately hold one or two words
 MAX_COMPRESSION = 2.4  # faster-whisper's own repetition threshold
 WINDOWS_LOG = Path(__file__).resolve().parents[3] / "logs" / "stt_windows.jsonl"
+
+log = logging.getLogger(__name__)
+
+
+def load_torch_first(platform: str | None = None, import_module=importlib.import_module) -> bool:
+    """On Linux, import torch before faster_whisper / ctranslate2 is imported; True when torch was imported here.
+
+    Why: ctranslate2 dlopens libcublas.so.12 through the system loader. On the VM that finds the Ubuntu
+    nvidia-cuda-toolkit cuBLAS (CUDA 12.0), which has no RTX 5090 (sm_120) kernels: a 10 s Bangla window with beam 5
+    decoded in 2.02 s instead of 0.356 s, and int8_float16 failed with CUBLAS_STATUS_NOT_SUPPORTED. Importing torch
+    (cu128) first preloads the venv's nvidia/cublas/lib/libcublas*.so.12, which ctranslate2 then reuses. Done here
+    explicitly so it never depends on import order elsewhere. Windows finds cuBLAS through stt.expose_cuda_dlls."""
+    if (platform or sys.platform) != "linux":
+        return False
+    if "ctranslate2" in sys.modules and "torch" not in sys.modules:
+        log.warning("ctranslate2 was imported before torch: it may use the system cuBLAS (slow or unsupported on "
+                    "sm_120); see whisper_fixes.load_torch_first")
+    try:
+        import_module("torch")
+    except ImportError:
+        return False
+    return True
 
 
 def recorder_kwargs(entry) -> dict:
@@ -253,6 +278,7 @@ def _log(audio, windows, forced, segs, retries, token_cap):
 def install() -> None:
     """P1 + P2-P5: raise WhisperModel.max_length and route BatchedInferencePipeline.transcribe(vad_filter=True)
     through transcribe(). Idempotent."""
+    load_torch_first()   # before faster_whisper loads ctranslate2: the venv's cuBLAS, not the system one (Linux)
     import faster_whisper
 
     model_cls, pipe_cls = faster_whisper.WhisperModel, faster_whisper.BatchedInferencePipeline
