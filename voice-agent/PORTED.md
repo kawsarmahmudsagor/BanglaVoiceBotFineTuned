@@ -65,3 +65,10 @@
 | server/tests/test_config.py, test_llama_server.py, test_rag_service.py, test_rag_embedders.py, web/src/devProxy.test.ts | expected values follow the new defaults (ports, container name, Bangla prompt, bge-m3) | defaults changed |
 | server/tests/test_models.py, test_session.py | `Settings.load` gets `STT_FINAL=whisper-small-en`, `TTS_MODEL=kokoro` | they use the English fixture pool; startup slugs must be in it |
 | server/tests/test_bn_catalog_wiring.py::test_rescan_endpoint | passes `VOICE_RUNS_ROOT` through `Settings.load(env=...)` instead of monkeypatching os.environ | runs root is a setting now |
+| web/src/protocol.ts | `CatalogEntry.family`, `TtsRef`, `Defaults.tts_ref` / `nfe_step`, `ServerConfig.unsupported` | the catalog already carries family (asdict of Entry); the config carries the refusal reasons (Task 8) |
+| web/src/state.ts | on `config`, `settings.tts_ref` / `nfe_step` follow the server like the barge-in settings | they belong to the TTS model in use, so a model switch must replace them |
+| web/src/components/SettingsPanel.tsx | "Reference voice" select, "F5 steps" input (family f5 only), "Rescan runs" button; `words` barge-in option and word-alignment toggle disabled with `config.unsupported` reason as title; new optional props `ttsRefs`, `onRescan` | Bangla TTS controls; features refused for Bangla (Task 8) |
+| web/src/App.tsx | fetches `/api/tts/refs` when the TTS model changes; rescan dispatches the returned catalog | wires the new SettingsPanel props |
+| web/src/tts.ts (new) | `fetchTtsRefs`, `rescanCatalog`, `NFE_MIN/NFE_MAX` | small API helpers, testable with a fake fetch |
+| web/src/styles.css, web/src/call/call.css, web/index.html, web/call.html | `Noto Sans Bengali` in the font chains; Google Fonts link in both pages; number-input style | Bangla script rendering |
+| web/src/components/SettingsPanel.test.tsx | new tests for the Bangla controls, refusal titles, rescan, refs | Task 8 |

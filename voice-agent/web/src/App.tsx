@@ -6,6 +6,9 @@ import { RagPanel } from "./components/RagPanel";
 import { SystemPromptPanel } from "./components/SystemPromptPanel";
 import { Tabs } from "./components/Tabs";
 import { deleteDocument, ragLocked, reindexAll, uploadDocuments } from "./rag";
+import { fetchTtsRefs, rescanCatalog } from "./tts";
+import type { TtsRef } from "./protocol";
+import { useEffect, useState } from "react";
 import { useVoiceSession } from "./session/useVoiceSession";
 import type { AppState } from "./state";
 
@@ -30,6 +33,18 @@ export default function App() {
   const onSelectModel = session.selectModel;
   const onUpdateRag = session.updateRag;
 
+  const [ttsRefs, setTtsRefs] = useState<TtsRef[]>([]);
+  const tts = state.config?.tts;
+  useEffect(() => {
+    if (!tts || state.switching === "tts") return;
+    let live = true;
+    fetchTtsRefs(tts).then(r => { if (live) setTtsRefs(r); }, () => { if (live) setTtsRefs([]); });
+    return () => { live = false; };
+  }, [tts, state.switching]);
+  const onRescan = () => void rescanCatalog()
+    .then(entries => dispatch({ kind: "server", event: { type: "catalog", entries } }))
+    .catch(err => dispatch({ kind: "error", message: err instanceof Error ? err.message : String(err) }));
+
   const reportRagError = (err: unknown) =>
     dispatch({ kind: "error", message: err instanceof Error ? err.message : String(err) });
 
@@ -48,7 +63,8 @@ export default function App() {
         <div className="app">
           <SettingsPanel config={state.config} settings={state.settings} onChange={onSettingsChange}
             catalog={state.catalog} switching={state.switching} status={state.status} onSelectModel={onSelectModel}
-            wordAlign={state.wordAlign} diarization={state.diarization} />
+            wordAlign={state.wordAlign} diarization={state.diarization}
+            ttsRefs={ttsRefs} onRescan={onRescan} />
           <main className="main">
             <ChatTranscript messages={state.messages} partial={state.partial} />
             <div className="dock">

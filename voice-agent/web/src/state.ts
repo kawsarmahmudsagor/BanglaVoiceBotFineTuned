@@ -93,6 +93,9 @@ function applyServer(state: AppState, e: ServerEvent): AppState {
       const barge: Partial<Defaults> = {};
       if (config.defaults.barge_in_mode !== undefined) barge.barge_in_mode = config.defaults.barge_in_mode;
       if (config.defaults.barge_in_min_ms !== undefined) barge.barge_in_min_ms = config.defaults.barge_in_min_ms;
+      // The reference voice and F5 steps belong to the TTS model in use, so they follow the server too.
+      if (config.defaults.tts_ref !== undefined) barge.tts_ref = config.defaults.tts_ref;
+      if (config.defaults.nfe_step !== undefined) barge.nfe_step = config.defaults.nfe_step;
       const settings = state.settings ? { ...state.settings, ...barge } : { ...config.defaults };
       return { ...state, config, wordAlign, diarization, settings };
     }

@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SettingsPanel } from "./SettingsPanel";
-import type { Defaults, ServerConfig } from "../protocol";
+import type { Defaults, ServerConfig, CatalogEntry, TtsRef } from "../protocol";
+import { reducer, initialState } from "../state";
+import { rescanCatalog, fetchTtsRefs } from "../tts";
+import type { ReactElement } from "react";
 
 const baseDefaults: Defaults = { system_prompt: "", temperature: 0.7, top_p: 0.9, max_tokens: 256, voice: "v", rag_template: "" };
 const noop = () => {};
@@ -38,5 +41,86 @@ describe("SettingsPanel barge-in", () => {
   });
   it("hides the barge-in controls for an older server", () => {
     expect(render({}, {})).not.toContain('id="barge-in"');
+  });
+});
+
+const e = (slug: string, kind: "stt" | "tts", family?: string): CatalogEntry =>
+  ({ slug, kind, role: kind === "stt" ? "final" : null, device: "cuda", vram_mb: 100, runtime: "worker", streaming: false, family });
+const catalog = [e("w", "stt"), e("f5-run", "tts", "f5"), e("cb-run", "tts", "chatterbox")];
+const refs: TtsRef[] = [{ id: "a", label: "Voice A" }, { id: "b", label: "Voice B" }];
+const UNSUP = { word_align: "word alignment does not support Bangla script", barge_in_words: "words barge-in needs realtime STT" };
+
+/** The panel's element tree with hookless function components expanded, so handlers can be reached without a DOM. */
+function expand(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(expand);
+  if (!node || typeof node !== "object" || !("type" in node)) return node;
+  const el = node as ReactElement<{ children?: unknown }>;
+  if (typeof el.type === "function") return expand((el.type as (p: unknown) => unknown)(el.props));
+  return { ...el, props: { ...el.props, children: expand(el.props.children) } };
+}
+function find(node: unknown, pred: (p: Record<string, unknown>, type: unknown) => boolean): Record<string, any> | null {
+  if (Array.isArray(node)) { for (const n of node) { const r = find(n, pred); if (r) return r; } return null; }
+  if (!node || typeof node !== "object" || !("props" in node)) return null;
+  const el = node as ReactElement<Record<string, unknown>>;
+  if (pred(el.props, el.type)) return el.props;
+  return find(el.props.children, pred);
+}
+
+function panel(tts: string, patch: Partial<ServerConfig>, onChange: (p: Partial<Defaults>) => void, onRescan = noop) {
+  const defaults: Defaults = { ...baseDefaults, tts_ref: "a", nfe_step: 32 };
+  const config: ServerConfig = { llm_backend: "llamacpp", audio_io: "browser", model_label: "m", voices: ["v"], output_format: null,
+    defaults, stt_final: "w", tts, ...patch };
+  return SettingsPanel({ config, settings: defaults, onChange, catalog, switching: null, status: "idle", onSelectModel: noop,
+    wordAlign: { state: "off", message: null }, diarization: { state: "off", message: null }, ttsRefs: refs, onRescan });
+}
+
+describe("SettingsPanel Bangla TTS controls", () => {
+  it("lists reference voices for the TTS model and sends tts_ref", () => {
+    const sent: Partial<Defaults>[] = [];
+    const tree = expand(panel("f5-run", {}, p => sent.push(p)));
+    const sel = find(tree, p => p.id === "tts-ref")!;
+    expect((sel.children as ReactElement[]).map(o => o.props.children)).toEqual(["Voice A", "Voice B"]);
+    expect(sel.value).toBe("a");
+    sel.onChange({ target: { value: "b" } });
+    expect(sent).toEqual([{ tts_ref: "b" }]);
+  });
+  it("shows F5 steps only for f5 models and sends nfe_step", () => {
+    expect(find(expand(panel("cb-run", {}, noop)), p => p.id === "nfe-step")).toBeNull();
+    const sent: Partial<Defaults>[] = [];
+    const inp = find(expand(panel("f5-run", {}, p => sent.push(p))), p => p.id === "nfe-step")!;
+    expect([inp.min, inp.max]).toEqual([8, 64]);
+    inp.onChange({ target: { value: "20" } });
+    inp.onChange({ target: { value: "4" } });
+    inp.onChange({ target: { value: "65" } });
+    expect(sent).toEqual([{ nfe_step: 20 }]);
+  });
+  it("rescan replaces the model lists", async () => {
+    let clicked = 0;
+    find(expand(panel("f5-run", {}, noop, () => { clicked++; })), p => p.id === "rescan")!.onClick();
+    expect(clicked).toBe(1);
+    const fresh = [e("w", "stt"), e("new-run", "tts", "f5")];
+    const calls: [string, unknown][] = [];
+    const f = (async (url: string, init?: unknown) => { calls.push([url, init]); return { ok: true, json: async () => fresh }; }) as unknown as typeof fetch;
+    const got = await rescanCatalog(f);
+    expect(calls).toEqual([["/api/catalog/rescan", { method: "POST" }]]);
+    const next = reducer({ ...initialState, catalog }, { kind: "server", event: { type: "catalog", entries: got } });
+    expect(next.catalog.map(x => x.slug)).toEqual(["w", "new-run"]);
+  });
+  it("fetches the reference voices of the model", async () => {
+    const f = (async (url: string) => ({ ok: true, json: async () => (url.endsWith("slug=f5%2Drun") || url.includes("slug=f5-run") ? refs : []) })) as unknown as typeof fetch;
+    expect(await fetchTtsRefs("f5-run", f)).toEqual(refs);
+  });
+  it("disables words barge-in and word alignment with the reason", () => {
+    const html = render({ unsupported: UNSUP, barge_words_available: true }, { word_align: false, barge_in_mode: "onset", barge_in_min_ms: 200 });
+    expect(html).toMatch(/<option value="words" disabled="" title="words barge-in needs realtime STT">/);
+    expect(html).toContain('title="word alignment does not support Bangla script"');
+    expect(html).toMatch(/<input type="checkbox"[^>]*disabled/);
+  });
+  it("keeps the reference voice in step with the server's defaults", () => {
+    const cfg = (ref: string): ServerConfig => ({ llm_backend: "llamacpp", audio_io: "browser", model_label: "m", voices: [], output_format: null,
+      defaults: { ...baseDefaults, tts_ref: ref, nfe_step: 32 } });
+    let s = reducer(initialState, { kind: "server", event: { type: "config", ...cfg("a") } });
+    s = reducer(s, { kind: "server", event: { type: "config", ...cfg("z") } });
+    expect(s.settings?.tts_ref).toBe("z");
   });
 });

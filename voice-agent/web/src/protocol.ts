@@ -8,15 +8,22 @@ export interface Defaults { system_prompt: string; temperature: number; top_p: n
   /** Forced word alignment for TTS engines without word timings (absent: an older server). */
   word_align?: boolean;
   barge_in_mode?: BargeInMode; barge_in_min_ms?: number;
+  /** Reference voice id and F5 sampling steps of a worker TTS model (null: none yet). */
+  tts_ref?: string | null; nfe_step?: number | null;
   diarization?: boolean; diar_mode?: DiarMode; diar_wait_ms?: number }
 export type Role = "stt_final" | "stt_realtime" | "tts";
 export interface CatalogEntry { slug: string; kind: "stt" | "tts"; role: "final" | "realtime" | null; device: "cpu" | "cuda";
-  vram_mb: number; runtime: "inprocess" | "worker"; streaming: boolean }
+  vram_mb: number; runtime: "inprocess" | "worker"; streaming: boolean;
+  /** TTS engine family (f5 | chatterbox | cosyvoice); absent on an older server. */
+  family?: string }
+export interface TtsRef { id: string; label: string }
 /** v2 fields (stt_final … llm_vram_mb) are absent when the server runs without a model catalog. */
 export interface ServerConfig { llm_backend: "transformers" | "llamacpp"; audio_io: "browser" | "server"; model_label: string;
   voices: string[]; output_format: OutputFormat | null; defaults: Defaults;
   stt_final?: string; stt_realtime?: string; tts?: string; gpu_total_mb?: number; llm_vram_mb?: number; barge_words_available?: boolean;
-  diarization_available?: boolean }
+  diarization_available?: boolean;
+  /** Features this server refuses, with the reason (keys: word_align, barge_in_words). */
+  unsupported?: Record<string, string> }
 export interface RagSettings { enabled: boolean; top_k: number; min_score: number; max_context_chars: number;
   chunk_size: number; chunk_overlap: number; embedder: string }
 export interface RagEmbedder { slug: string; available: boolean; reason?: string }

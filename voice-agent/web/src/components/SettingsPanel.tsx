@@ -1,4 +1,5 @@
-import type { BargeInMode, DiarMode, DiarState, CatalogEntry, Defaults, Role, ServerConfig, Status, WordAlignState } from "../protocol";
+import type { BargeInMode, DiarMode, DiarState, CatalogEntry, Defaults, Role, ServerConfig, Status, TtsRef, WordAlignState } from "../protocol";
+import { NFE_MAX, NFE_MIN } from "../tts";
 import type { AppState } from "../state";
 import { vramUsed } from "../vram";
 
@@ -12,6 +13,10 @@ interface Props {
   onSelectModel(role: Role, slug: string): void;
   wordAlign: AppState["wordAlign"];
   diarization: AppState["diarization"];
+  /** Reference voices of the TTS model in use. */
+  ttsRefs?: TtsRef[];
+  /** Rescan the training runs for new models. */
+  onRescan?(): void;
 }
 
 const DIAR_NOTE: Record<DiarState, string> = {
@@ -52,12 +57,15 @@ function Picker({ id, title, value, options, withOff, disabled, onPick }: Picker
   );
 }
 
-function ModelPickers({ config, catalog, switching, status, onSelectModel }:
-  Pick<Props, "catalog" | "switching" | "status" | "onSelectModel"> & { config: ServerConfig }) {
+function ModelPickers({ config, settings, onChange, catalog, switching, status, onSelectModel, ttsRefs, onRescan }:
+  Pick<Props, "settings" | "onChange" | "catalog" | "switching" | "status" | "onSelectModel" | "ttsRefs" | "onRescan"> & { config: ServerConfig }) {
   const locked = switching !== null || !(status === "idle" || status === "listening");
   const finals = catalog.filter(e => e.kind === "stt" && e.role === "final");
   const realtimes = catalog.filter(e => e.kind === "stt" && e.role === "realtime");
   const ttss = catalog.filter(e => e.kind === "tts");
+  const family = ttss.find(e => e.slug === config.tts)?.family;
+  const refs = ttsRefs ?? [];
+  const nfe = settings?.nfe_step ?? config.defaults.nfe_step ?? 32;
   const vram = vramUsed(config, catalog);
   const pct = vram.total ? Math.min(100, Math.round((vram.used / vram.total) * 100)) : 0;
   return (
@@ -68,6 +76,30 @@ function ModelPickers({ config, catalog, switching, status, onSelectModel }:
         disabled={locked} onPick={slug => onSelectModel("stt_realtime", slug)} />
       <Picker id="tts-model" title="TTS" value={config.tts ?? ""} options={ttss} disabled={locked}
         onPick={slug => onSelectModel("tts", slug)} />
+      {refs.length > 0 && (
+        <div className="field">
+          <label htmlFor="tts-ref">Reference voice</label>
+          <select id="tts-ref" value={settings?.tts_ref ?? config.defaults.tts_ref ?? refs[0].id} disabled={!settings}
+            onChange={e => onChange({ tts_ref: e.target.value })}>
+            {refs.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+          </select>
+        </div>
+      )}
+      {family === "f5" && (
+        <div className="field">
+          <label htmlFor="nfe-step">F5 steps</label>
+          <input id="nfe-step" type="number" min={NFE_MIN} max={NFE_MAX} step={1} value={nfe} disabled={!settings}
+            onChange={e => {
+              const v = Number(e.target.value);
+              if (Number.isInteger(v) && v >= NFE_MIN && v <= NFE_MAX) onChange({ nfe_step: v });
+            }} />
+        </div>
+      )}
+      {onRescan && (
+        <div className="field">
+          <button type="button" id="rescan" disabled={locked} onClick={onRescan}>Rescan runs</button>
+        </div>
+      )}
       <div className="field">
         <div className="field-head">
           <span className="field-label">VRAM (estimate)</span>
@@ -106,8 +138,11 @@ function Slider({ label, value, min, max, step, disabled, onChange }: SliderProp
   );
 }
 
-export function SettingsPanel({ config, settings, onChange, catalog, switching, status, onSelectModel, wordAlign, diarization }: Props) {
+export function SettingsPanel({ config, settings, onChange, catalog, switching, status, onSelectModel, wordAlign, diarization,
+  ttsRefs, onRescan }: Props) {
   const disabled = !settings;
+  const noAlign = config?.unsupported?.word_align;
+  const noWords = config?.unsupported?.barge_in_words;
   return (
     <aside className="sidebar">
       <h1 className="brand">Voice Playground</h1>
@@ -119,8 +154,8 @@ export function SettingsPanel({ config, settings, onChange, catalog, switching, 
       </section>
 
       {config && config.stt_final !== undefined && catalog.length > 0 && (
-        <ModelPickers config={config} catalog={catalog} switching={switching} status={status}
-          onSelectModel={onSelectModel} />
+        <ModelPickers config={config} settings={settings} onChange={onChange} catalog={catalog} switching={switching}
+          status={status} onSelectModel={onSelectModel} ttsRefs={ttsRefs} onRescan={onRescan} />
       )}
 
       <Slider label="Temperature" value={settings?.temperature ?? 0} min={0} max={2} step={0.05} disabled={disabled}
@@ -140,9 +175,9 @@ export function SettingsPanel({ config, settings, onChange, catalog, switching, 
 
       {config?.defaults.word_align !== undefined && (
         <div className="field">
-          <label className="check" title="Forced word alignment for TTS models without word timings (Piper, Qwen, Inflect, Coqui)">
+          <label className="check" title={noAlign ?? "Forced word alignment for TTS models without word timings (Piper, Qwen, Inflect, Coqui)"}>
             <input type="checkbox" checked={wordAlign.state === "ready" || wordAlign.state === "loading"}
-              disabled={disabled || wordAlign.state === "loading"}
+              disabled={disabled || !!noAlign || wordAlign.state === "loading"}
               onChange={e => onChange({ word_align: e.target.checked })} />
             <span>Exact word timing</span>
           </label>
@@ -160,7 +195,7 @@ export function SettingsPanel({ config, settings, onChange, catalog, switching, 
               onChange={e => onChange({ barge_in_mode: e.target.value as BargeInMode })}>
               <option value="off">Off</option>
               <option value="onset">Voice onset</option>
-              <option value="words" disabled={config.barge_words_available !== true}>First words</option>
+              <option value="words" disabled={config.barge_words_available !== true || !!noWords} title={noWords}>First words</option>
             </select>
           </div>
           <Slider label="Min speech (ms)" value={settings?.barge_in_min_ms ?? config.defaults.barge_in_min_ms ?? 0}
