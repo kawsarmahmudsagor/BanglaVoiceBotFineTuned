@@ -214,6 +214,7 @@ def test_tts_ref_and_nfe_step_settings_reach_engine(tmp_path):
     events = []; s = make_session(stream, events, models=models)
     assert [r["id"] for r in s.tts_refs()] == [r["id"] for r in list_refs(run, [BASE_CB, run])]
     s.handle({"type": "update_settings", "tts_ref": "builtin", "nfe_step": 16})
+    wait_for(lambda: stream.tts_ref == "builtin")     # the ref is applied off the caller's thread
     assert not [e for e in events if e["type"] == "error"]
     stream.engine.synthesize("আমি ভাত খাই।")
     req = client.reqs[-1]
@@ -223,6 +224,27 @@ def test_tts_ref_and_nfe_step_settings_reach_engine(tmp_path):
         events.clear(); s.handle({"type": "update_settings", **bad})
         assert [e["code"] for e in events if e["type"] == "error"] == ["bad_settings"], bad
     assert stream.nfe_step == 16 and stream.tts_ref == "builtin"
+    s.close()
+
+def test_tts_ref_download_does_not_block_handle(tmp_path, monkeypatch):
+    from voicebot.bn import tts_worker
+    run = run_entry(tmp_path); client = FakeClient()
+    stream = make_worker_stream(run, SETTINGS, spawn=lambda family: client)
+    models = ModelManager([BASE_CB, run], SETTINGS, recorder_factory=None, tts_factory=None)
+    models.current = {"tts": run.slug}
+    gate = threading.Event(); fetching = threading.Event()
+    def slow_fetch(ref):
+        fetching.set(); gate.wait(5); raise tts_worker.RefUnavailable("download failed")
+    monkeypatch.setattr(tts_worker, "fetch_ref", slow_fetch)
+    events = []; s = make_session(stream, events, models=models)
+    rid = next(r["id"] for r in s.tts_refs() if r["id"] != "builtin")
+    t0 = time.monotonic()
+    s.handle({"type": "update_settings", "tts_ref": rid})
+    assert time.monotonic() - t0 < 1.0            # the event loop is not held by the download
+    assert fetching.wait(2) and not events
+    gate.set()
+    wait_for(lambda: [e for e in events if e["type"] == "error"])
+    assert [e["code"] for e in events if e["type"] == "error"] == ["bad_settings"]
     s.close()
 
 def test_tts_settings_refused_without_a_worker_stream():

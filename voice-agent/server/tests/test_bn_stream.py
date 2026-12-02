@@ -2,6 +2,7 @@
 back from the audio. Each word is WORD_S of a constant level that names it, followed by a short gap."""
 import threading
 import time
+import wave
 
 import numpy as np
 import pytest
@@ -193,6 +194,19 @@ def test_text_flushes_only_the_rest():
     first, rest = t.last_turn()["chunks"]
     assert rest["reason"] == "flush" and rec.transcribed == 0 and len(rec.decoded) == 2
     assert abs(rec.decoded[1] - (len(rec.audio) - first["end_s"] * SR)) <= 100
+
+
+def test_last_turn_audio_is_the_whole_turn_and_the_wav_holds_it(tmp_path):
+    from voicebot.bn.record import turn_extras
+    rec = Rec(np.concatenate([words(range(5)), silence(0.4), words(range(5, 8)), silence(0.2)]))
+    t = streamer()
+    run_turn(t, rec)
+    assert len(t.last_turn()["chunks"]) >= 2
+    rec.last_transcription_bytes = rec.full[-3000:]   # RealtimeSTT keeps only the slice it decoded last
+    out = turn_extras(stt_stream=t, recorder=rec, audio_dir=tmp_path)
+    with wave.open(out["stt_audio_wav"]) as w:
+        assert w.getnframes() == len(rec.audio)
+    assert len(t.last_turn_audio()) == len(rec.audio)
 
 
 def test_flush_skipped_when_rest_has_no_speech():

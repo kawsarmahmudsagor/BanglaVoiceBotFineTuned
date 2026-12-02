@@ -446,11 +446,20 @@ class VoiceSession:
             if "nfe_step" in cmd:
                 tts_worker.set_nfe_step(self.stream, cmd["nfe_step"])
             if "tts_ref" in cmd:
-                try:
-                    tts_worker.select_ref(self.stream, cmd["tts_ref"], list(self.models.entries.values())
-                                          if self.models is not None else [])
-                except ValueError as e:
-                    self._error("bad_settings", str(e))
+                # A docs voice is downloaded (up to 60 s): off the event loop, like a model switch.
+                stream, rid = self.stream, cmd["tts_ref"]
+                entries = list(self.models.entries.values()) if self.models is not None else []
+
+                def apply_ref() -> None:
+                    try:
+                        tts_worker.select_ref(stream, rid, entries)
+                    except ValueError as e:
+                        self._error("bad_settings", str(e))
+                    except Exception as e:  # noqa: BLE001 - never lose the error with the thread
+                        log.exception("tts_ref %s failed", rid)
+                        self._error("bad_settings", str(e))
+
+                self._spawn(apply_ref, "tts-ref")
         if "diar_mode" in cmd:   # before switching on, so a combined update starts in the new mode
             self._set_diar_mode(cmd["diar_mode"])
         if "diarization" in cmd:

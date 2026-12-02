@@ -10,7 +10,8 @@ from typing import Callable
 from voicebot.bn import whisper_fixes
 from voicebot.config import REPO_ROOT, Settings
 
-# RealtimeSTT transcribes in a spawned child process that re-imports this module: patch faster-whisper here.
+# RealtimeSTT transcribes in a worker (a thread on Linux, a spawned child process on Windows that re-imports this
+# module): patch faster-whisper here, at import, so both see it.
 try:
     whisper_fixes.install()
 except ImportError:  # faster-whisper absent (no runtime extra): preflight reports it when a recorder is built
@@ -29,7 +30,7 @@ def expose_cuda_dlls(*, torch_dir: Path | None = None, add_dll_directory=None) -
 
     CTranslate2 needs cublas64_12.dll, which the CUDA build of torch ships in
     torch\\lib but does not put on the DLL search path. PATH is updated as well
-    because RealtimeSTT transcribes in a spawned child process, which inherits it.
+    because RealtimeSTT may transcribe in a spawned child process (Windows; a thread on Linux), which inherits it.
     """
     torch_dir = torch_dir or _torch_dir()
     if torch_dir is None:
@@ -58,7 +59,7 @@ def preflight(settings: Settings, *, import_module=importlib.import_module, load
               windows: bool = sys.platform == "win32", engine: str = "faster_whisper") -> None:
     """Check what the STT worker needs before starting it.
 
-    RealtimeSTT loads the model in a child process, and if that fails the parent
+    RealtimeSTT loads the model in its transcription worker (a thread or child process), and if that fails the parent
     waits forever, so startup would hang with no message. Catch the known causes here.
     """
     if engine != "faster_whisper":

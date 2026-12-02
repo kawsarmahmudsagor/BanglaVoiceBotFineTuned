@@ -107,7 +107,12 @@ def turn_extras(*, models=None, stream=None, stt_stream=None, recorder=None, gpu
     sentences = (take_sentence_timings(engine, perf_since)
                  if engine is not None and hasattr(engine, "timings_log") else [])
     try:
-        wav = write_turn_audio(getattr(recorder, "last_transcription_bytes", None), audio_dir)
+        # The whole turn's audio from the streaming transcriber; recorder.last_transcription_bytes is only the last
+        # slice the engine decoded (a P7 chunk or the flush), so it is the fallback (whole-turn decode, no streaming).
+        whole = stt_stream.last_turn_audio() if hasattr(stt_stream, "last_turn_audio") else None
+        if whole is None or len(whole) == 0:
+            whole = getattr(recorder, "last_transcription_bytes", None)
+        wav = write_turn_audio(whole, audio_dir)
     except Exception:
         wav = None
     out = {
@@ -116,7 +121,7 @@ def turn_extras(*, models=None, stream=None, stt_stream=None, recorder=None, gpu
         "stt_chunks": last.get("chunks", []),
         "stt_flush_wait_ms": last.get("flush_wait_ms"), "stt_flush_decode_ms": last.get("flush_decode_ms"),
         "stt_fallback": last.get("fallback"), "stt_error": last.get("error"),
-        "stt_windows": windows, "stt_retries": sum(w.get("retries", 0) for w in windows),
+        "stt_windows": windows, "stt_retries": sum(len(w.get("retries") or []) for w in windows),  # every retry that fired, kept or not (each dict has "kept")
         "stt_audio_wav": wav, "tts_sentences": sentences,
         "whisper_max_length": whisper_fixes.MAX_LENGTH, "window_s": whisper_fixes.WINDOW_S,
     }

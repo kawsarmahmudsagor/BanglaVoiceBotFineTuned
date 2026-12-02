@@ -12,7 +12,7 @@ reads the recorder's frame buffer every POLL_S and commits a chunk when:
    including the mid-word check).
 
 Each chunk is decoded by the recorder's own engine (perform_final_transcription(audio_bytes=...): same model, same
-child process). At turn end text() waits for the turn without decoding it (wait_audio()), waits for a chunk decode
+model and worker). At turn end text() waits for the turn without decoding it (wait_audio()), waits for a chunk decode
 still in flight and decodes only the uncommitted rest, skipping a rest without speech.
 
 Safety: a failed chunk stops chunking for that turn and its audio is decoded in the flush; a failure in the flush,
@@ -175,6 +175,7 @@ class StreamingTranscriber:
         self._lock = threading.Lock()   # guards _turn and _last
         self._turn: _Turn | None = None
         self._last = _empty_turn(False)
+        self._last_audio: np.ndarray | None = None   # the whole turn's audio of the last decoded turn
 
     def on_recording_start(self, recorder) -> None:
         """A new recording: chunking starts over. Called on RealtimeSTT's thread, so it never blocks."""
@@ -223,18 +224,24 @@ class StreamingTranscriber:
             recorder.was_interrupted.set()
             self._set_last(_empty_turn(False, "interrupted"))
             return ""
-        self._set_last(info)
+        self._set_last(info, audio)
         return text
 
     def last_turn(self) -> dict:
         with self._lock:
             return {**self._last, "chunks": [dict(c) for c in self._last["chunks"]]}
 
+    def last_turn_audio(self) -> np.ndarray | None:
+        """The whole audio (float32, 16 kHz) the last turn was transcribed from, or None. recorder.last_transcription_bytes
+        only holds the last slice decoded (a chunk or the flush), so the turn record takes the audio from here."""
+        with self._lock:
+            return self._last_audio
+
     def discard(self) -> None:
         """The last turn was rejected (another speaker): its chunks are not part of the conversation."""
         with self._lock:
             self._last = {**self._last, "chunks": []}
 
-    def _set_last(self, info: dict) -> None:
+    def _set_last(self, info: dict, audio: np.ndarray | None = None) -> None:
         with self._lock:
-            self._last = info
+            self._last, self._last_audio = info, audio

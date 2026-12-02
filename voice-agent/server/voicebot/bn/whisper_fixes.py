@@ -9,10 +9,10 @@ P3  Unbroken speech longer than a window is split at its quietest 20 ms frame; t
 P4  join_overlap removes the words both windows decoded.
 P5  A window that hit the token cap or produced fewer than MIN_TOK_PER_S tokens/s is decoded again as RETRY_WINDOW_S
     sub-windows; kept only if it yields more tokens without a repetition loop (compression ratio <= 2.4).
-P6  Every decode appends one JSON line to WINDOWS_LOG. RealtimeSTT decodes in a spawned child process, so the
-    parent reads the log back with read_windows_since().
+P6  Every decode appends one JSON line to WINDOWS_LOG. RealtimeSTT decodes in a worker (a thread on Linux, a spawned
+    child process on Windows), so the turn reads the log back with read_windows_since().
 
-install() must run at import time of voicebot.stt so the spawned child process applies it too.
+install() must run at import time of voicebot.stt so a spawned child process (Windows) applies it too; a worker thread (Linux) shares the patch.
 """
 from __future__ import annotations
 

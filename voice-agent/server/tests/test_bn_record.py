@@ -19,6 +19,17 @@ from test_session import (audio, backend, conv, events, INFO, make, recorder, si
                           wait_for)
 
 
+# The shape whisper_fixes._log writes: retries is a list of dicts (one per retried window, with a kept flag).
+REAL_WINDOWS = [
+    {"ts": 1.0, "windows": 2, "forced_splits": 0, "retries": [
+        {"window": 0, "reason": "cap", "old_tokens": 224, "new_tokens": 300, "sub_windows": 2, "kept": True},
+        {"window": 1, "reason": "sparse", "old_tokens": 5, "new_tokens": 4, "sub_windows": 2, "kept": False}]},
+    {"ts": 2.0, "windows": 1, "forced_splits": 0, "retries": []},
+    {"ts": 3.0, "windows": 1, "forced_splits": 0, "retries": [
+        {"window": 0, "reason": "cap", "old_tokens": 224, "new_tokens": 250, "sub_windows": 2, "kept": True}]},
+]
+
+
 class FakeStt:
     def last_turn(self):
         return {"chunks": [{"start_s": 0, "end_s": 1, "reason": "pause", "decode_ms": 90, "text": "a"}],
@@ -31,8 +42,18 @@ def fake_stream():
     return SimpleNamespace(engine=engine, tts_ref="r1", nfe_step=32)
 
 
+def test_retries_counted_from_the_log_whisper_fixes_writes(tmp_path, monkeypatch):
+    monkeypatch.setattr(whisper_fixes, "WINDOWS_LOG", tmp_path / "stt_windows.jsonl")
+    w = whisper_fixes.Window(0, 2 * 16000)
+    retries = [{"window": 0, "reason": "cap", "old_tokens": 224, "new_tokens": 300, "sub_windows": 2, "kept": True},
+               {"window": 1, "reason": "sparse", "old_tokens": 5, "new_tokens": 4, "sub_windows": 2, "kept": False}]
+    whisper_fixes._log(np.zeros(2 * 16000, dtype=np.float32), [w], 0, [SimpleNamespace(tokens=[1])], retries, 440)
+    out = turn_extras(audio_dir=tmp_path)
+    assert out["stt_retries"] == 2 and len(out["stt_windows"]) == 1
+
+
 def test_turn_record_has_all_bn_fields(tmp_path, monkeypatch):
-    monkeypatch.setattr(whisper_fixes, "read_windows_since", lambda ts: [{"retries": 1}, {"retries": 2}])
+    monkeypatch.setattr(whisper_fixes, "read_windows_since", lambda ts: REAL_WINDOWS)
     gpu = GpuSampler(query=lambda: {"gpu_mem_used_mb": 100, "gpu_util_pct": 7})
     gpu.start(); gpu.stop()
     rec = SimpleNamespace(last_transcription_bytes=np.zeros(1600, dtype=np.float32))
@@ -43,7 +64,7 @@ def test_turn_record_has_all_bn_fields(tmp_path, monkeypatch):
               "tts_sentences", "whisper_max_length", "window_s", "gpu_mem_used_mb", "gpu_util_pct"):
         assert k in out, k
     assert out["stt_model"] == "whisper-turbo-bn" and out["tts_model"] == "indicf5"
-    assert out["tts_ref"] == "r1" and out["nfe_step"] == 32 and out["stt_retries"] == 3
+    assert out["tts_ref"] == "r1" and out["nfe_step"] == 32 and out["stt_retries"] == 3   # 2 + 0 + 1 retries
     assert out["whisper_max_length"] == 880 and out["window_s"] == 10
     assert out["tts_sentences"][0]["synth_ms"] == 500 and out["gpu_mem_used_mb"] == 100
 
