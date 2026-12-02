@@ -30,7 +30,10 @@ export function nfeCommit(draft: string, current: number): { send?: number; draf
 }
 
 /** Rescans the runs, then reloads the reference voices of `slug` (new runs add clips to a base model's list). */
-export async function rescanWithRefs(slug: string | undefined, f: typeof fetch = fetch): Promise<{ entries: CatalogEntry[]; refs: TtsRef[] | null }> {
-  const entries = await rescanCatalog(f);
-  return { entries, refs: slug ? await fetchTtsRefs(slug, f) : null };
+export async function rescanWithRefs(slug: string | undefined, f: typeof fetch = fetch): Promise<{ entries: CatalogEntry[]; refs: TtsRef[] | null; refsError?: Error }> {
+  const entries = await rescanCatalog(f);   // a failed rescan throws
+  if (!slug) return { entries, refs: null };
+  // The catalog is already new: a refs failure must not hide it.
+  try { return { entries, refs: await fetchTtsRefs(slug, f) }; }
+  catch (err) { return { entries, refs: null, refsError: err instanceof Error ? err : new Error(String(err)) }; }
 }

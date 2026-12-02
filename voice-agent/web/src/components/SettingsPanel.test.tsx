@@ -111,6 +111,17 @@ describe("SettingsPanel Bangla TTS controls", () => {
     expect(r.refs).toEqual([{ id: "new", label: "New run clip" }]);
     expect((await rescanWithRefs(undefined, f)).refs).toBeNull();
   });
+  it("keeps the new catalog when the refs fetch fails after a rescan", async () => {
+    const f = (async (url: string) => url.startsWith("/api/catalog/rescan")
+      ? { ok: true, json: async () => [e("new-run", "tts", "f5")] }
+      : { ok: false, status: 500, json: async () => ({}) }) as unknown as typeof fetch;
+    const r = await rescanWithRefs("f5-run", f);
+    expect(r.entries.map(x => x.slug)).toEqual(["new-run"]);
+    expect(r.refs).toBeNull();
+    expect(r.refsError?.message).toBe("HTTP 500");
+    const bad = (async () => ({ ok: false, status: 500, json: async () => ({}) })) as unknown as typeof fetch;
+    await expect(rescanWithRefs("f5-run", bad)).rejects.toThrow("HTTP 500");
+  });
   it("rescan replaces the model lists", async () => {
     let clicked = 0;
     find(expand(panel("f5-run", {}, noop, () => { clicked++; })), p => p.id === "rescan")!.onClick();

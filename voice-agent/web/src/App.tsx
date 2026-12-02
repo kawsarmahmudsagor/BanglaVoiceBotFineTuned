@@ -42,9 +42,10 @@ export default function App() {
     return () => { live = false; };
   }, [tts, state.switching]);
   const onRescan = () => void rescanWithRefs(tts)
-    .then(({ entries, refs }) => {
+    .then(({ entries, refs, refsError }) => {
       dispatch({ kind: "server", event: { type: "catalog", entries } });
       if (refs) setTtsRefs(refs);
+      if (refsError) dispatch({ kind: "error", message: `Could not reload reference voices: ${refsError.message}` });
     })
     .catch(err => dispatch({ kind: "error", message: err instanceof Error ? err.message : String(err) }));
 
