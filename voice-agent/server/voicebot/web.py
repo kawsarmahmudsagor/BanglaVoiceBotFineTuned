@@ -85,6 +85,7 @@ def build_session(settings: Settings):
     from voicebot.audio_io import BrowserAudio, ServerAudio, play_kwargs
     from voicebot.bench.clips import clip_callbacks, merge_callbacks
     from voicebot.bn import UNSUPPORTED
+    from voicebot.bn.record import GpuSampler, make_record_extras
     from voicebot.bn.stream import StreamingTranscriber
     from voicebot.bn.runs import load_entries, runs_root
     from voicebot.conversation import Conversation
@@ -150,6 +151,9 @@ def build_session(settings: Settings):
     tts_entry = models.entry("tts")
     voice = tts_entry.voice if tts_entry is not None and tts_entry.voice in voices else voices[0]
     rag = _build_rag(s, lambda ev: holder[0]._emit(ev) if holder else None)
+    gpu = GpuSampler()
+    gpu.start()
+    stt_stream = StreamingTranscriber(s.stt_silence_sec)
     session = VoiceSession(
         backend=backend, audio=audio, stream=stream,
         conversation=Conversation(s.system_prompt, s.history_turns),
@@ -158,12 +162,15 @@ def build_session(settings: Settings):
         metrics_sink=lambda record: (append_jsonl(TURNS_LOG, record), append_turn_text(TURNS_TEXT_LOG, record)),
         models=models, callbacks=callbacks, rag=rag,
         word_aligner=_build_word_aligner(s), word_align=s.word_align,
-        diarizer_factory=_build_diarizer_factory(s), stt_stream=StreamingTranscriber(s.stt_silence_sec),
-        unsupported=UNSUPPORTED)
+        diarizer_factory=_build_diarizer_factory(s), stt_stream=stt_stream,
+        unsupported=UNSUPPORTED, record_extras=make_record_extras(
+            models=models, get_stream=lambda: session.stream, get_recorder=lambda: session.audio.recorder,
+            stt_stream=stt_stream, gpu=gpu))
     holder.append(session)
     _close_session = session.close
+    _stop_gpu = gpu.stop
     # audio.recorder, not recorder: a model switch replaces it.
-    session.close = lambda: shutdown_resources(_close_session, audio.recorder, backend, rag=rag)  # type: ignore[method-assign]
+    session.close = lambda: (_stop_gpu(), shutdown_resources(_close_session, audio.recorder, backend, rag=rag))[1]  # type: ignore[method-assign]
     return session
 
 

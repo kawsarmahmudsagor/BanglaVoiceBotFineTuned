@@ -72,11 +72,13 @@ class VoiceSession:
                  metrics_sink: Callable[[dict], None] | None = None, ack_timeout: float = 1.0,
                  models=None, callbacks: dict | None = None, rag: RagService | None = None,
                  word_aligner=None, word_align: bool = False, barge_in_mode: str = "off",
+                 record_extras: Callable[[], dict] | None = None,
                  barge_in_min_ms: int = 200,
                  diarizer_factory: Callable[[Callable[[str, str], None]], Diarizer] | None = None,
                  stt_stream=None, unsupported: dict[str, str] | None = None) -> None:
         self.backend, self.audio, self.stream, self.conversation = backend, audio, stream, conversation
         self.params, self.voice, self.voices, self.info = params, voice, list(voices), dict(info)
+        self.record_extras = record_extras   # Bangla turn-record fields (voicebot.bn.record), merged into every turn record
         # Features refused with a reason (Bangla: voicebot.bn.UNSUPPORTED), keyed word_align / barge_in_words.
         self.unsupported = dict(unsupported or {})
         self.timer = timer if timer is not None else TurnTimer()
@@ -1485,6 +1487,11 @@ class VoiceSession:
             m = self.models.current
             record.update(stt_final=m.get("stt_final"), stt_realtime=m.get("stt_realtime", "off"),
                           tts_model=m.get("tts"), runtime=self.models.runtime())
+        if self.record_extras is not None:
+            try:
+                record.update(self.record_extras())
+            except Exception:
+                log.exception("record_extras failed")
         record.update(rag_fields)
         record.update(interrupt_fields)
         record.update(diar_record)
