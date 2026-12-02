@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+/*
+ * The call page only: Tailwind (and its preflight) never loads on the playground at `/`.
+ * The look follows the RealEstateAgent call screen's dark tokens (night river, mint evergreen,
+ * brass), without its brand.
+ */
+@theme {
+  --color-stage: oklch(0.17 0.012 200); /* night river */
+  --color-panel: oklch(0.205 0.014 198);
+  --color-line: oklch(1 0 0 / 9%);
+  --color-ink: oklch(0.95 0.008 175);
+  --color-ink-muted: oklch(0.72 0.015 185);
+  --color-user: oklch(0.8 0.1 175); /* the caller's voice and primary actions: mint evergreen */
+  --color-on-user: oklch(0.2 0.03 190);
+  --color-agent: oklch(0.8 0.12 78); /* the agent's voice: brass */
+  --color-danger: oklch(0.7 0.17 25); /* error text */
+  --color-hangup: oklch(0.6 0.2 25); /* End call: white icon at 4.4:1 */
+  --color-ring: oklch(0.7 0.09 178);
+  --font-sans: "Public Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Public Sans Variable", ui-sans-serif, system-ui;
+}
+
+@keyframes call-wave {
+  0%,
+  100% {
+    opacity: 0.12;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-stage);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}

@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voicebot"
+version = "0.1.0"
+description = "Local voice bot: RealtimeSTT + Qwen3.5-9B + Kokoro TTS"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "python-dotenv",
+    "openai>=1.40",
+    "python-multipart",  # the RAG upload route is always registered
+    "numpy",
+    "bangla-voice-backend",
+]
+
+[project.optional-dependencies]
+transformers = ["transformers", "accelerate", "bitsandbytes>=0.45"]
+dev = ["pytest", "httpx"]
+runtime = ["RealtimeSTT[faster-whisper]", "RealtimeTTS[minimal]", "faster-whisper==1.2.1", "ctranslate2==4.9.1", "pyaudio>=0.2.14", "soundfile"]
+rag = ["chromadb", "sentence-transformers", "pypdf", "python-docx"]
+diarization = ["transformers==5.23.0", "accelerate"]
+
+[tool.uv]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'", "sys_platform == 'win32'"]
+
+[tool.uv.sources]
+bangla-voice-backend = { path = "../../backend", editable = true }
+RealtimeSTT = { git = "https://github.com/kawsarmahmudsagor/LocalVoiceAgent", subdirectory = "RealtimeSTT", rev = "fd6bb52258a3154a20d75249ee803dcd99dc3df7" }
+RealtimeTTS = { git = "https://github.com/kawsarmahmudsagor/LocalVoiceAgent", subdirectory = "RealtimeTTS", rev = "fd6bb52258a3154a20d75249ee803dcd99dc3df7" }
+
+[tool.setuptools.packages.find]
+include = ["voicebot*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["texts(list): transcripts the fake recorder returns, in order"]

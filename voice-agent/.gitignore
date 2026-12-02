@@ -1,0 +1,46 @@
+# Secrets / local config
+.env
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node / frontend
+node_modules/
+web/dist/
+
+# Runtime artifacts
+logs/
+data/
+tools/llama/
+*.log
+
+# Vendored extras not needed (Python 3.10/3.11 wheels)
+RealtimeTTS/deepspeed/*.whl
+
+# graphify: keep graph + report, drop cache and temp files
+graphify-out/cache/
+graphify-out/.graphify_*
+graphify-out/.needs_update
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# HTTPS certificates (scripts/make_cert.sh) and the llama.cpp source for build_llama_image.sh
+certs/
+tools/llama.cpp-src/
+
+# Bench (v2 Phase A): venvs, weights, outputs and recorded clips
+venvs/
+models/
+bench/out/
+bench/results/
+bench/clips/*.wav
