@@ -57,4 +57,6 @@
 |---|---|---|
 | server/pyproject.toml | added `numpy`, `bangla-voice-backend` deps, `runtime` extra, `[tool.uv]` environments and sources (path dep, RealtimeSTT/RealtimeTTS git deps at fd6bb52) | git deps replace the vendored libraries; platform backend path dep |
 | scripts/setup_venv.sh | torch 2.7.1 from the cu128 index; install `server[runtime,dev,rag,diarization]`; dropped gitleaks hook step | vendored libraries became git deps; this repo has its own hooks |
+| server/voicebot/stt.py | import-time `whisper_fixes.install()`; `make_recorder` merges `whisper_fixes.recorder_kwargs(final)` (language `bn`, beam 5, batch 16, no forced period) instead of `language="en"` | Whisper P1-P6 fixes; the spawned STT child re-imports this module |
+| server/tests/test_audio_io.py::test_make_recorder_kwargs | expected kwargs now `language="bn"` plus the three Bangla recorder kwargs | follows the stt.py change |
 | server/tests/* (32 tests above) | `@pytest.mark.skip` added (and `import pytest` where missing) | they read bench/pool.toml or catalog.toml, which are not copied |

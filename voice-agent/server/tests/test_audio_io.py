@@ -19,8 +19,9 @@ class Stream:
 
 def test_make_recorder_kwargs():
     r = stt.make_recorder(Settings.load(env={}), use_microphone=False, recorder_cls=Rec)
-    assert r.kw == dict(model="small.en", language="en", device="cuda", compute_type="int8", use_microphone=False,
-                        post_speech_silence_duration=0.6, spinner=False, enable_realtime_transcription=False)
+    assert r.kw == dict(model="small.en", language="bn", device="cuda", compute_type="int8", use_microphone=False,
+                        post_speech_silence_duration=0.6, spinner=False, enable_realtime_transcription=False,
+                        ensure_sentence_ends_with_period=False, beam_size=5, batch_size=16)
     cb = {"on_recording_stop": lambda: None}
     assert stt.make_recorder(Settings.load(env={}), use_microphone=False, callbacks=cb, recorder_cls=Rec).kw["on_recording_stop"] is cb["on_recording_stop"]
 

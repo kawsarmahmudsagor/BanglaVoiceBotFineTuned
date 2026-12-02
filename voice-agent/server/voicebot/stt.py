@@ -7,7 +7,14 @@ import sys
 from pathlib import Path
 from typing import Callable
 
+from voicebot.bn import whisper_fixes
 from voicebot.config import REPO_ROOT, Settings
+
+# RealtimeSTT transcribes in a spawned child process that re-imports this module: patch faster-whisper here.
+try:
+    whisper_fixes.install()
+except ImportError:  # faster-whisper absent (no runtime extra): preflight reports it when a recorder is built
+    pass
 
 
 def _torch_dir() -> Path | None:
@@ -117,13 +124,14 @@ def make_recorder(settings: Settings, *, use_microphone: bool, callbacks: dict[s
         from RealtimeSTT import AudioToTextRecorder
         recorder_cls = AudioToTextRecorder
     if final is None:
-        kwargs = dict(model=settings.stt_model, language="en", device=settings.stt_device,
+        kwargs = dict(model=settings.stt_model, device=settings.stt_device,
                       compute_type=settings.stt_compute_type, use_microphone=use_microphone,
                       post_speech_silence_duration=settings.stt_silence_sec, spinner=False,
-                      enable_realtime_transcription=False)
+                      enable_realtime_transcription=False, **whisper_fixes.recorder_kwargs(None))
     else:
-        kwargs = dict(entry_kwargs(final, realtime), language="en", use_microphone=use_microphone,
-                      post_speech_silence_duration=settings.stt_silence_sec, spinner=False)
+        kwargs = dict(entry_kwargs(final, realtime), use_microphone=use_microphone,
+                      post_speech_silence_duration=settings.stt_silence_sec, spinner=False,
+                      **whisper_fixes.recorder_kwargs(final))
     kwargs.update(callbacks or {})
     return recorder_cls(**kwargs)
 
