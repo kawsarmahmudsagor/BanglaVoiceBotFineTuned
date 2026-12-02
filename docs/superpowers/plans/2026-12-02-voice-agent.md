@@ -40,11 +40,11 @@
 ### Task 1: Scaffold `voice-agent/` from the reference
 
 **Files:**
-- Create: `voice-agent/` with `server/voicebot/**`, `server/tests/**`, `web/**` (no `node_modules`, no `dist`), `scripts/{setup_venv.sh,dev.sh,check_vm.sh,build_llama_image.sh,make_cert.sh}`, `bench/{sentences.txt,prompts.txt,conversation.md}`, `.env.example`, `.gitignore`, `assets/` (only what copied code or tests reference) — all copied from the reference at `19f8d29`.
+- Create: `voice-agent/` with `server/voicebot/**`, `server/tests/**`, `web/**` (no `node_modules`, no `dist`), `scripts/{install_system_deps.sh,setup_venv.sh,dev.sh,check_vm.sh,build_llama_image.sh,make_cert.sh}`, `bench/{sentences.txt,prompts.txt,conversation.md}`, `.env.example`, `.gitignore`, `assets/` (only what copied code or tests reference) — all copied from the reference at `19f8d29`.
 - Create: `voice-agent/PORTED.md`, `voice-agent/scripts/test.sh`
 - Modify (copied): `voice-agent/server/pyproject.toml`, `voice-agent/scripts/setup_venv.sh`
 
-**Not copied** (ruling: they install or describe English engines the user excluded): `RealtimeSTT/`, `RealtimeTTS/`, `bench/pool.toml`, `bench/overrides.toml`, `bench/families/`, `scripts/bench_*.sh`, `scripts/install_system_deps.sh` is copied (system deps are the same), `scripts/*.ps1`, `run-local.bat`, `graphify-out/`, `docs/`, `server/voicebot/catalog.toml` (Task 4 writes a Bangla one). Tests that read an excluded file are adapted in Task 4/7, not here: mark them `@pytest.mark.skip(reason="… replaced in Task N")` and list them in `PORTED.md`.
+**Not copied** (ruling: they install or describe English engines the user excluded): `RealtimeSTT/`, `RealtimeTTS/`, `bench/pool.toml`, `bench/overrides.toml`, `bench/families/`, `scripts/bench_*.sh`, `scripts/*.ps1`, `run-local.bat`, `graphify-out/`, `docs/`, `server/voicebot/catalog.toml` (Task 4 writes a Bangla one). Tests that read an excluded file are adapted in Task 4/7, not here: mark them `@pytest.mark.skip(reason="… replaced in Task N")` and list them in `PORTED.md`.
 
 **Interfaces:**
 - Produces: package `voicebot` importable from `voice-agent/server`; `scripts/test.sh` runs `pytest` in `server/` and `npm test` in `web/`.
@@ -327,7 +327,7 @@ def test_bench_runners_accept_worker_entries():
 **Interfaces:** none (docs).
 
 - [ ] **Step 1:** `README.md`: what it is, setup (`scripts/install_system_deps.sh`, `scripts/setup_venv.sh`, `cp .env.example .env`), run (`scripts/dev.sh`; production build), tunnel `ssh -L 8020:localhost:8020 -L 5180:localhost:5180 xr23@<vm-ip>`, settings, logs (`logs/turns.jsonl`, `logs/audio/`, `logs/stt_windows.jsonl`, worker logs), comparing with LocalVoiceAgent via `latency_report`.
-- [ ] **Step 2:** `docs/vm-checks.md`: the spec §8 GPU checks in order (vmcheck; LLM check and the `LLM_MAX_TOKENS` decision; STT token-cap 224 vs natural end at 880, pause drop, no false retries, streaming latency on `stt-playground/logs/audio/20261127-054133-755.wav` and `20261127-055458-311.wav` copied to `voice-agent/bench/clips/`; TTS CER ≈ 0.05, trailing silence, first audio < ~2 s, vocab, one Chatterbox and one CosyVoice sentence; WAV smoke turn) with the command and pass condition for each, then the user's tunnel checks.
+- [ ] **Step 2:** `docs/vm-checks.md`: the spec §8 GPU checks in order (vmcheck; LLM check and the `LLM_MAX_TOKENS` decision; STT token-cap 224 vs natural end at 880, pause drop, no false retries, streaming latency on `stt-playground/logs/audio/20261127-054133-755.wav` and `20261127-055458-311.wav` copied to `voice-agent/bench/clips/`; TTS CER ≈ 0.05, trailing silence, first audio < ~2 s, vocab, one Chatterbox and one CosyVoice sentence; Bangla RAG retrieval with `BAAI/bge-m3` on 3 documents with known answers; WAV smoke turn) with the command and pass condition for each, then the user's tunnel checks.
 - [ ] **Step 3:** Run `bash voice-agent/scripts/test.sh` (on the PC: the pytest and vitest parts). Expected: all pass (known Windows test excepted).
 - [ ] **Step 4:** Commit `docs(voice-agent): README, VM checks, ported-code ledger`.
 
