@@ -8,6 +8,7 @@ from voicebot.rag.embedders import (
     OllamaEmbedder,
     list_embedders,
     make_embedder,
+    uses_query_prefix,
 )
 
 
@@ -22,6 +23,21 @@ def test_hf_prefixes_queries_only():
     assert (e.slug, e.dim) == ("hf:BAAI/bge-small-en-v1.5", 3)
     e.embed(["doc"], "document"); e.embed(["q"], "query")
     assert e._model.seen == [(["doc"], True), ([QUERY_PREFIX + "q"], True)]
+
+
+def test_bge_m3_queries_have_no_prefix():
+    e = HFEmbedder("BAAI/bge-m3", "cpu", st_cls=FakeST)
+    e.embed(["প্রশ্ন"], "query")
+    assert e._model.seen == [(["প্রশ্ন"], True)]
+
+
+@pytest.mark.parametrize("model_id, expected", [
+    ("BAAI/bge-small-en-v1.5", True), ("BAAI/bge-base-en-v1.5", True), ("BAAI/bge-large-en", True),
+    ("bge-small-en-v1.5", True), ("BAAI/bge-m3", False), ("BAAI/bge-small-zh-v1.5", False),
+    ("intfloat/multilingual-e5-large", False),
+])
+def test_uses_query_prefix(model_id, expected):
+    assert uses_query_prefix(model_id) is expected
 
 
 def test_ollama_request_and_normalisation():

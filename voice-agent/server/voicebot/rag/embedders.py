@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Callable, Literal, Protocol
 
 import httpx
@@ -9,6 +10,13 @@ import httpx
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 DEFAULT_HF = "hf:BAAI/bge-m3"
 DEFAULT_OLLAMA = "ollama:nomic-embed-text"
+# Only the English BGE models (bge-*-en, bge-*-en-v1.5) were trained with QUERY_PREFIX. bge-m3 takes the query as it
+# is: with the English prefix, Bangla questions score lower (0.56 -> 0.46 on the VM) and fall under min_score 0.5.
+_PREFIX_MODEL = re.compile(r"(^|/)bge-(small|base|large)-en(-v1\.5)?$", re.IGNORECASE)
+
+
+def uses_query_prefix(model_id: str) -> bool:
+    return bool(_PREFIX_MODEL.search(model_id))
 
 
 class EmbedderError(RuntimeError):
@@ -47,11 +55,12 @@ class HFEmbedder:
             from sentence_transformers import SentenceTransformer as st_cls  # lazy
         self.slug = f"hf:{model_id}"
         self._model = st_cls(model_id, device=device)
+        self._prefix = QUERY_PREFIX if uses_query_prefix(model_id) else ""
         self.dim: int | None = self._model.get_sentence_embedding_dimension()
 
     def embed(self, texts, kind):
-        if kind == "query":
-            texts = [QUERY_PREFIX + t for t in texts]
+        if kind == "query" and self._prefix:
+            texts = [self._prefix + t for t in texts]
         out = self._model.encode(list(texts), normalize_embeddings=True)
         return [[float(x) for x in v] for v in out]
 
