@@ -202,11 +202,14 @@ def test_last_turn_audio_is_the_whole_turn_and_the_wav_holds_it(tmp_path):
     t = streamer()
     run_turn(t, rec)
     assert len(t.last_turn()["chunks"]) >= 2
+    assert len(t.last_turn_audio()) == len(rec.audio)
     rec.last_transcription_bytes = rec.full[-3000:]   # RealtimeSTT keeps only the slice it decoded last
     out = turn_extras(stt_stream=t, recorder=rec, audio_dir=tmp_path)
     with wave.open(out["stt_audio_wav"]) as w:
         assert w.getnframes() == len(rec.audio)
-    assert len(t.last_turn_audio()) == len(rec.audio)
+    # taken once: a later record without a new decode (a typed turn) writes no WAV, not this turn's audio
+    assert t.last_turn_audio() is None
+    assert turn_extras(stt_stream=t, recorder=rec, audio_dir=tmp_path)["stt_audio_wav"] is None
 
 
 def test_flush_skipped_when_rest_has_no_speech():
@@ -348,6 +351,94 @@ def test_last_turn_returns_a_copy():
     t.last_turn()["chunks"][0]["text"] = "changed"
     t.last_turn()["chunks"].clear()
     assert t.last_turn()["chunks"][0]["text"] == "w0 w1 w2 w3 w4"
+
+
+def test_discard_also_drops_the_turn_audio():
+    rec = Rec(two_word_turns())
+    t = streamer()
+    run_turn(t, rec)
+    assert t.last_turn_audio() is not None
+    t.discard()
+    assert t.last_turn_audio() is None and t.take_turn_audio() is None
+
+
+def test_interrupt_before_a_turn_resets_the_last_turn():
+    rec = Rec(two_word_turns())
+    t = streamer()
+    run_turn(t, rec)
+    assert t.last_turn()["chunks"] and t.last_turn_audio() is not None
+    rec.set_turn(two_word_turns())
+    rec.wait_audio = lambda: rec.interrupt_stop_event.set()   # Mic off / shutdown while waiting for the next turn
+    assert t.text(rec) == ""
+    lt = t.last_turn()
+    assert lt["chunks"] == [] and lt["error"] == "interrupted" and t.last_turn_audio() is None
+
+
+def test_fallback_turn_audio_is_the_whole_turn():
+    rec = Rec(np.concatenate([words(range(5)), silence(0.7)]))
+    t = streamer()
+    rec.record(10, sync=False)
+    rec.is_recording = False
+    t.text(rec)   # no on_recording_start: decoded whole
+    assert len(t.last_turn_audio()) == len(rec.audio)
+
+
+def test_next_recording_starting_before_text_keeps_the_streamed_turn():
+    """on_recording_start of the next utterance fires between wait_audio() returning and text() taking its turn:
+    the previous turn (whose chunks match the audio) is still used, and the new recording keeps streaming."""
+    first = two_word_turns()
+    rec = Rec(first)
+    t = streamer()
+    t.on_recording_start(rec)
+    rec.record(len(rec.full) / SR)
+    rec.is_recording = False
+    real_wait = rec.wait_audio
+
+    def wait_then_next_recording_starts():
+        real_wait()
+        t.on_recording_start(rec)   # RealtimeSTT's thread: the next utterance begins
+    rec.wait_audio = wait_then_next_recording_starts
+    assert t.text(rec) == "w0 w1 w2 w3 w4 w5 w6 w7"
+    lt = t.last_turn()
+    assert lt["fallback"] is False and lt["chunks"][0]["reason"] == "pause"
+    assert len(rec.decoded) == 2   # the first chunk and the flush, no whole re-decode
+    rec.wait_audio = real_wait
+    rec.set_turn(np.concatenate([words(range(20, 25)), silence(0.4), words(range(25, 28)), silence(0.7)]))
+    rec.record(len(rec.full) / SR)   # the new recording, streamed by the turn started above
+    rec.is_recording = False
+    assert t.text(rec) == "w20 w21 w22 w23 w24 w25 w26 w27"
+    lt = t.last_turn()
+    assert lt["fallback"] is False and lt["chunks"][0]["reason"] == "pause"
+
+
+def test_close_stops_the_idle_poll_thread():
+    rec = Rec(two_word_turns())
+    t = streamer()
+    t.on_recording_start(rec)   # Mic on: the poll thread runs even while nothing is recorded
+    poll = t._turn._thread
+    time.sleep(0.05)
+    assert poll.is_alive()
+    t.close()
+    assert not poll.is_alive()
+    t.close()   # idempotent
+
+
+def test_session_close_and_mic_off_close_the_transcriber(make, events, recorder):
+    class Closable(FakeStt):
+        def __init__(self):
+            super().__init__()
+            self.closes = []
+
+        def close(self, join_timeout=2.0):
+            self.closes.append(join_timeout)
+    fs = Closable()
+    s = make(stt_stream=fs)
+    s.handle({"type": "start_listening"})
+    wait_for(lambda: recorder.waiting)
+    s.handle({"type": "stop_listening"})
+    assert fs.closes == [0]          # Mic off: no wait on the event loop
+    s.close()
+    assert fs.closes[-1] == 2.0
 
 
 # ---------- session hooks ----------

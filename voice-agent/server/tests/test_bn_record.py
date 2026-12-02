@@ -1,18 +1,15 @@
 import json
+import threading
+import time
 import wave
 from types import SimpleNamespace
 
 import numpy as np
-
-from voicebot.bn import record, whisper_fixes
-from voicebot.bn.record import GpuSampler, turn_extras
-from voicebot.latency_report import main, summarize
-import threading
-import time
-
 import pytest
 
-from voicebot.bn.record import make_record_extras
+from voicebot.bn import record, whisper_fixes
+from voicebot.bn.record import GpuSampler, make_record_extras, turn_extras
+from voicebot.latency_report import main, summarize
 from voicebot.timing import SPANS
 
 from test_session import (audio, backend, conv, events, INFO, make, recorder, sink, stream, timer,  # noqa: F401
@@ -83,6 +80,64 @@ def test_gpu_sampler_without_nvidia_smi_returns_empty(monkeypatch):
     monkeypatch.setattr(record.subprocess, "run", missing)
     g = GpuSampler(); g.start(); g.stop()
     assert g.latest() == {}
+
+
+def test_gpu_sampler_start_does_not_wait_for_nvidia_smi():
+    hung, released = threading.Event(), threading.Event()
+    def slow():
+        hung.set(); released.wait(5); return {"gpu_mem_used_mb": 1, "gpu_util_pct": 2}
+    g = GpuSampler(interval_s=0.01, query=slow)
+    t0 = time.monotonic(); g.start()
+    assert time.monotonic() - t0 < 0.5 and g.latest() == {}
+    assert hung.wait(2)
+    released.set()
+    deadline = time.monotonic() + 2
+    while not g.latest() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    g.stop()
+    assert g.latest() == {"gpu_mem_used_mb": 1, "gpu_util_pct": 2}
+
+
+def test_failed_session_build_stops_the_sampler_and_cleans_up():
+    from voicebot.web import start_with_sampler
+    g = GpuSampler(interval_s=0.01, query=lambda: {})
+    cleaned = []
+    def build(): raise RuntimeError("VoiceSession failed")
+    with pytest.raises(RuntimeError, match="VoiceSession failed"):
+        start_with_sampler(g, build, lambda: cleaned.append(True))
+    assert g._thread is None and cleaned == [True]
+    ok = GpuSampler(interval_s=0.01, query=lambda: {})
+    assert start_with_sampler(ok, lambda: "session", lambda: cleaned.append(False)) == "session"
+    assert ok._thread is not None and cleaned == [True]
+    ok.stop()
+
+
+def test_session_close_stops_everything_including_the_live_tts_stream():
+    from voicebot.web import make_close
+    calls = []
+    class Closer:
+        def __init__(self, name): self.name = name
+        def shutdown(self): calls.append(self.name)
+        close = shutdown
+    session = SimpleNamespace(close=lambda: calls.append("session"), audio=SimpleNamespace(recorder=Closer("old-rec")),
+                              stream=Closer("old-tts"))
+    gpu = SimpleNamespace(stop=lambda: calls.append("gpu"))
+    close = make_close(session, gpu, Closer("backend"), rag=Closer("rag"), stt_stream=Closer("stt_stream"))
+    session.audio.recorder, session.stream = Closer("recorder"), Closer("tts")   # a model switch replaced both
+    close()
+    assert calls == ["gpu", "session", "stt_stream", "rag", "tts", "recorder", "backend"]
+
+
+def test_hanging_tts_shutdown_does_not_block_the_rest():
+    from voicebot.web import shutdown_resources
+    calls = []
+    class Hang:
+        def shutdown(self): calls.append("tts"); threading.Event().wait()
+    rec = SimpleNamespace(shutdown=lambda: calls.append("recorder"))
+    t0 = time.monotonic()
+    shutdown_resources(lambda: None, rec, SimpleNamespace(close=lambda: calls.append("backend")), stream=Hang(),
+                       recorder_timeout=0.2)
+    assert calls == ["tts", "recorder", "backend"] and time.monotonic() - t0 < 2
 
 
 def test_latency_report_groups_by_stt_model_and_tts_model(tmp_path, capsys):

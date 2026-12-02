@@ -17,7 +17,9 @@ still in flight and decodes only the uncommitted rest, skipping a rest without s
 
 Safety: a failed chunk stops chunking for that turn and its audio is decoded in the flush; a failure in the flush,
 a turn whose audio is not the audio the chunks came from (a queued recording, a replaced recorder) or a turn with no
-on_recording_start is decoded whole, as RealtimeSTT would. Every on_recording_start starts a new per-turn state, so a
+on_recording_start is decoded whole, as RealtimeSTT would. Every on_recording_start starts a new per-turn state (the
+replaced one is kept until the next text(): the next recording can start before text() takes its turn, and text() picks
+the turn whose chunks match the audio), so a
 stale chunk decode that finishes late only writes into the abandoned state.
 """
 from __future__ import annotations
@@ -85,6 +87,15 @@ class _Turn:
     def cancel(self) -> None:
         self._stop.set()
 
+    def join(self, timeout: float) -> None:
+        if self._thread.is_alive() and self._thread is not threading.current_thread():
+            self._thread.join(timeout)
+
+    def matches(self, audio: np.ndarray) -> bool:
+        """The audio this turn's chunks were cut from starts like audio (trivially true without chunks)."""
+        n = min(self.decoded_end, len(audio))
+        return not n or np.array_equal(audio[:n], self.seen[:n])
+
     def _run(self) -> None:
         while not self._stop.wait(POLL_S):
             if not self.rec.is_recording:
@@ -141,8 +152,7 @@ class _Turn:
         self._stop.set()
         self._thread.join()  # waits for a chunk decode in flight
         t1 = time.perf_counter()
-        n = min(self.decoded_end, len(audio))
-        if n and not np.array_equal(audio[:n], self.seen[:n]):
+        if not self.matches(audio):
             return None
         rest = audio[self.committed:]
         if len(rest) and self.vad(rest, self.pause_s):
@@ -172,19 +182,40 @@ class StreamingTranscriber:
         self.pause_s = min(CHUNK_PAUSE_S, PAUSE_CAP * float(silence_s))
         self.vad = vad or silero_regions
         self.frames = frames or recorder_frames
-        self._lock = threading.Lock()   # guards _turn and _last
+        self._lock = threading.Lock()   # guards _turn, _prev, _last and _last_audio
         self._turn: _Turn | None = None
+        # The turn the latest on_recording_start replaced: the next recording can start (RealtimeSTT's thread)
+        # between wait_audio() returning and text() taking the lock, and text() then still needs the previous turn.
+        self._prev: _Turn | None = None
         self._last = _empty_turn(False)
-        self._last_audio: np.ndarray | None = None   # the whole turn's audio of the last decoded turn
+        self._last_audio: np.ndarray | None = None   # the whole audio of the last transcribed turn, until taken
 
     def on_recording_start(self, recorder) -> None:
         """A new recording: chunking starts over. Called on RealtimeSTT's thread, so it never blocks."""
         turn = _Turn(recorder, self.pause_s, self.vad, self.frames)
         with self._lock:
             old, self._turn = self._turn, turn
-        if old is not None:
-            old.cancel()   # a decode in flight finishes into the abandoned state
+            dropped, self._prev = self._prev, old
+        for t in (old, dropped):
+            if t is not None:
+                t.cancel()   # a decode in flight finishes into the abandoned state; the old one can still finish()
         turn.start()
+
+    def _take_turn(self, recorder, audio: np.ndarray) -> _Turn | None:
+        """The turn audio was recorded in: the previous turn if its chunks match the audio (the next recording
+        already started), else the current one. The turn taken and any older one are removed."""
+        with self._lock:
+            cands = [t for t in (self._prev, self._turn) if t is not None and t.rec is recorder]
+            if not cands:
+                return None
+            turn = cands[-1]
+            if len(cands) == 2 and cands[0].matches(audio) and not (cands[1].decoded_end and cands[1].matches(audio)):
+                turn = cands[0]
+            if turn is self._turn:
+                self._turn = self._prev = None
+            else:
+                self._prev = None
+            return turn
 
     def text(self, recorder) -> str:
         """Like recorder.text(): wait for the next turn, then decode only what the chunks did not cover."""
@@ -194,15 +225,13 @@ class StreamingTranscriber:
         if recorder.is_shut_down or recorder.interrupt_stop_event.is_set():
             if recorder.interrupt_stop_event.is_set():
                 recorder.was_interrupted.set()
+            self._set_last(_empty_turn(False, "interrupted"))   # no turn: never leave the previous one's record
             return ""
-        with self._lock:
-            turn = self._turn if self._turn is not None and self._turn.rec is recorder else None
-            if turn is not None:
-                self._turn = None
-        if turn is None:
-            self._set_last(_empty_turn(True))
-            return recorder.transcribe() or ""
         audio = np.array(recorder.audio if recorder.audio is not None else [], dtype=np.float32)
+        turn = self._take_turn(recorder, audio)
+        if turn is None:
+            self._set_last(_empty_turn(True), audio)
+            return recorder.transcribe() or ""
         start_cb = getattr(recorder, "on_transcription_start", None)
         if start_cb and start_cb(audio.copy()):   # what recorder.transcribe() does: a truthy return aborts
             turn.cancel()
@@ -213,10 +242,10 @@ class StreamingTranscriber:
         except Exception as e:  # noqa: BLE001 - decode the turn whole, as without streaming
             log.exception("streaming decode failed; decoding the whole turn")
             done = None
-            self._set_last(_empty_turn(True, str(e) if not turn.error else f"{turn.error}; {e}"))
+            self._set_last(_empty_turn(True, str(e) if not turn.error else f"{turn.error}; {e}"), audio)
         else:
             if done is None:
-                self._set_last(_empty_turn(True, turn.error))
+                self._set_last(_empty_turn(True, turn.error), audio)
         if done is None:
             return recorder.perform_final_transcription(audio_bytes=audio) or ""
         text, info = done
@@ -237,10 +266,28 @@ class StreamingTranscriber:
         with self._lock:
             return self._last_audio
 
+    def take_turn_audio(self) -> np.ndarray | None:
+        """last_turn_audio(), once: a later record with no new decode (a typed turn) gets None, not this turn's audio."""
+        with self._lock:
+            audio, self._last_audio = self._last_audio, None
+            return audio
+
     def discard(self) -> None:
-        """The last turn was rejected (another speaker): its chunks are not part of the conversation."""
+        """The last turn was rejected (another speaker): its chunks and audio are not part of the conversation."""
         with self._lock:
             self._last = {**self._last, "chunks": []}
+            self._last_audio = None
+
+    def close(self, join_timeout: float = 2.0) -> None:
+        """Stops the chunking threads (mic off, session close). A later on_recording_start starts over."""
+        with self._lock:
+            turns = [t for t in (self._turn, self._prev) if t is not None]
+            self._turn = self._prev = None
+        for t in turns:
+            t.cancel()
+        if join_timeout > 0:
+            for t in turns:
+                t.join(join_timeout)
 
     def _set_last(self, info: dict, audio: np.ndarray | None = None) -> None:
         with self._lock:

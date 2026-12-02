@@ -247,6 +247,107 @@ def test_tts_ref_download_does_not_block_handle(tmp_path, monkeypatch):
     assert [e["code"] for e in events if e["type"] == "error"] == ["bad_settings"]
     s.close()
 
+def ref_session(tmp_path):
+    run = run_entry(tmp_path); client = FakeClient()
+    stream = make_worker_stream(run, SETTINGS, spawn=lambda family: client)
+    models = ModelManager([BASE_CB, run], SETTINGS, recorder_factory=None, tts_factory=None)
+    models.current = {"tts": run.slug}
+    events = []; s = make_session(stream, events, models=models)
+    return s, stream, events
+
+def test_superseded_tts_ref_download_is_dropped(tmp_path, monkeypatch):
+    """A slow download for voice A finishing after a later pick B must not overwrite B."""
+    from voicebot.bn import tts_worker
+    s, stream, events = ref_session(tmp_path)
+    ids = [r["id"] for r in s.tts_refs()]
+    a, b = ids[0], "builtin"
+    gate, fetching = threading.Event(), threading.Event()
+    real = tts_worker.fetch_ref
+    def fetch(ref):
+        if tts_worker.ref_id(ref) == a:
+            fetching.set(); gate.wait(5)
+        return real(ref)
+    monkeypatch.setattr(tts_worker, "fetch_ref", fetch)
+    s.handle({"type": "update_settings", "tts_ref": a})
+    assert fetching.wait(2)
+    s.handle({"type": "update_settings", "tts_ref": b})
+    wait_for(lambda: stream.tts_ref == b)
+    gate.set()
+    time.sleep(0.2)
+    assert stream.tts_ref == b and s.config()["defaults"]["tts_ref"] == b
+    assert not [e for e in events if e["type"] == "error"]
+    s.close()
+
+def test_set_nfe_step_waits_for_a_ref_being_applied(tmp_path):
+    from voicebot.bn import tts_worker
+    s, stream, events = ref_session(tmp_path)
+    ref = tts_worker.resolve_ref(stream, "builtin", list(s.models.entries.values()))
+    calls, inside, gate = [], threading.Event(), threading.Event()
+    real = stream.engine.configure
+    def configure(wav, text, seed, nfe):
+        calls.append((wav, nfe))
+        if len(calls) == 1:
+            inside.set(); gate.wait(5)
+        return real(wav, text, seed, nfe)
+    stream.engine.configure = configure
+    t1 = threading.Thread(target=tts_worker.apply_ref, args=(stream, ref, "builtin")); t1.start()
+    assert inside.wait(2)
+    t2 = threading.Thread(target=tts_worker.set_nfe_step, args=(stream, 16)); t2.start()
+    time.sleep(0.1)
+    assert t2.is_alive() and len(calls) == 1     # waits for the ref lock
+    gate.set(); t1.join(2); t2.join(2)
+    assert calls[-1] == ("", 16) and (stream.tts_ref, stream.nfe_step) == ("builtin", 16)
+    s.close()
+
+def test_fetches_of_the_same_clip_are_serialized(monkeypatch):
+    from voicebot.bn import tts_worker
+    active, peak, lock = [0], [0], threading.Lock()
+    def fetch(ref):
+        with lock:
+            active[0] += 1; peak[0] = max(peak[0], active[0])
+        time.sleep(0.1)
+        with lock:
+            active[0] -= 1
+        return ref
+    monkeypatch.setattr(tts_worker, "fetch_ref", fetch)
+    same = NS(builtin=False, remote=NS(repo="r", path="voices/a.wav"), wav=None)
+    other = NS(builtin=False, remote=NS(repo="r", path="voices/b.wav"), wav=None)
+    def run(refs):
+        ts = [threading.Thread(target=tts_worker._fetch, args=(r,)) for r in refs]
+        for t in ts: t.start()
+        for t in ts: t.join(5)
+    run([same, same]); assert peak[0] == 1
+    peak[0] = 0; run([same, other]); assert peak[0] == 2   # different clips still download in parallel
+
+def test_failed_tts_ref_applies_nothing_else_in_the_command(tmp_path, monkeypatch):
+    from voicebot.bn import tts_worker
+    s, stream, events = ref_session(tmp_path)
+    before = stream.tts_ref
+    rid = next(r["id"] for r in s.tts_refs() if r["id"] != "builtin")
+    def broken(ref): raise tts_worker.RefUnavailable("download failed")
+    monkeypatch.setattr(tts_worker, "fetch_ref", broken)
+    s.handle({"type": "update_settings", "tts_ref": rid, "temperature": 0.1, "nfe_step": 16})
+    s.handle({"type": "update_settings", "top_p": 0.5})   # queued behind it, applied in order
+    wait_for(lambda: [e for e in events if e["type"] == "error"])
+    wait_for(lambda: s.params.top_p == 0.5)
+    assert [e["code"] for e in events if e["type"] == "error"] == ["bad_settings"]
+    assert s.params.temperature == 0.7 and stream.nfe_step == 32 and stream.tts_ref == before
+    assert [e for e in events if e["type"] == "config"][-1]["defaults"]["tts_ref"] == before   # the UI is told
+    s.close()
+
+def test_settings_after_a_tts_ref_keep_their_order(tmp_path, monkeypatch):
+    from voicebot.bn import tts_worker
+    s, stream, events = ref_session(tmp_path)
+    gate = threading.Event(); real = tts_worker.fetch_ref
+    monkeypatch.setattr(tts_worker, "fetch_ref", lambda ref: (gate.wait(5), real(ref))[1])
+    s.handle({"type": "update_settings", "tts_ref": "builtin", "temperature": 0.3})
+    s.handle({"type": "update_settings", "temperature": 0.9})
+    assert s.params.temperature == 0.7      # both wait for the download
+    gate.set()
+    wait_for(lambda: s.params.temperature == 0.9)
+    assert stream.tts_ref == "builtin"
+    s.close()
+
 def test_tts_settings_refused_without_a_worker_stream():
     events = []; s = make_session(FakeStream(), events)
     s.handle({"type": "update_settings", "nfe_step": 16})

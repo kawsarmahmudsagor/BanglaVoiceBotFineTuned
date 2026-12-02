@@ -72,7 +72,7 @@ class VoiceSession:
                  metrics_sink: Callable[[dict], None] | None = None, ack_timeout: float = 1.0,
                  models=None, callbacks: dict | None = None, rag: RagService | None = None,
                  word_aligner=None, word_align: bool = False, barge_in_mode: str = "off",
-                 record_extras: Callable[[], dict] | None = None,
+                 record_extras: Callable[[float, float], dict] | None = None,
                  barge_in_min_ms: int = 200,
                  diarizer_factory: Callable[[Callable[[str, str], None]], Diarizer] | None = None,
                  stt_stream=None, unsupported: dict[str, str] | None = None) -> None:
@@ -106,7 +106,12 @@ class VoiceSession:
         self._stopper: threading.Thread | None = None  # in-flight stream.stop()
         self.models = models                  # v2 ModelManager, or None (v1: fixed models)
         self.callbacks = dict(callbacks or {})
-        self._switching = threading.Lock()    # one select_model at a time
+        self._switching = threading.Lock()    # one select_model (or catalog rescan) at a time
+        # update_settings commands waiting behind one with a tts_ref (its clip downloads first); _settings_draining:
+        # a settings thread is applying them. Both guarded by _settings_lock.
+        self._settings_lock = threading.Lock()
+        self._settings_queue: list[tuple[dict, dict | None]] = []
+        self._settings_draining = False
         self.rag = rag                        # v3 RagService, or None (RAG not configured)
         self.barge_in_mode = barge_in_mode    # off | onset | words (guarded by _state_lock)
         self.barge_in_min_ms = barge_in_min_ms
@@ -248,10 +253,19 @@ class VoiceSession:
         entries = list(self.models.entries.values()) if self.models is not None else []
         return list_refs(self.stream.entry, entries)
 
-    def rescan(self, entries: list) -> None:
-        """Replace the model catalog (new runs appear, the models in use stay)."""
-        if self.models is not None:
+    def rescan(self, entries: list) -> bool:
+        """Replace the model catalog (new runs appear, the models in use stay) and push it to the client. False: a
+        model switch is in progress (it reads the catalog), nothing changed."""
+        if self.models is None:
+            return True
+        if not self._switching.acquire(blocking=False):
+            return False
+        try:
             self.models.rescan(entries)
+        finally:
+            self._switching.release()
+        self._emit({"type": "catalog", "entries": self.catalog()})
+        return True
 
     def rag_events(self) -> list[dict]:
         """The RAG state a newly connected client needs: [] without RAG, else rag_config and rag_status."""
@@ -300,6 +314,8 @@ class VoiceSession:
             self._barge_pending = None
         # abort() can block until the recorder acknowledges, so keep it off the caller's thread.
         self._spawn(self.audio.recorder.abort, "stt-abort")
+        if self.stt_stream is not None:
+            self.stt_stream.close(join_timeout=0)   # the chunking thread of an idle recording ends (no wait here)
         if not self._turn_lock.locked():
             self._set_status("idle")
 
@@ -439,27 +455,80 @@ class VoiceSession:
         if bad:
             self._error("bad_settings", "; ".join(bad))
             return
+        # Everything is valid. A tts_ref may still fail (a docs clip that cannot be downloaded), so a command with one
+        # is applied as a whole after the clip is fetched, off the event loop; commands that arrive meanwhile queue
+        # behind it, so the settings still apply in the order they were sent.
+        job = self._start_ref_fetch(cmd["tts_ref"]) if "tts_ref" in cmd else None
+        with self._settings_lock:
+            if job is None and not self._settings_queue and not self._settings_draining:
+                queued = start = False
+            else:
+                self._settings_queue.append((cmd, job))
+                queued, start = True, not self._settings_draining
+                self._settings_draining = True
+        if not queued:
+            self._apply_settings(cmd)
+        elif start:
+            self._spawn(self._drain_settings, "settings")
+
+    def _start_ref_fetch(self, rid: str) -> dict:
+        """Claims a tts_ref selection (superseding any earlier one) and fetches its clip on a tts-ref thread."""
+        from voicebot.bn import tts_worker
+        stream = self.stream
+        entries = list(self.models.entries.values()) if self.models is not None else []
+        job = {"stream": stream, "rid": rid, "seq": tts_worker.claim_ref(stream), "ref": None, "error": None,
+               "done": threading.Event()}
+
+        def fetch() -> None:
+            try:
+                job["ref"] = tts_worker.resolve_ref(stream, rid, entries)
+            except ValueError as e:
+                job["error"] = str(e)
+            except Exception as e:  # noqa: BLE001 - never lose the error with the thread
+                log.exception("tts_ref %s failed", rid)
+                job["error"] = str(e)
+            finally:
+                job["done"].set()
+
+        self._spawn(fetch, "tts-ref")
+        return job
+
+    def _drain_settings(self) -> None:
+        from voicebot.bn import tts_worker
+        while True:
+            with self._settings_lock:
+                if not self._settings_queue:
+                    self._settings_draining = False
+                    return
+                cmd, job = self._settings_queue.pop(0)
+            try:
+                if job is None:
+                    self._apply_settings(cmd)
+                    continue
+                stream, seq = job["stream"], job["seq"]
+                while not job["done"].wait(0.05) and tts_worker.is_current(stream, seq):
+                    pass   # a later tts_ref supersedes this one: stop waiting for its download
+                if not tts_worker.is_current(stream, seq):
+                    self._apply_settings({k: v for k, v in cmd.items() if k != "tts_ref"})
+                elif job["error"] is not None:
+                    self._error("bad_settings", job["error"])
+                    self._emit({"type": "config", **self.config()})   # the UI shows the ref actually in use
+                else:
+                    self._apply_settings(cmd, ref=(stream, job["ref"], seq))
+            except Exception:
+                log.exception("applying settings %s failed", sorted(cmd))
+
+    def _apply_settings(self, cmd: dict, *, ref: tuple | None = None) -> None:
+        """Applies a validated update_settings command; ref: (the stream it was fetched for, the fetched Ref, its claim)
+        for cmd["tts_ref"] (a model switch meanwhile leaves the new stream alone)."""
         if "word_align" in cmd:
             self._set_word_align(cmd["word_align"])
-        if "tts_ref" in cmd or "nfe_step" in cmd:
+        if "nfe_step" in cmd or ref is not None:
             from voicebot.bn import tts_worker
             if "nfe_step" in cmd:
                 tts_worker.set_nfe_step(self.stream, cmd["nfe_step"])
-            if "tts_ref" in cmd:
-                # A docs voice is downloaded (up to 60 s): off the event loop, like a model switch.
-                stream, rid = self.stream, cmd["tts_ref"]
-                entries = list(self.models.entries.values()) if self.models is not None else []
-
-                def apply_ref() -> None:
-                    try:
-                        tts_worker.select_ref(stream, rid, entries)
-                    except ValueError as e:
-                        self._error("bad_settings", str(e))
-                    except Exception as e:  # noqa: BLE001 - never lose the error with the thread
-                        log.exception("tts_ref %s failed", rid)
-                        self._error("bad_settings", str(e))
-
-                self._spawn(apply_ref, "tts-ref")
+            if ref is not None:
+                tts_worker.apply_ref(ref[0], ref[1], cmd["tts_ref"], ref[2])
         if "diar_mode" in cmd:   # before switching on, so a combined update starts in the new mode
             self._set_diar_mode(cmd["diar_mode"])
         if "diarization" in cmd:
@@ -1570,3 +1639,8 @@ class VoiceSession:
         for t in [self._listen_thread, self._stopper, *self._threads]:
             if t is not None and t is not threading.current_thread():
                 t.join(timeout=5)
+        if self.stt_stream is not None:
+            try:
+                self.stt_stream.close()
+            except Exception:
+                log.exception("closing the streaming transcriber failed")

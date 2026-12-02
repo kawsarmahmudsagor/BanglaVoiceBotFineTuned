@@ -32,8 +32,9 @@ def _nvidia_smi() -> dict:
 
 
 class GpuSampler:
-    """Polls the GPU every interval_s on a daemon thread; latest() is the last sample ({} when unavailable).
-    query is injectable (returns the dict above); the first query runs in start() so latest() has a value early."""
+    """Polls the GPU every interval_s on a daemon thread; latest() is the last sample ({} when unavailable or before
+    the first one). query is injectable (returns the dict above). The first query runs on the thread right away, so
+    start() never waits for nvidia-smi (up to 5 s when it hangs)."""
 
     def __init__(self, interval_s: float = 1.0, *, query: Callable[[], dict] | None = None):
         self.interval_s = interval_s
@@ -46,7 +47,6 @@ class GpuSampler:
         if self._thread is not None:
             return
         self._stop.clear()
-        self._sample()
         self._thread = threading.Thread(target=self._run, name="gpu-sampler", daemon=True)
         self._thread.start()
 
@@ -66,6 +66,7 @@ class GpuSampler:
             self._latest = {}
 
     def _run(self) -> None:
+        self._sample()
         while not self._stop.wait(self.interval_s):
             self._sample()
 
@@ -107,10 +108,12 @@ def turn_extras(*, models=None, stream=None, stt_stream=None, recorder=None, gpu
     sentences = (take_sentence_timings(engine, perf_since)
                  if engine is not None and hasattr(engine, "timings_log") else [])
     try:
-        # The whole turn's audio from the streaming transcriber; recorder.last_transcription_bytes is only the last
-        # slice the engine decoded (a P7 chunk or the flush), so it is the fallback (whole-turn decode, no streaming).
-        whole = stt_stream.last_turn_audio() if hasattr(stt_stream, "last_turn_audio") else None
-        if whole is None or len(whole) == 0:
+        # The whole turn's audio from the streaming transcriber, taken once (a typed turn after it gets none);
+        # recorder.last_transcription_bytes is only the last slice the engine decoded (a P7 chunk or the flush), so it
+        # is used only without a streaming transcriber.
+        if stt_stream is not None and hasattr(stt_stream, "take_turn_audio"):
+            whole = stt_stream.take_turn_audio()
+        else:
             whole = getattr(recorder, "last_transcription_bytes", None)
         wav = write_turn_audio(whole, audio_dir)
     except Exception:

@@ -5,6 +5,7 @@ text path (bn_normalize mode="tts"), worker crash handling, the reference voices
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -57,7 +58,8 @@ class BanglaWorkerEngine(WorkerEngine):
                 self._client.load(self._ckpt, self._device)
             except (WorkerError, OSError) as exc:
                 now = time.perf_counter()
-                self.timings_log.append(SentenceTiming(normalized, now, None, now, 0.0, 0.0, str(exc)))
+                self.timings_log.append(SentenceTiming(text=normalized, start=now, first_chunk=None, end=now,
+                                                       synth_s=0.0, audio_s=0.0, error=str(exc)))
                 return self._crash_reply(f"restarting the TTS worker failed: {exc}")
         ok = super().synthesize(normalized, *args)
         if ok or self._closed:
@@ -97,6 +99,11 @@ class WorkerStream(TextToAudioStream):
         self.tts_ref: str | None = None
         self.seed, self.nfe_step = DEFAULT_SEED, DEFAULT_NFE_STEP
         self._ref: Ref | None = None
+        # ref_lock guards _ref, tts_ref, nfe_step, ref_seq and engine.configure: tts_ref selections run on their own
+        # threads (a docs clip downloads) and set_nfe_step on the caller's, so without it one could write back the
+        # other's old values. ref_seq: the latest claimed selection (claim_ref); an older one is dropped.
+        self.ref_lock = threading.Lock()
+        self.ref_seq = 0
 
     def shutdown(self) -> None:
         self.engine.stop()      # audio still arriving from the worker is dropped
@@ -122,7 +129,7 @@ def make_worker_stream(entry, settings, *, spawn: Callable[[str], WorkerClient] 
     stream = WorkerStream(BanglaWorkerEngine(client, entry.model, entry.device), entry, **_stream_kwargs(settings))
     for ref in _refs(entry, []):
         try:
-            _use(stream, fetch_ref(ref), ref_id(ref))
+            _use(stream, _fetch(ref), ref_id(ref))
             break
         except RefUnavailable as exc:
             log.warning("%s", exc)
@@ -173,20 +180,64 @@ def _use(stream: WorkerStream, ref: Ref | None, rid: str | None) -> None:
     stream.engine.configure(ref_wav(ref) if ref else "", ref.text if ref else "", stream.seed, stream.nfe_step)
 
 
-def select_ref(stream: WorkerStream, rid: str, entries: list) -> None:
-    """Speak with the reference rid (a list_refs id). ValueError: unknown, or a docs clip that cannot be downloaded."""
+_fetch_guard = threading.Lock()
+_fetch_locks: dict[str, threading.Lock] = {}
+
+
+def _fetch(ref: Ref) -> Ref:
+    """registry.fetch_ref, one fetch per clip at a time: the playground writes a docs clip's cache file without a lock,
+    so two sessions (or two quick picks) downloading the same clip would write it at once. Different clips still
+    download in parallel."""
+    key = ref_id(ref)
+    with _fetch_guard:
+        lock = _fetch_locks.setdefault(key, threading.Lock())
+    with lock:
+        return fetch_ref(ref)
+
+
+def claim_ref(stream: WorkerStream) -> int:
+    """A new tts_ref selection: its sequence number. Every earlier selection still in flight is superseded."""
+    with stream.ref_lock:
+        stream.ref_seq += 1
+        return stream.ref_seq
+
+
+def is_current(stream: WorkerStream, seq: int) -> bool:
+    with stream.ref_lock:
+        return stream.ref_seq == seq
+
+
+def resolve_ref(stream: WorkerStream, rid: str, entries: list) -> Ref:
+    """The reference rid (a list_refs id), downloaded if it is a docs clip (may take up to a minute). ValueError:
+    unknown, or a docs clip that cannot be downloaded."""
     ref = next((r for r in _refs(stream.entry, entries) if ref_id(r) == rid), None)
     if ref is None:
         raise ValueError(f"unknown tts_ref {rid!r}")
     try:
-        _use(stream, fetch_ref(ref), rid)
+        return _fetch(ref)
     except RefUnavailable as exc:
         raise ValueError(str(exc)) from exc
 
 
+def apply_ref(stream: WorkerStream, ref: Ref, rid: str, seq: int | None = None) -> bool:
+    """Speak with ref from now on, unless selection seq was superseded by a later claim_ref (False: dropped)."""
+    with stream.ref_lock:
+        if seq is not None and seq != stream.ref_seq:
+            return False
+        _use(stream, ref, rid)
+        return True
+
+
+def select_ref(stream: WorkerStream, rid: str, entries: list) -> bool:
+    """resolve_ref + apply_ref as one selection (False: a later selection superseded it while it downloaded)."""
+    seq = claim_ref(stream)
+    return apply_ref(stream, resolve_ref(stream, rid, entries), rid, seq)
+
+
 def set_nfe_step(stream: WorkerStream, nfe_step: int) -> None:
-    stream.nfe_step = int(nfe_step)
-    _use(stream, stream._ref, stream.tts_ref)
+    with stream.ref_lock:
+        stream.nfe_step = int(nfe_step)
+        _use(stream, stream._ref, stream.tts_ref)
 
 
 # ---------- timings ----------

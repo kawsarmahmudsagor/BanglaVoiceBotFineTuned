@@ -152,26 +152,53 @@ def build_session(settings: Settings):
     voice = tts_entry.voice if tts_entry is not None and tts_entry.voice in voices else voices[0]
     rag = _build_rag(s, lambda ev: holder[0]._emit(ev) if holder else None)
     gpu = GpuSampler()
-    gpu.start()
     stt_stream = StreamingTranscriber(s.stt_silence_sec)
-    session = VoiceSession(
-        backend=backend, audio=audio, stream=stream,
-        conversation=Conversation(s.system_prompt, s.history_turns),
-        params=GenerationParams(s.llm_temperature, s.llm_top_p, s.llm_max_tokens),
-        voice=voice, voices=voices, info=info, timer=timer,
-        metrics_sink=lambda record: (append_jsonl(TURNS_LOG, record), append_turn_text(TURNS_TEXT_LOG, record)),
-        models=models, callbacks=callbacks, rag=rag,
-        word_aligner=_build_word_aligner(s), word_align=s.word_align,
-        diarizer_factory=_build_diarizer_factory(s), stt_stream=stt_stream,
-        unsupported=UNSUPPORTED, record_extras=make_record_extras(
-            models=models, get_stream=lambda: session.stream, get_recorder=lambda: session.audio.recorder,
-            stt_stream=stt_stream, gpu=gpu))
+
+    def new_session():
+        return VoiceSession(
+            backend=backend, audio=audio, stream=stream,
+            conversation=Conversation(s.system_prompt, s.history_turns),
+            params=GenerationParams(s.llm_temperature, s.llm_top_p, s.llm_max_tokens),
+            voice=voice, voices=voices, info=info, timer=timer,
+            metrics_sink=lambda record: (append_jsonl(TURNS_LOG, record), append_turn_text(TURNS_TEXT_LOG, record)),
+            models=models, callbacks=callbacks, rag=rag,
+            word_aligner=_build_word_aligner(s), word_align=s.word_align,
+            diarizer_factory=_build_diarizer_factory(s), stt_stream=stt_stream,
+            unsupported=UNSUPPORTED, record_extras=make_record_extras(
+                models=models, get_stream=lambda: session.stream, get_recorder=lambda: session.audio.recorder,
+                stt_stream=stt_stream, gpu=gpu))
+
+    def cleanup() -> None:   # VoiceSession() failed: nothing else will close what was started
+        shutdown_resources(lambda: None, audio.recorder, backend, rag=rag, stream=stream, stt_stream=stt_stream)
+
+    session = start_with_sampler(gpu, new_session, cleanup)
     holder.append(session)
-    _close_session = session.close
-    _stop_gpu = gpu.stop
-    # audio.recorder, not recorder: a model switch replaces it.
-    session.close = lambda: (_stop_gpu(), shutdown_resources(_close_session, audio.recorder, backend, rag=rag))[1]  # type: ignore[method-assign]
+    session.close = make_close(session, gpu, backend, rag=rag, stt_stream=stt_stream)  # type: ignore[method-assign]
     return session
+
+
+def start_with_sampler(gpu, build: Callable[[], Any], cleanup: Callable[[], None]):
+    """Starts the GPU sampler, then build(); if build raises, the sampler is stopped and cleanup() runs."""
+    gpu.start()
+    try:
+        return build()
+    except BaseException:
+        _safe_call(gpu.stop, "gpu.stop")
+        _safe_call(cleanup, "cleanup after a failed session build")
+        raise
+
+
+def make_close(session, gpu, backend, *, rag=None, stt_stream=None) -> Callable[[], None]:
+    """The real session's close(): its own close, then the GPU sampler, the TTS stream, the recorder, RAG and the LLM
+    backend. session.audio.recorder and session.stream are read at close time: a model switch replaces them."""
+    close_session = session.close
+
+    def close_all() -> None:
+        _safe_call(gpu.stop, "gpu.stop")
+        shutdown_resources(close_session, session.audio.recorder, backend, rag=rag, stream=session.stream,
+                           stt_stream=stt_stream)
+
+    return close_all
 
 
 def _build_word_aligner(s: Settings):
@@ -225,23 +252,33 @@ def _build_rag(s: Settings, on_event: Callable[[dict], None]):
 
 
 def shutdown_resources(close_session: Callable[[], None], recorder, backend, *,
-                       recorder_timeout: float = 10.0, rag=None) -> None:
-    """Stop everything; the LLM backend (llama-server) is closed whatever else fails or hangs."""
+                       recorder_timeout: float = 10.0, rag=None, stream=None, stt_stream=None) -> None:
+    """Stop everything; the LLM backend (llama-server) is closed whatever else fails or hangs. stream: the TTS stream
+    (a worker stream's shutdown() ends its worker process); stt_stream: the streaming transcriber's threads."""
     try:
         close_session()
     except Exception:
         log.exception("session.close failed")
-    if rag is not None:
-        _safe_call(rag.close, "rag.close")
     try:
-        t = threading.Thread(target=_safe_call, args=(recorder.shutdown, "recorder.shutdown"),
-                             name="stt-shutdown", daemon=True)
-        t.start()
-        t.join(timeout=recorder_timeout)
-        if t.is_alive():
-            log.warning("recorder.shutdown did not finish within %.0fs; continuing", recorder_timeout)
+        if stt_stream is not None:
+            _safe_call(stt_stream.close, "stt_stream.close")
+        if rag is not None:
+            _safe_call(rag.close, "rag.close")
+        shutdown = getattr(stream, "shutdown", None)
+        if callable(shutdown):
+            _bounded(shutdown, "stream.shutdown", "tts-shutdown", recorder_timeout)
+        _bounded(recorder.shutdown, "recorder.shutdown", "stt-shutdown", recorder_timeout)
     finally:
         backend.close()
+
+
+def _bounded(fn: Callable[[], None], what: str, name: str, timeout: float) -> None:
+    """fn() on a daemon thread, waited for at most timeout seconds (a hung shutdown must not block the rest)."""
+    t = threading.Thread(target=_safe_call, args=(fn, what), name=name, daemon=True)
+    t.start()
+    t.join(timeout=timeout)
+    if t.is_alive():
+        log.warning("%s did not finish within %.0fs; continuing", what, timeout)
 
 
 def _safe_call(fn: Callable[[], None], what: str) -> None:
@@ -288,7 +325,8 @@ def create_app(settings: Settings | None = None, *,
         from voicebot.bn.runs import load_entries
 
         session = state["session"]
-        session.rescan(load_entries(CATALOG, settings.voice_runs_root))
+        if session.rescan(load_entries(CATALOG, settings.voice_runs_root)) is False:
+            raise HTTPException(status_code=409, detail="A model switch is in progress; rescan when it has finished.")
         return session.catalog()
 
     def _rag():
