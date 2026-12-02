@@ -260,3 +260,28 @@ question, model switches, `/call`, then `latency_report` against the reference's
 `voice-agent/README.md` (setup, run, tunnel, checks), `PORTED.md` (source commit, every edit to copied code),
 measured numbers in an `ENGINEERING.md`-style section, and every fix found while testing recorded in the matching
 `model-specification/` file.
+
+## 10. VM results (2026-12-02, RTX 5090)
+
+Run with `voice-agent/docs/vm-checks.md` on main `9c14ffb`; STT `r-5af3e11f`, TTS `r-238b721e` (IndicF5, ref `Farhan.wav`, NFE 32), LLM `unsloth/Qwen3.5-9B-GGUF:Q4_K_M`, turn-end silence 0.6 s, beam 5.
+
+| Check | Result |
+|---|---|
+| `check_vm.sh` | OK; torch `2.7.1+cu128`, CUDA available |
+| LLM check (20 prompts, `LLM_MAX_TOKENS=256`) | all Bangla script; 0/20 hit the cap (median 73, max 103 tokens); 1/20 wrote `python` in Latin; nothing outside the F5 vocab. Keep 256. Some replies are factually wrong (Dhaka population, invented place names) |
+| STT token cap (P1, 18.4 s clip, direct decode) | 448 → exactly 224 tokens, cut mid-word; 880 → natural end at 289 tokens |
+| Pause drop (P2, 14.8 s clip) | phrase after the pause present (decoded `সেটা জুলে মিলি টেস্ট করা`) |
+| Retries (P4) | `retries: []` for both clips; windows split at pauses, no forced splits |
+| Decode latency, safeguards on vs off (batched, VAD) | 18.4 s: 0.48 vs 0.59 s; 14.8 s: 0.43 vs 0.43 s |
+| cuBLAS load order | without `import torch` first, ctranslate2 loads the VM's CUDA 12.0 system cuBLAS: beam 5 takes 2.0 s per 10 s window (0.36 s with the venv's CUDA 12.8 cuBLAS); fixed in the follow-up commits |
+| `ensure_ct2` fallback (`whisper-turbo-bn`) | failed on main (`tokenizer.json` copy, torchaudio 2.11 vs torch 2.7.1); with the follow-up fixes it converts in 17 s and decodes |
+| IndicF5 `r-238b721e` (20 sentences, CER by `r-5af3e11f`) | CER median 0.036, mean 0.054 (worst rows are digit-vs-word scoring); first audio 1.37–1.47 s; RTF 0.38–0.75; trailing audio 200–460 ms per sentence (incl. the 0.2 s gap), none under 20 ms; peak VRAM 2.2 GB |
+| Chatterbox Bangla (base, built-in voice, 3 sentences) | first audio 2.5 s; CER 0.04–0.31; sentence 1 ends garbled with 0 ms tail (known end-garble) |
+| CosyVoice3 Bengali (base, Bangla docs voice, 3 sentences) | first audio 3.0 s; CER 0.03–0.34; every sentence ends with 0 ms trailing silence; sentence 3 lost its first words; onnxruntime CUDA provider missing `libcudnn_adv.so.9` in that backend venv (falls back to CPU) |
+| Bangla RAG (`bge-m3`, 3 documents) | each question retrieved its own document (27–33 ms) and was answered from it; one reply inverted a detail |
+| Voice turns over the websocket (real-time pace) | 14.8 s turn: 2 P7 chunks (1 forced, 1 pause); 18.4 s turn: 3 chunks at pauses; STT after the endpoint 7–9 ms (flush 3 ms); LLM TTFT 152–257 ms; TTS first audio 2.3–2.4 s (first sentence 6 s of audio); perceived 3.1–3.3 s; whole-turn WAV saved |
+| Barge-in `onset` | reply cut 0.5 s into the interrupting speech (`barge_detect_ms` 200); interrupted turn marked; the interrupting utterance became the next turn whole |
+| TTS switch | refused while a reply plays (reference rule); idle switches to Chatterbox and CosyVoice worked and spoke (first audio 3.4 s) |
+| Web UI build | needs Node ≥ 20 (VM: nvm 20.20.2; system Node 18 fails); `npm install` on Node 18 rewrote the lockfile, so setup now uses `npm ci` |
+
+Not run here (the user's tunnel checks, `vm-checks.md` §7): diarization with one and two speakers, the `/call` page, the browser UI itself, `latency_report` against the reference's `turns.jsonl`.

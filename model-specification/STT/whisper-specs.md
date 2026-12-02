@@ -328,6 +328,17 @@ it explicitly in `voicebot.bn.whisper_fixes.load_torch_first` (called by `voiceb
 a running process: `grep libcublas /proc/<pid>/maps` must show the venv's `nvidia/cublas/lib`, not
 `/usr/lib/x86_64-linux-gnu`.
 
+## Voice agent run on the VM (2026-12-02, r-5af3e11f, beam 5)
+
+Through `voice-agent/` (RealtimeSTT recorder, P1–P7 always on, turn-end silence 0.6 s), recorded turns fed at real-time pace:
+
+| Turn | P7 chunks | STT after the endpoint | Retries |
+|---|---|---|---|
+| 14.8 s | 2 (one forced split at 8.1 s, one pause) | 9 ms (flush decode 3 ms) | none |
+| 18.4 s | 3 (all at pauses) | 7 ms (flush decode 3 ms) | none |
+
+Whole-turn decode, batched with VAD: 0.48 s (18.4 s) and 0.43 s (14.8 s) with the safeguards; 0.59 s and 0.43 s without. Token cap re-checked: 448 stops at exactly 224 tokens, 880 ends naturally at 289. These numbers need the venv's CUDA 12.8 cuBLAS (see "cuBLAS load order on the VM").
+
 ## Longer term: training
 
 - **Long clips (optional, fixes P2 at the source).** Join 2 to 4 same-speaker clips into 10 to 25 s training

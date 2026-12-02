@@ -29,7 +29,13 @@ mkdir -p .venv/nltk_data && chmod 755 .venv/nltk_data
 step "Check CUDA"
 .venv/bin/python -c "import torch, torchaudio; assert torch.cuda.is_available(), 'CUDA torch not active'; print(torch.__version__, torchaudio.__version__, torch.cuda.get_device_name(0))"
 if [ -f web/package.json ]; then
-  step "Install web dependencies"
-  npm --prefix web install
+  step "Install web dependencies (npm ci: installs from package-lock.json without rewriting it)"
+  node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+  if [ "$node_major" -lt 20 ]; then
+    echo "Node $(node -v 2>/dev/null || echo missing) is too old: the web UI (Vite, Tailwind oxide) needs Node 20 or newer." >&2
+    echo "On the VM: 'nvm use 20' (an interactive shell loads it; a plain 'ssh host cmd' gets the system Node 18)." >&2
+    exit 1
+  fi
+  npm --prefix web ci
 fi
 echo "Setup complete."
