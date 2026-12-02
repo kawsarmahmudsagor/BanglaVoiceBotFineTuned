@@ -1,0 +1,71 @@
+# Subset of the reference LocalVoiceAgent English bench pool (19f8d29), kept as fixtures for the copied tests.
+
+[[entry]]
+slug = "whisper-small-en"
+kind = "stt"
+role = "final"
+engine = "faster_whisper"
+model = "small.en"
+device = "cuda"
+family = "faster-whisper"
+options = { compute_type = "float16" }
+
+
+[[entry]]
+slug = "transcribe-cpp-parakeet-q4"
+kind = "stt"
+role = "final"
+engine = "transcribe_cpp"
+model = "models/transcribe-cpp/parakeet-tdt-0.6b-v3-Q4_K_M.gguf"
+device = "cuda"
+family = "transcribe-cpp"
+fetch = "manual:see RealtimeSTT/docs/engines/transcribe-cpp.md (download parakeet-tdt-0.6b-v3-Q4_K_M.gguf from handy-computer/parakeet-tdt-0.6b-v3-gguf into models/transcribe-cpp/)"
+options = { backend = "cuda" }
+
+
+[[entry]]
+slug = "sherpa-parakeet-v3"
+kind = "stt"
+role = "final"
+engine = "sherpa_onnx_parakeet"
+model = "nvidia/parakeet-tdt-0.6b-v3"
+device = "cpu"
+family = "sherpa"
+fetch = "sherpa:parakeet"
+options = { provider = "cpu:assets/sherpa-cpu-session.conf", num_threads = 7, download_root = "models/sherpa-onnx" }
+
+# Added on user request (2026-11-18), overriding spec §3.2; forced onto the shortlist by bench/overrides.toml.
+
+[[entry]]
+slug = "nemotron-rt"
+kind = "stt"
+role = "realtime"
+engine = "sherpa_onnx_nemotron"
+model = "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
+device = "cpu"
+family = "sherpa"
+fetch = "sherpa:nemotron"
+streaming = true
+options = { provider = "cpu", num_threads = 4, download_root = "models/sherpa-onnx" }
+
+
+[[entry]]
+slug = "kokoro"
+kind = "tts"
+engine = "KokoroEngine"
+model = "kokoro"
+device = "cuda"
+family = "kokoro"
+voice = "af_heart"
+
+
+[[entry]]
+slug = "piper"
+kind = "tts"
+engine = "PiperEngine"
+model = "en_US-lessac-medium"
+device = "cpu"
+family = "piper"
+fetch = "piper:en_US-lessac-medium"
+options = { model_dir = "models/piper" }
+

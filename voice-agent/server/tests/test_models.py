@@ -1,9 +1,10 @@
+from pathlib import Path
 import pytest
 from voicebot.catalog import Entry, by_slug, load_catalog
 from voicebot.config import REPO_ROOT, Settings
 from voicebot.models import ModelError, ModelManager
 
-POOL = REPO_ROOT / "bench" / "pool.toml"
+POOL = Path(__file__).parent / "fixtures" / "en_pool.toml"
 
 @pytest.fixture
 def entries():
@@ -15,7 +16,6 @@ def entries():
 def settings(): return Settings.load(env={})
 
 # factories record what they built; "boom" slugs raise
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_switch_rebuilds_and_restores_on_failure(entries, settings):
     built = []
     def rf(final, realtime, **kw):
@@ -27,14 +27,12 @@ def test_switch_rebuilds_and_restores_on_failure(entries, settings):
     with pytest.raises(ModelError, match="load failed"): m.switch_stt("stt_final", "boom", new)
     assert built[-1] == ("whisper-small-en", "nemotron-rt") and m.current["stt_final"] == "whisper-small-en"
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_validate_roles(entries, settings):
     m = ModelManager(entries, settings, recorder_factory=None, tts_factory=None)
     assert m.validate("stt_realtime", "off") is None
     for role, slug in [("stt_final", "nemotron-rt"), ("tts", "whisper-small-en"), ("stt_final", "nope")]:
         with pytest.raises(ModelError, match="bad_model"): m.validate(role, slug)
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_failed_switch_hands_back_restored_object(entries, settings):
     made = []
     def tf(e):
@@ -45,7 +43,6 @@ def test_failed_switch_hands_back_restored_object(entries, settings):
     with pytest.raises(ModelError) as err: m.switch_tts("piper", stream)
     assert err.value.restored == "kokoro" and m.current["tts"] == "kokoro" and made == ["kokoro", "kokoro"]
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_start_rejects_unknown_slug(entries):
     m = ModelManager(entries, Settings.load(env={"TTS_MODEL": "nope"}), recorder_factory=lambda f, r, **k: 1,
                      tts_factory=lambda e: 2)

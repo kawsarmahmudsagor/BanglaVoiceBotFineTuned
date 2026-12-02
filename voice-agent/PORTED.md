@@ -7,7 +7,7 @@
 
 ## Not copied
 
-`RealtimeSTT/`, `RealtimeTTS/` (git dependencies at rev fd6bb52 instead), `bench/pool.toml`, `bench/overrides.toml`, `bench/families/`, `scripts/bench_*.sh`, `scripts/*.ps1`, `run-local.bat`, `graphify-out/`, `docs/`, `server/voicebot/catalog.toml` (Task 4 writes a Bangla one). Also not copied: CLAUDE.md, ENGINEERING.md, README.md, VENDORED.md, .githooks, .gitleaks.toml, scripts/ollama.sh, assets/ref_voice.wav is generated, not tracked.
+`RealtimeSTT/`, `RealtimeTTS/` (git dependencies at rev fd6bb52 instead), `bench/pool.toml`, `bench/overrides.toml`, `bench/families/`, `scripts/bench_*.sh`, `scripts/*.ps1`, `run-local.bat`, `graphify-out/`, `docs/`, `server/voicebot/catalog.toml` (replaced by the Bangla one in Task 4). Also not copied: CLAUDE.md, ENGINEERING.md, README.md, VENDORED.md, .githooks, .gitleaks.toml, scripts/ollama.sh, assets/ref_voice.wav is generated, not tracked.
 
 ## Test results on the PC (Task 1)
 
@@ -15,14 +15,8 @@
 - `uv run --extra dev pytest -q` alone fails to import RealtimeTTS, torch, chromadb, pypdf and docx, so the `runtime` and `rag` extras are needed.
 - Web: `npm --prefix web test -- --run`: 19 files, 84 tests passed (the plan said 48; the reference has grown).
 
-## Tests skipped in Task 1 (replaced in Task 4)
+## Tests skipped in Task 1 (bench ones stay skipped until Task 9; the catalog/models/session/audio_io ones were re-pointed in Task 4)
 
-- tests/test_audio_io.py::test_make_recorder_from_entries
-- tests/test_audio_io.py::test_make_recorder_entry_paths_and_compute_type
-- tests/test_audio_io.py::test_make_tts_from_entry
-- tests/test_audio_io.py::test_realtime_download_root_reaches_recorder
-- tests/test_audio_io.py::test_make_tts_kokoro_pacing_v1_and_entry
-- tests/test_audio_io.py::test_browser_mode_stream_opens_no_output_device
 - tests/test_bench_fetch.py::test_fetch_commands
 - tests/test_bench_matrix.py::test_load_rows_states
 - tests/test_bench_resolve.py::test_catalog_toml_round_trips
@@ -32,24 +26,6 @@
 - tests/test_bench_runners.py::test_realtime_families_can_run_the_baseline_final
 - tests/test_bench_runners.py::test_engine_kwargs_coqui_reference_voice
 - tests/test_bench_selftest.py::test_check_imports_records_failures
-- tests/test_catalog.py::test_pool_is_valid
-- tests/test_catalog.py::test_server_catalog_never_mixes_sherpa_and_kroko
-- tests/test_catalog.py::test_sherpa_entries_point_at_fetched_models
-- tests/test_catalog.py::test_user_requested_entries_in_pool
-- tests/test_models.py::test_switch_rebuilds_and_restores_on_failure
-- tests/test_models.py::test_validate_roles
-- tests/test_models.py::test_failed_switch_hands_back_restored_object
-- tests/test_models.py::test_start_rejects_unknown_slug
-- tests/test_session.py::test_select_model_bad_slug
-- tests/test_session.py::test_select_model_while_listening_restarts_loop
-- tests/test_session.py::test_switch_while_listening_loses_no_turn
-- tests/test_session.py::test_tts_switch_sends_new_output_format
-- tests/test_session.py::test_partials_and_metrics_slugs
-- tests/test_session.py::test_config_has_model_fields
-- tests/test_session.py::test_metrics_record_keeps_transcript_and_reply
-- tests/test_session.py::test_words_mode_falls_back_when_realtime_unloaded
-- tests/test_session.py::test_stt_switch_clears_recording
-- tests/test_session.py::test_model_switch_resets_the_diarizer
 
 ## Edits to copied files
 
@@ -62,3 +38,12 @@
 | server/tests/* (32 tests above) | `@pytest.mark.skip` added (and `import pytest` where missing) | they read bench/pool.toml or catalog.toml, which are not copied |
 | server/voicebot/session.py | `VoiceSession(stt_stream=None)` kwarg; `_listen_loop` calls `self.stt_stream.text(recorder)` instead of `recorder.text()` when set; `on_recording_start` first chains `self.stt_stream.on_recording_start(self.audio.recorder)` (exceptions logged); the diarization reject branch calls `self.stt_stream.discard()` | Whisper P7 streaming decode (Task 3); None keeps the reference path for the copied tests |
 | server/voicebot/web.py | `build_session` passes `stt_stream=StreamingTranscriber(s.stt_silence_sec)` | wires P7 into the real server |
+| server/voicebot/catalog.py | `Entry` gained `language` and `label` (both default None) | Bangla STT language for the recorder; display name for run entries |
+| server/voicebot/models.py | `ModelManager.rescan(entries)` | rescan finished runs without a restart; models in use keep their entries |
+| server/voicebot/session.py | `VoiceSession.rescan(entries)` | backs `POST /api/catalog/rescan` |
+| server/voicebot/stt.py | `entry_kwargs` passes a faster_whisper model through `bn.ct2.ensure_ct2` | HF repos / transformers dirs are converted to CT2 once |
+| server/voicebot/web.py | catalog = `load_entries(catalog.toml, VOICE_RUNS_ROOT)`; `POST /api/catalog/rescan`; startup fallback `whisper-turbo-bn` / `off` / `indicf5` (`FALLBACK`) | Bangla catalog plus fine-tuned runs |
+| server/voicebot/catalog.toml | new, Bangla base entries | the reference's English catalog was not copied |
+| server/tests/fixtures/en_pool.toml | new: 6 entries copied from the reference bench/pool.toml (19f8d29) | the copied test_audio_io/test_models/test_session/test_catalog tests keep their English entries; their Task 1 skips were removed |
+| server/tests/test_catalog.py | `test_pool_is_valid` became `test_en_pool_fixture_is_valid` (6 entries); `test_server_catalog_never_mixes_sherpa_and_kroko` reads the Bangla catalog; `test_user_requested_entries_in_pool` removed (qwen3-asr-1-7b / coqui-xtts-v2 are not in the Bangla catalog or fixture) | follows the catalog change |
+

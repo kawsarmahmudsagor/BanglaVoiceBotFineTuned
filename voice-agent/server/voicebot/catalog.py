@@ -33,6 +33,8 @@ class Entry:
     runtime: str = "inprocess"
     group: str | None = None
     voice: str | None = None
+    language: str | None = None  # STT: spoken language for the recorder (None: whisper_fixes default "bn")
+    label: str | None = None  # display name; None: the slug
 
 
 _FIELDS = {f.name for f in fields(Entry)}

@@ -233,6 +233,11 @@ class VoiceSession:
         from dataclasses import asdict
         return [asdict(e) for e in self.models.entries.values()]
 
+    def rescan(self, entries: list) -> None:
+        """Replace the model catalog (new runs appear, the models in use stay)."""
+        if self.models is not None:
+            self.models.rescan(entries)
+
     def rag_events(self) -> list[dict]:
         """The RAG state a newly connected client needs: [] without RAG, else rag_config and rag_status."""
         if self.rag is None:

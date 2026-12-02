@@ -95,7 +95,12 @@ def engine_options(options: dict) -> dict:
 def entry_kwargs(final, realtime=None) -> dict:
     """Recorder kwargs for catalog entries (v2 spec §4.3). See plan Task 12."""
     opts = engine_options(final.options)
-    kw: dict = dict(transcription_engine=final.engine, model=_repo_path(final.model), device=final.device)
+    model = _repo_path(final.model)
+    if final.engine == "faster_whisper":  # a HF repo or transformers dir is converted to CT2 once (Bangla port)
+        from voicebot.bn.ct2 import ensure_ct2
+
+        model = ensure_ct2(model)
+    kw: dict = dict(transcription_engine=final.engine, model=model, device=final.device)
     if "compute_type" in opts:
         kw["compute_type"] = opts["compute_type"]
     if "download_root" in opts:  # a recorder argument, not an engine option (sherpa-onnx.md)

@@ -1,0 +1,50 @@
+# Bangla shortlist: the base models. Fine-tuned runs are added by voicebot.bn.runs.scan_runs.
+# TTS entries run through the tts-playground workers (engine = "worker"); options.refs_dir / dataset / run are set for runs.
+
+[[entry]]
+slug = "whisper-turbo-bn"
+kind = "stt"
+role = "final"
+engine = "faster_whisper"
+model = "mozilla-ai/whisper-large-v3-turbo-bn"
+device = "cuda"
+family = "faster-whisper"
+language = "bn"
+label = "Base · Whisper large-v3-turbo Bengali (mozilla-ai)"
+options = { compute_type = "float16" }
+
+[[entry]]
+slug = "indicf5"
+kind = "tts"
+engine = "worker"
+model = "ai4bharat/IndicF5"
+device = "cuda"
+family = "f5"
+label = "Base · IndicF5 (ai4bharat)"
+
+[[entry]]
+slug = "chatterbox-bangla"
+kind = "tts"
+engine = "worker"
+model = "BosonLab/chatterbox-bangla"
+device = "cuda"
+family = "chatterbox"
+label = "Base · Chatterbox Bangla (BosonLab)"
+
+[[entry]]
+slug = "cosyvoice3-bengali"
+kind = "tts"
+engine = "worker"
+model = "kawshikbuet17/bengali-cosyvoice3-tts"
+device = "cuda"
+family = "cosyvoice"
+label = "Base · Bengali CosyVoice3 (kawshikbuet17)"
+
+[[entry]]
+slug = "cosyvoice3-base"
+kind = "tts"
+engine = "worker"
+model = "FunAudioLLM/Fun-CosyVoice3-0.5B-2512"
+device = "cuda"
+family = "cosyvoice"
+label = "Base · Fun-CosyVoice3 0.5B (FunAudioLLM)"

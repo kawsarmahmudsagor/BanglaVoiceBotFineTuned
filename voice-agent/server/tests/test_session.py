@@ -1,4 +1,5 @@
 import logging, threading, time
+from pathlib import Path
 from types import SimpleNamespace as NS
 import pytest
 from voicebot.conversation import Conversation
@@ -379,7 +380,7 @@ def fake_tts_stream(entry):
 
 @pytest.fixture
 def session_with_models(make, recorder, stream):
-    pool = by_slug(load_catalog(REPO_ROOT / "bench" / "pool.toml"))
+    pool = by_slug(load_catalog(Path(__file__).parent / "fixtures" / "en_pool.toml"))
     entries = [pool[s] for s in ("whisper-small-en", "nemotron-rt", "kokoro", "piper")]
     first = [recorder]
     rf = lambda final, realtime, **kw: first.pop() if first else FakeRecorder()
@@ -393,12 +394,10 @@ def test_select_model_busy_during_turn(gated_session, events):
     gated_session.handle({"type": "select_model", "role": "tts", "slug": "kokoro"})
     assert events[-1]["code"] == "busy"
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_select_model_bad_slug(session_with_models, events):
     session_with_models.handle({"type": "select_model", "role": "stt_final", "slug": "nemotron-rt"})
     assert events[-1]["type"] == "error" and events[-1]["code"] == "bad_model"
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_select_model_while_listening_restarts_loop(session_with_models, recorder, events):   # Review Focus 1
     session_with_models.handle({"type": "start_listening"}); wait_for(lambda: recorder.waiting)
     session_with_models.handle({"type": "select_model", "role": "stt_realtime", "slug": "nemotron-rt"})
@@ -406,7 +405,6 @@ def test_select_model_while_listening_restarts_loop(session_with_models, recorde
     assert recorder.aborted and st["role"] == "stt_realtime" and session_with_models.audio.recorder is not recorder
     assert wait_for(lambda: session_with_models.audio.recorder.waiting)          # listening again on the new recorder
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_switch_while_listening_loses_no_turn(session_with_models, recorder, backend, events):  # Review Focus 1
     session_with_models.handle({"type": "start_listening"}); wait_for(lambda: recorder.waiting)
     session_with_models.handle({"type": "select_model", "role": "stt_realtime", "slug": "nemotron-rt"})
@@ -416,20 +414,17 @@ def test_switch_while_listening_loses_no_turn(session_with_models, recorder, bac
     time.sleep(0.1)
     assert len(backend.calls) == 1 and recorder.max_active == 1 and new.max_active == 1
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_tts_switch_sends_new_output_format(session_with_models, events):     # Review Focus 4
     session_with_models.handle({"type": "select_model", "role": "tts", "slug": "piper"})   # fake stream reports 22050 Hz
     cfg = wait_for(lambda: next((e for e in events if e["type"] == "config"), None))
     assert cfg["output_format"]["sample_rate"] == 22050 and cfg["tts"] == "piper"
     assert session_with_models.stream.slug == "piper"
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_partials_and_metrics_slugs(session_with_models, sink, events):
     session_with_models.on_partial("hel"); assert events[-1] == {"type": "user_partial", "text": "hel"}
     session_with_models.handle({"type": "send_text", "text": "x"}); wait_for(lambda: sink)
     assert sink[0]["stt_final"] == "whisper-small-en" and sink[0]["tts_model"] == "kokoro" and "runtime" in sink[0]
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_config_has_model_fields(session_with_models):
     c = session_with_models.config()
     assert (c["stt_final"], c["stt_realtime"], c["tts"], c["gpu_total_mb"], c["llm_vram_mb"]) == \
@@ -443,7 +438,6 @@ def test_tts_failure_reports_error_not_an_empty_turn(session, audio, events, sin
     err = wait_for(lambda: next((e for e in events if e["type"] == "error"), None))
     assert err["code"] == "tts_error" and sink == []
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_metrics_record_keeps_transcript_and_reply(session_with_models, sink):
     session_with_models.handle({"type": "send_text", "text": "hello there"}); wait_for(lambda: sink)
     assert sink[0]["transcript"] == "hello there"
@@ -621,7 +615,6 @@ def test_barge_defaults_off(session):
     assert d["barge_in_mode"] == "off" and d["barge_in_min_ms"] == 200
 
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_words_mode_falls_back_when_realtime_unloaded(session_with_models, events):
     s = session_with_models
     s.handle({"type": "select_model", "role": "stt_realtime", "slug": "nemotron-rt"})
@@ -755,7 +748,6 @@ def test_mic_off_clears_recording(make, events, backend):
     s.on_speech_resume(); time.sleep(0.1)
     assert "barge_in" not in types(events)
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_stt_switch_clears_recording(session_with_models, recorder, backend, events):   # fix round 1
     # The switch aborts and replaces the recorder; the old recording's on_recording_stop never comes.
     s = session_with_models
@@ -1048,7 +1040,6 @@ def test_clear_switch_and_mode_change_reset(make, diar, events):
     s.handle({"type": "update_settings", "diar_mode": "low_latency"})
     assert diar.mode == "low_latency" and diar.resets == base + 2
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_model_switch_resets_the_diarizer(session_with_models, diar, events):
     s = session_with_models
     def factory(on_error): diar.on_error = on_error; return diar

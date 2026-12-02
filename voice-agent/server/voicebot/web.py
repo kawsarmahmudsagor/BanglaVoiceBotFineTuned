@@ -39,6 +39,7 @@ def _same_origin(origin: str | None, host: str | None) -> bool:
 
 
 CATALOG = REPO_ROOT / "server" / "voicebot" / "catalog.toml"
+FALLBACK = {"stt_final": "whisper-turbo-bn", "stt_realtime": "off", "tts_model": "indicf5"}
 
 
 def default_catalog(settings: Settings):
@@ -84,7 +85,7 @@ def build_session(settings: Settings):
     from voicebot.audio_io import BrowserAudio, ServerAudio, play_kwargs
     from voicebot.bench.clips import clip_callbacks, merge_callbacks
     from voicebot.bn.stream import StreamingTranscriber
-    from voicebot.catalog import load_catalog
+    from voicebot.bn.runs import load_entries, runs_root
     from voicebot.conversation import Conversation
     from voicebot.llm.base import GenerationParams
     from voicebot.llm.factory import make_backend
@@ -95,7 +96,7 @@ def build_session(settings: Settings):
     from voicebot.tts import list_voices, make_tts, output_format, warm_up
 
     s = settings
-    entries = load_catalog(CATALOG) if CATALOG.exists() else default_catalog(s)
+    entries = load_entries(CATALOG, runs_root()) if CATALOG.exists() else default_catalog(s)
     log.info("catalog: %s", ", ".join(e.slug for e in entries))
     log.info("starting LLM backend: %s", s.llm_backend)
     backend = make_backend(s)
@@ -125,8 +126,8 @@ def build_session(settings: Settings):
         try:
             recorder, stream = models.start(not browser, callbacks)
         except ModelError as e:
-            log.warning("%s; falling back to whisper-small-en / off / kokoro", e)
-            models.settings = replace(s, stt_final="whisper-small-en", stt_realtime="off", tts_model="kokoro")
+            log.warning("%s; falling back to %s", e, " / ".join(FALLBACK.values()))
+            models.settings = replace(s, **FALLBACK)
             recorder, stream = models.start(not browser, callbacks)
         pk = play_kwargs(s)
         audio = BrowserAudio(recorder, output_format(stream), play_kwargs=pk) if browser else ServerAudio(recorder, play_kwargs=pk)
@@ -267,6 +268,14 @@ def create_app(settings: Settings | None = None, *,
     @app.get("/api/catalog")
     def get_catalog() -> list:
         return state["session"].catalog()
+
+    @app.post("/api/catalog/rescan")
+    def rescan_catalog() -> list:
+        from voicebot.bn.runs import load_entries, runs_root
+
+        session = state["session"]
+        session.rescan(load_entries(CATALOG, runs_root()))
+        return session.catalog()
 
     def _rag():
         rag = getattr(state["session"], "rag", None)

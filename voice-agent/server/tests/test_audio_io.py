@@ -1,3 +1,4 @@
+from pathlib import Path
 import pytest
 from types import SimpleNamespace as NS
 from voicebot.config import Settings
@@ -144,9 +145,8 @@ def test_browser_audio_play_returns_seconds_sent():
 
 from voicebot.config import REPO_ROOT
 from voicebot.catalog import by_slug, load_catalog
-POOL = REPO_ROOT / "bench" / "pool.toml"
+POOL = Path(__file__).parent / "fixtures" / "en_pool.toml"
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_make_recorder_from_entries():
     e = by_slug(load_catalog(POOL))
     r = stt.make_recorder(Settings.load(env={}), use_microphone=False, recorder_cls=Rec, final=e["sherpa-parakeet-v3"], realtime=e["nemotron-rt"])
@@ -157,7 +157,6 @@ def test_make_recorder_v1_path_unchanged():
     r = stt.make_recorder(Settings.load(env={}), use_microphone=False, recorder_cls=Rec)
     assert r.kw["model"] == "small.en" and r.kw["enable_realtime_transcription"] is False
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_make_recorder_entry_paths_and_compute_type():
     e = by_slug(load_catalog(POOL))
     r = stt.make_recorder(Settings.load(env={}), use_microphone=False, recorder_cls=Rec, final=e["whisper-small-en"])
@@ -170,7 +169,6 @@ def test_make_recorder_entry_paths_and_compute_type():
     r = stt.make_recorder(Settings.load(env={}), use_microphone=False, recorder_cls=Rec, final=e["transcribe-cpp-parakeet-q4"])
     assert r.kw["model"] == str(REPO_ROOT / "models/transcribe-cpp/parakeet-tdt-0.6b-v3-Q4_K_M.gguf")
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_make_tts_from_entry():
     e = by_slug(load_catalog(POOL))
     built = {}
@@ -186,7 +184,6 @@ def test_set_recorder_and_output_format():
     a.set_sink(lambda b: None); assert a.play(Stream(), lambda: None) == pytest.approx(2 / (2 * 22050))
     s = ServerAudio(Rec()); s.set_recorder(r2); assert s.recorder is r2
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_realtime_download_root_reaches_recorder():                       # final review
     from dataclasses import replace
     e = by_slug(load_catalog(POOL))
@@ -195,7 +192,6 @@ def test_realtime_download_root_reaches_recorder():                       # fina
     assert r.kw["download_root"] == str(REPO_ROOT / "models/sherpa-onnx")
     assert "download_root" not in r.kw["realtime_transcription_engine_options"]
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_make_tts_kokoro_pacing_v1_and_entry():
     seen = []
     eng = lambda **k: seen.append(k) or "engine"
@@ -218,7 +214,6 @@ def test_play_forces_first_fragment_after_words():
     b = make_audio_io(Settings.load(env=env), Stream(), recorder_factory=lambda st, **k: Rec())
     assert (b.play_kwargs["fast_sentence_fragment"], b.play_kwargs["sentence_silence_duration"]) == (True, 0.25)
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_browser_mode_stream_opens_no_output_device():                    # e2e: VM has no sound card
     made = []
     sc = lambda eng, **kw: made.append(kw) or eng

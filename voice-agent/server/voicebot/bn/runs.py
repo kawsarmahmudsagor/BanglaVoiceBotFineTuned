@@ -1,0 +1,91 @@
+"""Fine-tuned runs of the training platform as catalog entries, so a new run shows up without editing
+catalog.toml. Layout (tts-playground/registry.py, stt-playground/registry.py): <root>/r-*/config.json,
+export/manifest.json (artifacts [{path, format}]), eval/results.json. Only finished runs (an export manifest)
+with a supported export are listed: ct2 (STT), f5-ckpt / chatterbox-dir / cosyvoice-dir (TTS)."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from pathlib import Path
+
+from voicebot.catalog import CatalogError, Entry, _validate, load_catalog
+
+log = logging.getLogger(__name__)
+
+TTS_FAMILY = {"f5-ckpt": "f5", "chatterbox-dir": "chatterbox", "cosyvoice-dir": "cosyvoice"}
+
+
+def runs_root() -> Path:
+    return Path(os.environ.get("VOICE_RUNS_ROOT") or "/srv/mlops/runs")
+
+
+def _json(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _run_entry(run: Path) -> Entry | None:
+    cfg = _json(run / "config.json")
+    task = cfg.get("task")
+    if task not in ("asr", "tts"):
+        return None
+    arts = _json(run / "export" / "manifest.json").get("artifacts")
+    wanted = ("ct2",) if task == "asr" else tuple(TTS_FAMILY)
+    for art in arts if isinstance(arts, list) else []:
+        if not isinstance(art, dict) or art.get("format") not in wanted:
+            continue
+        export = run / "export" / str(art.get("path", ""))
+        if not export.is_dir():
+            continue
+        fmt = art["format"]
+        train = ((cfg.get("datasets") or {}).get("train") or {}).get("name", "?")
+        metrics = _json(run / "eval" / "results.json").get("metrics") or {}
+        score = metrics.get("wer" if task == "asr" else "cer")
+        name = "WER" if task == "asr" else "CER"
+        label = f"FT · {cfg.get('base_model') or cfg.get('backend') or task} · {run.name} · {train} · {fmt} export"
+        if isinstance(score, (int, float)):
+            label += f", eval {name} {score:.1%}"
+        if task == "asr":
+            return Entry(slug=run.name, kind="stt", role="final", engine="faster_whisper", model=str(export),
+                         device="cuda", family="faster-whisper", language="bn", label=label,
+                         options={"compute_type": "float16"})
+        options = {"dataset": train, "run": run.name}
+        if (export / "refs").is_dir():
+            options["refs_dir"] = str(export / "refs")
+        return Entry(slug=run.name, kind="tts", role=None, engine="worker", model=str(export), device="cuda",
+                     family=TTS_FAMILY[fmt], label=label, options=options)
+    return None
+
+
+def scan_runs(root: Path) -> list[Entry]:
+    """The finished runs under the root, newest first (run dir mtime). A missing root gives []."""
+    root = Path(root)
+    try:
+        runs = sorted((r for r in root.glob("r-*") if r.is_dir()), key=lambda r: r.stat().st_mtime, reverse=True)
+    except OSError:
+        return []
+    out = []
+    for run in runs:
+        try:
+            entry = _run_entry(run)
+            if entry is not None:
+                _validate(entry)
+                out.append(entry)
+        except (CatalogError, OSError, ValueError):
+            log.warning("skipping run %s", run.name, exc_info=True)
+    return out
+
+
+def load_entries(catalog: Path, runs_root: Path) -> list[Entry]:
+    """The base catalog, then the runs newest first; a run whose slug is already taken is dropped."""
+    entries = load_catalog(catalog)
+    seen = {e.slug for e in entries}
+    for e in scan_runs(runs_root):
+        if e.slug not in seen:
+            seen.add(e.slug)
+            entries.append(e)
+    return entries

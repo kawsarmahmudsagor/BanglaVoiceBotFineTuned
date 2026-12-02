@@ -44,6 +44,14 @@ class ModelManager:
         self._use_microphone = False
         self._callbacks: dict = {}
 
+    def rescan(self, entries: list[Entry]) -> None:
+        """Replace the catalog. The entries of the models in use stay, even if their run vanished."""
+        new = by_slug(entries)
+        for slug in self.current.values():
+            if slug in self.entries and slug not in new:
+                new[slug] = self.entries[slug]
+        self.entries = new
+
     def validate(self, role: str, slug: str) -> Entry | None:
         if role not in ROLES:
             raise ModelError(f"bad_model: unknown role {role!r}")

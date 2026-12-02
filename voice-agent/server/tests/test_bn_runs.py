@@ -1,0 +1,181 @@
+import json
+import os
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from voicebot.bn.ct2 import ensure_ct2
+from voicebot.bn.runs import load_entries, scan_runs
+from voicebot.catalog import by_slug, load_catalog
+from voicebot.config import REPO_ROOT, Settings
+from voicebot.models import ModelError, ModelManager
+
+CATALOG = REPO_ROOT / "server" / "voicebot" / "catalog.toml"
+
+
+def make_run(root: Path, rid: str, task: str, fmt: str | None, *, backend="x", base="b/m", train="ds1", metrics=None,
+             refs=False, mtime=None, art_dir=True) -> Path:
+    run = root / rid
+    run.mkdir(parents=True)
+    (run / "config.json").write_text(json.dumps(
+        {"task": task, "backend": backend, "base_model": base, "datasets": {"train": {"name": train}}}))
+    if fmt:
+        export = run / "export" / "out"
+        (run / "export").mkdir()
+        if art_dir:
+            export.mkdir()
+            if refs:
+                (export / "refs").mkdir()
+        (run / "export" / "manifest.json").write_text(json.dumps({"artifacts": [{"path": "out", "format": fmt}]}))
+    if metrics:
+        (run / "eval").mkdir()
+        (run / "eval" / "results.json").write_text(json.dumps({"metrics": metrics}))
+    if mtime is not None:
+        os.utime(run, (mtime, mtime))
+    return run
+
+
+@pytest.fixture
+def runs(tmp_path):
+    root = tmp_path / "runs"
+    make_run(root, "r-5af3e11f", "asr", "ct2", backend="whisper", metrics={"wer": 0.144}, mtime=1000)
+    make_run(root, "r-f5f5f5f5", "tts", "f5-ckpt", backend="f5", metrics={"cer": 0.05}, refs=True, mtime=2000)
+    make_run(root, "r-cb000001", "tts", "chatterbox-dir", backend="chatterbox", mtime=3000)
+    make_run(root, "r-c0500001", "tts", "cosyvoice-dir", backend="cosyvoice", mtime=4000)
+    return root
+
+
+def test_scan_finds_each_export_type(runs):
+    entries = scan_runs(runs)
+    assert sorted(e.slug for e in entries) == ["r-5af3e11f", "r-c0500001", "r-cb000001", "r-f5f5f5f5"]
+    e = by_slug(entries)
+    stt = e["r-5af3e11f"]
+    assert (stt.kind, stt.role, stt.engine, stt.device, stt.language) == ("stt", "final", "faster_whisper", "cuda", "bn")
+    assert stt.options == {"compute_type": "float16"} and stt.model == str(runs / "r-5af3e11f" / "export" / "out")
+    assert {s: (e[s].kind, e[s].engine, e[s].family) for s in ("r-f5f5f5f5", "r-cb000001", "r-c0500001")} == {
+        "r-f5f5f5f5": ("tts", "worker", "f5"), "r-cb000001": ("tts", "worker", "chatterbox"),
+        "r-c0500001": ("tts", "worker", "cosyvoice")}
+    f5 = e["r-f5f5f5f5"]
+    assert f5.options == {"dataset": "ds1", "run": "r-f5f5f5f5",
+                          "refs_dir": str(runs / "r-f5f5f5f5" / "export" / "out" / "refs")}
+    assert "refs_dir" not in e["r-cb000001"].options and f5.model == str(runs / "r-f5f5f5f5" / "export" / "out")
+
+
+def test_scan_skips_unfinished_and_unsupported_runs(tmp_path):
+    root = tmp_path / "runs"
+    make_run(root, "r-00000001", "asr", None)                                   # no manifest
+    make_run(root, "r-00000002", "asr", "nemo")                                 # unsupported ASR export
+    make_run(root, "r-00000003", "asr", "safetensors")                          # qwen export
+    make_run(root, "r-00000004", "tts", "ct2")                                  # export of the wrong task
+    make_run(root, "r-00000005", "tts", "f5-ckpt", art_dir=False)               # artifact missing on disk
+    make_run(root, "r-00000006", "llm", "f5-ckpt")                              # not a speech task
+    (root / "r-00000007").mkdir()                                               # empty dir
+    (root / "r-00000008").mkdir(); (root / "r-00000008" / "config.json").write_text("{bad")
+    (root / "r-00000009").write_text("a file, not a run")
+    assert scan_runs(root) == []
+    assert scan_runs(tmp_path / "missing") == []
+
+
+def test_label_carries_eval_metric(runs):
+    e = by_slug(scan_runs(runs))
+    assert "WER 14.4%" in e["r-5af3e11f"].label and "r-5af3e11f" in e["r-5af3e11f"].label
+    assert "CER 5.0%" in e["r-f5f5f5f5"].label and "ds1" in e["r-f5f5f5f5"].label
+    assert "eval" not in e["r-cb000001"].label
+
+
+def test_base_catalog_loads_five_bangla_entries():
+    entries = load_catalog(CATALOG)
+    assert [e.slug for e in entries] == ["whisper-turbo-bn", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali",
+                                         "cosyvoice3-base"]
+    e = by_slug(entries)
+    stt = e["whisper-turbo-bn"]
+    assert (stt.model, stt.engine, stt.device, stt.language, stt.options) == (
+        "mozilla-ai/whisper-large-v3-turbo-bn", "faster_whisper", "cuda", "bn", {"compute_type": "float16"})
+    assert {s: (e[s].engine, e[s].family, e[s].model) for s in list(e)[1:]} == {
+        "indicf5": ("worker", "f5", "ai4bharat/IndicF5"),
+        "chatterbox-bangla": ("worker", "chatterbox", "BosonLab/chatterbox-bangla"),
+        "cosyvoice3-bengali": ("worker", "cosyvoice", "kawshikbuet17/bengali-cosyvoice3-tts"),
+        "cosyvoice3-base": ("worker", "cosyvoice", "FunAudioLLM/Fun-CosyVoice3-0.5B-2512")}
+
+
+def test_entries_base_first_runs_newest_first(runs):
+    slugs = [e.slug for e in load_entries(CATALOG, runs)]
+    assert slugs[:5] == ["whisper-turbo-bn", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali", "cosyvoice3-base"]
+    assert slugs[5:] == ["r-c0500001", "r-cb000001", "r-f5f5f5f5", "r-5af3e11f"]
+
+
+def test_entries_drop_a_run_that_reuses_a_base_slug(tmp_path):
+    root = tmp_path / "runs"
+    make_run(root, "r-00000001", "asr", "ct2")
+    cat = tmp_path / "c.toml"
+    cat.write_text('[[entry]]\nslug="r-00000001"\nkind="stt"\nrole="final"\nengine="e"\nmodel="m"\ndevice="cpu"\nfamily="f"\n')
+    entries = load_entries(cat, root)
+    assert [(e.slug, e.model) for e in entries] == [("r-00000001", "m")]
+
+
+def test_rescan_keeps_current_models(runs, tmp_path):
+    base = load_catalog(CATALOG)
+    m = ModelManager(base + scan_runs(runs)[:1], Settings.load(env={"STT_FINAL": "whisper-turbo-bn", "TTS_MODEL": "indicf5"}),
+                     recorder_factory=lambda f, r, **k: object(), tts_factory=lambda e: object(), unload=lambda o: None)
+    m.start(False, {})
+    m.rescan(load_entries(CATALOG, runs))
+    assert m.current == {"stt_final": "whisper-turbo-bn", "stt_realtime": "off", "tts": "indicf5"}
+    assert m.entry("stt_final").slug == "whisper-turbo-bn" and m.entry("tts").slug == "indicf5"
+    assert {"r-c0500001", "r-5af3e11f"} <= set(m.entries)            # new runs are selectable
+    assert m.validate("tts", "r-c0500001").family == "cosyvoice"
+    m.rescan([e for e in base if e.slug != "indicf5"])                # the model in use outlives its catalog entry
+    assert m.entry("tts").slug == "indicf5" and "r-c0500001" not in m.entries
+
+
+def test_startup_falls_back_to_base_entries(runs):
+    from voicebot.web import FALLBACK
+
+    entries = load_entries(CATALOG, runs)
+    s = Settings.load(env={"STT_FINAL": "r-gone", "TTS_MODEL": "r-gone"})
+    m = ModelManager(entries, s, recorder_factory=lambda f, r, **k: f.slug, tts_factory=lambda e: e.slug)
+    with pytest.raises(ModelError, match="r-gone"):
+        m.start(False, {})
+    m.settings = replace(s, **FALLBACK)
+    assert m.start(False, {}) == ("whisper-turbo-bn", "indicf5")
+
+
+class FakeConverter:
+    calls: list = []
+
+    def __init__(self, model, copy_files):
+        self.model, self.copy_files = model, copy_files
+
+    def convert(self, out, quantization, force):
+        FakeConverter.calls.append((self.model, self.copy_files, quantization, force))
+        Path(out).mkdir(parents=True)
+        (Path(out) / "model.bin").write_bytes(b"x")
+        (Path(out) / "tokenizer.json").write_text("{}")
+
+
+@pytest.fixture(autouse=True)
+def _reset_calls():
+    FakeConverter.calls = []
+
+
+def test_ensure_ct2_passes_ct2_dir_through(tmp_path):
+    d = tmp_path / "ct2"; d.mkdir(); (d / "model.bin").write_bytes(b"x")
+    assert ensure_ct2(str(d), tmp_path / "cache", converter=FakeConverter) == str(d)
+    assert ensure_ct2("small.en", tmp_path / "cache", converter=FakeConverter) == "small.en"   # faster-whisper's own names
+    assert FakeConverter.calls == [] and not (tmp_path / "cache").exists()
+
+
+def test_ensure_ct2_converts_once(tmp_path):
+    cache = tmp_path / "cache"
+    first = ensure_ct2("mozilla-ai/whisper-large-v3-turbo-bn", cache, converter=FakeConverter)
+    second = ensure_ct2("mozilla-ai/whisper-large-v3-turbo-bn", cache, converter=FakeConverter)
+    assert first == second and Path(first).parent == cache and (Path(first) / "model.bin").exists()
+    assert FakeConverter.calls == [("mozilla-ai/whisper-large-v3-turbo-bn", ["tokenizer.json", "preprocessor_config.json"],
+                                    "float16", True)]
+    assert not list(cache.glob("*.part"))
+
+
+def test_ensure_ct2_converts_a_transformers_dir(tmp_path):
+    d = tmp_path / "hf"; d.mkdir(); (d / "config.json").write_text("{}")
+    out = ensure_ct2(str(d), tmp_path / "cache", converter=FakeConverter)
+    assert out != str(d) and (Path(out) / "model.bin").exists() and len(FakeConverter.calls) == 1
