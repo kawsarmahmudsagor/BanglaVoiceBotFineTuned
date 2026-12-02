@@ -205,6 +205,7 @@ class StreamingTranscriber:
         start_cb = getattr(recorder, "on_transcription_start", None)
         if start_cb and start_cb(audio.copy()):   # what recorder.transcribe() does: a truthy return aborts
             turn.cancel()
+            self._set_last(_empty_turn(False, "aborted"))   # never leave the previous turn's record in place
             return ""
         try:
             done = turn.finish(audio)
@@ -220,13 +221,14 @@ class StreamingTranscriber:
         text, info = done
         if recorder.interrupt_stop_event.is_set():
             recorder.was_interrupted.set()
+            self._set_last(_empty_turn(False, "interrupted"))
             return ""
         self._set_last(info)
         return text
 
     def last_turn(self) -> dict:
         with self._lock:
-            return dict(self._last)
+            return {**self._last, "chunks": [dict(c) for c in self._last["chunks"]]}
 
     def discard(self) -> None:
         """The last turn was rejected (another speaker): its chunks are not part of the conversation."""

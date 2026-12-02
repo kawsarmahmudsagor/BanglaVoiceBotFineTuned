@@ -275,6 +275,13 @@ With streaming, almost all of the speech-end-to-text time is the turn-end silenc
 toggle for this mode (applied per turn), and the log records `streaming`, `chunks` (start, end, reason, decode
 time and text of each chunk), `flush_wait_s` and `flush_decode_s`.
 
+**Failure handling (voice agent, `voice-agent/server/voicebot/bn/stream.py`).** Three changes from the playground:
+(a) the committed position advances only after a chunk decodes successfully, so the flush decodes the rest again
+(the playground advanced it first and lost a failed chunk's audio); (b) the first chunk failure stops chunking for the
+rest of that turn, and the flush decodes everything not yet committed; (c) the whole turn is decoded
+(`last_turn()["fallback"]` is True) when the turn had no `on_recording_start` or its audio does not match the audio the
+chunks were cut from (a queued recording, a replaced recorder), and also when the flush itself fails.
+
 ## Required checks after an upgrade or a model change
 
 The P1 fix depends on CTranslate2's halving rule and on faster-whisper's hardcoded 448. Re-run these checks after

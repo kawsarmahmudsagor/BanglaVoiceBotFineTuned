@@ -300,6 +300,42 @@ def test_discard_drops_chunks():
     assert t.last_turn()["chunks"] == []
 
 
+def two_word_turns():
+    return np.concatenate([words(range(5)), silence(0.5), words(range(5, 8)), silence(0.7)])
+
+
+def test_aborted_transcription_leaves_no_stale_record():
+    rec = Rec(two_word_turns())
+    t = streamer()
+    run_turn(t, rec)
+    assert t.last_turn()["chunks"]
+    rec.set_turn(two_word_turns())
+    rec.on_transcription_start = lambda audio: True          # a truthy return aborts the transcription
+    assert run_turn(t, rec) == ""
+    lt = t.last_turn()
+    assert lt["chunks"] == [] and lt["fallback"] is False and lt["error"] == "aborted"
+
+
+def test_interrupt_after_flush_leaves_no_stale_record():
+    rec = Rec(two_word_turns())
+    t = streamer()
+    run_turn(t, rec)
+    rec.set_turn(two_word_turns())
+    rec.on_transcription_start = lambda audio: rec.interrupt_stop_event.set()   # abort() lands during the flush
+    assert run_turn(t, rec) == "" and rec.was_interrupted.is_set()
+    lt = t.last_turn()
+    assert lt["chunks"] == [] and lt["error"] == "interrupted"
+
+
+def test_last_turn_returns_a_copy():
+    rec = Rec(two_word_turns())
+    t = streamer()
+    run_turn(t, rec)
+    t.last_turn()["chunks"][0]["text"] = "changed"
+    t.last_turn()["chunks"].clear()
+    assert t.last_turn()["chunks"][0]["text"] == "w0 w1 w2 w3 w4"
+
+
 # ---------- session hooks ----------
 
 class FakeStt:
