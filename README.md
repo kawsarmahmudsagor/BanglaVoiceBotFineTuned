@@ -1,5 +1,7 @@
 # Bangla voice MLOps platform
 
+The voice bot (a Bangla port of LocalVoiceAgent) lives in `voice-agent/`; see `voice-agent/README.md`.
+
 A web UI and API for preparing Bangla speech data and running training and evaluation jobs on a GPU VM. Postgres, MLflow, the API and the web UI run in Docker Compose. The worker runs natively on the VM so training backends get the GPU and their own uv environments.
 
 ## Setup on the VM

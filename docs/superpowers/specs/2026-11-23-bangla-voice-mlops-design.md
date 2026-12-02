@@ -233,6 +233,8 @@ Each run records: git commit SHA, hash of the backend's `uv.lock`, seed, dataset
 
 ## 8. Voice call
 
+> Superseded by 2026-12-02-voice-agent-design.md.
+
 ### 8.1 Source
 
 Copy from LocalVoiceAgent branch `feat/call-UI-integration` (commit `74b0e93` or later), which already contains v2 model switching, v3 barge-in, v3 RAG and v4 diarization. LocalVoiceAgent itself is not modified. Record the source commit in `voice/VENDORED.md`. Integration context is in `docs/context/localvoiceagent.md`.

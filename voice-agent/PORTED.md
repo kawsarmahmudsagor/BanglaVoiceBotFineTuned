@@ -57,6 +57,7 @@
 | web/src/components/SettingsPanel.tsx | "Reference voice" select, "F5 steps" input (family f5 only), "Rescan runs" button; `words` barge-in option and word-alignment toggle disabled with `config.unsupported` reason as title; new optional props `ttsRefs`, `onRescan` | Bangla TTS controls; features refused for Bangla (Task 8) |
 | web/src/App.tsx | fetches `/api/tts/refs` when the TTS model changes; rescan dispatches the returned catalog | wires the new SettingsPanel props |
 | web/src/tts.ts (new) | `fetchTtsRefs`, `rescanCatalog`, `NFE_MIN/NFE_MAX` | small API helpers, testable with a fake fetch |
+| scripts/check_vm.sh | also checks the f5/chatterbox/cosyvoice backend venvs and `nvidia-smi`; no longer `exec`s vmcheck | Bangla TTS workers need those venvs (Task 10) |
 | web/src/styles.css, web/src/call/call.css, web/index.html, web/call.html | `Noto Sans Bengali` in the font chains; Google Fonts link in both pages; number-input style | Bangla script rendering |
 | web/src/components/SettingsPanel.test.tsx | new tests for the Bangla controls, refusal titles, rescan, refs | Task 8 |
 | server/voicebot/bench/run_tts.py | catalog = `load_entries(server/voicebot/catalog.toml, VOICE_RUNS_ROOT)` (`--catalog` replaces `--pool`); an entry with engine "worker" is timed through `bn.tts_worker.make_worker_stream` and shut down with `stream.shutdown()`; `is_worker()`; warm-up text "নমস্কার।" | Bangla entries and the worker TTS engine (Task 9) |
