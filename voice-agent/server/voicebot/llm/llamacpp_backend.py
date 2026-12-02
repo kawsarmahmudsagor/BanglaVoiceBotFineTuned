@@ -27,6 +27,8 @@ class LlamaCppBackend:
         self._server_factory = server_factory
         self._status, self._sleep, self._clock = status, sleep, clock
         self._server = None
+        self.last_finish_reason: str | None = None  # of the last stream(): "length" = hit max_tokens
+        self.last_usage: int | None = None          # its completion_tokens (stream_options include_usage)
 
     def start(self) -> None:
         s = self.settings
@@ -44,16 +46,22 @@ class LlamaCppBackend:
                stop_event: threading.Event) -> Iterator[str]:
         if self._client is None:
             raise LLMError("llama-server backend used before start()")
+        self.last_finish_reason = self.last_usage = None
         try:
             response = self._client.chat.completions.create(
                 model="local", messages=messages, stream=True, temperature=params.temperature,
-                top_p=params.top_p, max_tokens=params.max_tokens, extra_body=THINKING_OFF)
+                top_p=params.top_p, max_tokens=params.max_tokens, extra_body=THINKING_OFF,
+                stream_options={"include_usage": True})
             try:
                 for chunk in response:
                     if stop_event.is_set():
                         return
+                    usage = getattr(chunk, "usage", None)
+                    if usage is not None and getattr(usage, "completion_tokens", None) is not None:
+                        self.last_usage = usage.completion_tokens
                     if not chunk.choices:
                         continue
+                    self.last_finish_reason = getattr(chunk.choices[0], "finish_reason", None) or self.last_finish_reason
                     text = chunk.choices[0].delta.content
                     if text:
                         yield text

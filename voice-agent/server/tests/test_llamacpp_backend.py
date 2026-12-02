@@ -34,6 +34,22 @@ def test_sends_thinking_off_and_params():
 def test_skips_empty_deltas():
     assert list(backend(FakeClient(["Hi", None, "", " there"])).stream(MSGS, P, threading.Event())) == ["Hi", " there"]
 
+def test_records_finish_reason_and_usage_despite_empty_chunks():
+    c = FakeClient(["Hi", None, "", " there"])
+    orig = c.stream_obj.__class__.__iter__
+    def it(self):
+        yield from orig(self)
+        yield NS(choices=[NS(delta=NS(content=None), finish_reason="length")])
+        yield NS(choices=[], usage=NS(completion_tokens=64))
+    c.stream_obj.__class__.__iter__ = it
+    try:
+        b = backend(c); b.start()
+        assert list(b.stream(MSGS, P, threading.Event())) == ["Hi", " there"]
+    finally:
+        c.stream_obj.__class__.__iter__ = orig
+    assert c.kwargs["stream_options"] == {"include_usage": True}
+    assert (b.last_finish_reason, b.last_usage) == ("length", 64)
+
 def test_stop_event_closes_stream():
     c, ev = FakeClient(["Hi", " more", " text"]), threading.Event(); out = []
     for t in backend(c).stream(MSGS, P, ev): out.append(t); ev.set()

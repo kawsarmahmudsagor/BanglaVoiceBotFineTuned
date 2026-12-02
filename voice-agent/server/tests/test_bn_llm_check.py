@@ -50,8 +50,14 @@ def test_bench_data_files_are_bangla():
         assert len(lines) == 20 and all(bangla(l) for l in lines), name
 
 
+def test_check_reply_truncated_signal_wins_over_count():
+    assert check_reply("আমি", tokens=10, max_tokens=256, vocab=VOCAB, truncated=True)["hit_max_tokens"]
+    assert not check_reply("আমি", tokens=256, max_tokens=256, vocab=VOCAB, truncated=False)["hit_max_tokens"]
+
+
 class FakeBackend:
     name, model_label = "fake", "fake-model"
+    last_finish_reason = last_usage = None
 
     def __init__(self, replies):
         self.replies, self.calls, self.closed = replies, [], False
@@ -82,6 +88,32 @@ def test_main_writes_jsonl_and_summary(tmp_path, capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "hit max tokens: 1/2" in out and "Latin letters: 1/2" in out
     assert summarize(rows)["replies_with_latin"] == 1
+
+
+def test_main_uses_finish_reason_and_usage_when_reported(tmp_path, monkeypatch):
+    prompts = tmp_path / "p.txt"
+    prompts.write_text("প্রথম\n", encoding="utf-8")
+
+    class Usage(FakeBackend):
+        def stream(self, messages, params, stop_event):
+            yield "আমি"  # one visible chunk although 64 tokens were generated (empty chunks were dropped)
+            self.last_finish_reason, self.last_usage = "length", 64
+
+    monkeypatch.setattr("voicebot.bn.llm_check.LOGS", tmp_path / "logs")
+    main(["--max-tokens", "64", "--vocab", str(tmp_path / "none"), "--prompts", str(prompts)],
+         backend_factory=lambda s: Usage([]))
+    row = json.loads((tmp_path / "logs" / "llm_check.jsonl").read_text(encoding="utf-8"))
+    assert (row["tokens"], row["hit_max_tokens"], row["tokens_source"]) == (64, True, "usage")
+
+
+def test_main_marks_chunk_fallback(tmp_path, monkeypatch, capsys):
+    prompts = tmp_path / "p.txt"
+    prompts.write_text("প্রথম\n", encoding="utf-8")
+    monkeypatch.setattr("voicebot.bn.llm_check.LOGS", tmp_path / "logs")
+    main(["--vocab", str(tmp_path / "none"), "--prompts", str(prompts)],
+         backend_factory=lambda s: FakeBackend([["আমি", " ভালো"]]))
+    row = json.loads((tmp_path / "logs" / "llm_check.jsonl").read_text(encoding="utf-8"))
+    assert (row["tokens"], row["tokens_source"]) == (2, "chunks") and "chunk counts" in capsys.readouterr().out
 
 
 def test_bench_runners_accept_worker_entries(tmp_path):
