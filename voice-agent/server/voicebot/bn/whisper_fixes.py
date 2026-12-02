@@ -125,8 +125,13 @@ def _norm(word: str) -> str:
 
 
 def join_overlap(prev: str, nxt: str, max_words: int = 8) -> str:
-    """Drop the start of `nxt` that repeats the end of `prev` (both windows decoded the overlap). Fuzzy, because the
-    word cut by the split decodes slightly differently in each window."""
+    """`prev` plus `nxt` without the start that repeats the end of `prev`, single-space joined."""
+    return f"{prev.strip()} {_overlap_tail(prev, nxt, max_words)}".strip()
+
+
+def _overlap_tail(prev: str, nxt: str, max_words: int = 8) -> str:
+    """The part of `nxt` that is new: drops its start that repeats the end of `prev` (both windows decoded the
+    overlap). Fuzzy, because the word cut by the split decodes slightly differently in each window."""
     a, b = prev.split(), nxt.split()
     top = min(max_words, len(a), len(b))
     for k in range(top, 0, -1):  # exact repeat first, so a fuzzy match never eats a new word
@@ -207,7 +212,7 @@ def transcribe(orig, pipeline, audio, kw: dict):
         for sw, ss in zip(sub, sub_segs):
             t = ss.text.strip() if ss else ""
             if text and sw.overlap_prev:
-                t = join_overlap(text, t)
+                t = _overlap_tail(text, t)
             text = f"{text} {t}".strip()
         tokens = [t for ss in sub_segs if ss for t in ss.tokens]
         compression = max((ss.compression_ratio for ss in sub_segs if ss), default=0.0)
@@ -224,57 +229,7 @@ def transcribe(orig, pipeline, audio, kw: dict):
     for w, seg in zip(windows, segs):
         if seg is None or not seg.text.strip():
             continue
-        t = join_overlap(text, seg.text.strip()) if w.overlap_prev and text else seg.text.strip()
-        text = f"{text} {t}".strip()
-        out.append(dataclasses.replace(seg, id=len(out) + 1, text=" " + t))
-    _log(audio, windows, forced, segs, retries, token_cap)
-    return iter(out), info
-
-
-def transcribe(orig, pipeline, audio, kw: dict):
-    """Drop-in for BatchedInferencePipeline.transcribe(audio, vad_filter=True, ...)."""
-    from faster_whisper.audio import decode_audio
-
-    if not isinstance(audio, np.ndarray):
-        audio = decode_audio(audio, sampling_rate=SR)
-    audio = np.asarray(audio, dtype=np.float32)
-    token_cap = min(pipeline.model.max_length // 2, pipeline.model.max_length - 3)  # CTranslate2's rule
-    regions = _speech_regions(audio)
-    windows, forced = plan_windows(audio, regions, WINDOW_S)
-    if not windows:
-        return orig(pipeline, audio, vad_filter=True, **{k: v for k, v in kw.items() if k != "vad_filter"})
-    segs, info = _decode(orig, pipeline, audio, windows, kw)
-
-    retries = []
-    for i, (w, seg) in enumerate(zip(windows, segs)):
-        why = _suspicious(seg, (w.end - w.start) / SR, token_cap)
-        if not why:
-            continue
-        sub_regions = [(max(s, w.start), min(e, w.end)) for s, e in regions if e > w.start and s < w.end]
-        sub, _ = plan_windows(audio, sub_regions or [(w.start, w.end)], RETRY_WINDOW_S)
-        sub_segs, _ = _decode(orig, pipeline, audio, sub, kw)
-        text = ""
-        for sw, ss in zip(sub, sub_segs):
-            t = ss.text.strip() if ss else ""
-            if text and sw.overlap_prev:
-                t = join_overlap(text, t)
-            text = f"{text} {t}".strip()
-        tokens = [t for ss in sub_segs if ss for t in ss.tokens]
-        compression = max((ss.compression_ratio for ss in sub_segs if ss), default=0.0)
-        old_n = len(seg.tokens) if seg else 0
-        kept = len(tokens) > old_n and compression <= MAX_COMPRESSION
-        retries.append({"window": i, "reason": why, "old_tokens": old_n, "new_tokens": len(tokens),
-                        "sub_windows": len(sub), "kept": kept})
-        if kept:
-            base = seg or (next(s for s in sub_segs if s))
-            segs[i] = dataclasses.replace(base, start=w.start / SR, end=w.end / SR, text=text, tokens=tokens,
-                                          compression_ratio=compression)
-
-    out, text = [], ""
-    for w, seg in zip(windows, segs):
-        if seg is None or not seg.text.strip():
-            continue
-        t = join_overlap(text, seg.text.strip()) if w.overlap_prev and text else seg.text.strip()
+        t = _overlap_tail(text, seg.text.strip()) if w.overlap_prev and text else seg.text.strip()
         text = f"{text} {t}".strip()
         out.append(dataclasses.replace(seg, id=len(out) + 1, text=" " + t))
     _log(audio, windows, forced, segs, retries, token_cap)

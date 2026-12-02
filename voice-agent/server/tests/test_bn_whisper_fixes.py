@@ -77,11 +77,8 @@ def test_forced_split_lands_in_quiet_frame():
 
 
 def test_join_overlap_drops_repeated_words():
-    # returns the new part of `nxt`; the caller appends it to `prev`
-    prev = "আমি আজ বাজারে গেলাম"
-    assert f"{prev} {join_overlap(prev, 'বাজারে গেলাম এবং ফিরলাম')}" == "আমি আজ বাজারে গেলাম এবং ফিরলাম"
-    assert join_overlap("আমি আজ বাজারে গেলাম", "বাজারে গেলাম এবং ফিরলাম") == "এবং ফিরলাম"
-    assert join_overlap("এক দুই", "তিন চার") == "তিন চার"
+    assert join_overlap("আমি আজ বাজারে গেলাম", "বাজারে গেলাম এবং ফিরলাম") == "আমি আজ বাজারে গেলাম এবং ফিরলাম"
+    assert join_overlap("এক দুই", "তিন চার") == "এক দুই তিন চার"
 
 
 def test_suspicious_flags_token_cap_and_low_rate():
