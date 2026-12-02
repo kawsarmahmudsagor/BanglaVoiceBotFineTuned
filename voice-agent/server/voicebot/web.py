@@ -83,6 +83,7 @@ def build_session(settings: Settings):
 
     from voicebot.audio_io import BrowserAudio, ServerAudio, play_kwargs
     from voicebot.bench.clips import clip_callbacks, merge_callbacks
+    from voicebot.bn.stream import StreamingTranscriber
     from voicebot.catalog import load_catalog
     from voicebot.conversation import Conversation
     from voicebot.llm.base import GenerationParams
@@ -155,7 +156,7 @@ def build_session(settings: Settings):
         metrics_sink=lambda record: (append_jsonl(TURNS_LOG, record), append_turn_text(TURNS_TEXT_LOG, record)),
         models=models, callbacks=callbacks, rag=rag,
         word_aligner=_build_word_aligner(s), word_align=s.word_align,
-        diarizer_factory=_build_diarizer_factory(s))
+        diarizer_factory=_build_diarizer_factory(s), stt_stream=StreamingTranscriber(s.stt_silence_sec))
     holder.append(session)
     _close_session = session.close
     # audio.recorder, not recorder: a model switch replaces it.

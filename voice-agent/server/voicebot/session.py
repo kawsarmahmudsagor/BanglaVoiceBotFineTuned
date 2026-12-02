@@ -73,7 +73,8 @@ class VoiceSession:
                  models=None, callbacks: dict | None = None, rag: RagService | None = None,
                  word_aligner=None, word_align: bool = False, barge_in_mode: str = "off",
                  barge_in_min_ms: int = 200,
-                 diarizer_factory: Callable[[Callable[[str, str], None]], Diarizer] | None = None) -> None:
+                 diarizer_factory: Callable[[Callable[[str, str], None]], Diarizer] | None = None,
+                 stt_stream=None) -> None:
         self.backend, self.audio, self.stream, self.conversation = backend, audio, stream, conversation
         self.params, self.voice, self.voices, self.info = params, voice, list(voices), dict(info)
         self.timer = timer if timer is not None else TurnTimer()
@@ -158,6 +159,9 @@ class VoiceSession:
         self._barge_checking = False
         self._barge_recheck: int | None = None
         self._barge_words_rejected = False
+        # Bangla P7 (voicebot.bn.stream.StreamingTranscriber): decodes chunks while the user speaks. None: the
+        # listen loop calls recorder.text() as before.
+        self.stt_stream = stt_stream
 
     # ---------- wiring ----------
 
@@ -878,6 +882,11 @@ class VoiceSession:
     # both taking locks of their own) only after releasing it.
 
     def on_recording_start(self) -> None:
+        if self.stt_stream is not None:
+            try:
+                self.stt_stream.on_recording_start(self.audio.recorder)
+            except Exception:
+                log.exception("streaming STT on_recording_start failed")
         d = self._active_diarizer()
         with self._state_lock:
             self._recording = True
@@ -1111,7 +1120,7 @@ class VoiceSession:
         while current():
             self._set_status("listening")
             try:
-                text = recorder.text()
+                text = self.stt_stream.text(recorder) if self.stt_stream is not None else recorder.text()
             except Exception as e:
                 log.exception("STT failed")
                 self._error("stt_error", str(e))
@@ -1143,6 +1152,8 @@ class VoiceSession:
                         # The barge-in check passed (or failed open) but the turn check says another speaker.
                         log.info("barge-in on turn %d fired, but its utterance was speaker %s: ignored",
                                  pending["turn_id"], diar["diar_speaker"])
+                    if self.stt_stream is not None:
+                        self.stt_stream.discard()
                     self._ignore_speaker(text, diar)
                     continue
                 self._run_turn(text, source="voice", diar_fields=diar)
