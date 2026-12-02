@@ -12,16 +12,17 @@ import tomllib
 from dataclasses import astuple, dataclass, fields
 from pathlib import Path
 
+from voicebot.bn.runs import load_entries
 from voicebot.catalog import load_catalog
-from voicebot.config import REPO_ROOT
+from voicebot.config import REPO_ROOT, Settings
 
-BASELINE_FINAL = "whisper-small-en"
-BASELINE_TTS = "kokoro"
+BASELINE_FINAL = "whisper-turbo-bn"
+BASELINE_TTS = "indicf5"
 WER_MARGIN = 0.02  # 2 percentage points (WER is a fraction)
 ROLES = ("stt_final", "stt_realtime", "tts")
 ROLE_TITLES = {"stt_final": "Final STT", "stt_realtime": "Realtime STT", "tts": "TTS"}
 
-DEFAULT_POOL = REPO_ROOT / "bench" / "pool.toml"
+DEFAULT_POOL = REPO_ROOT / "server" / "voicebot" / "catalog.toml"  # the Bangla catalog; runs are added from VOICE_RUNS_ROOT
 DEFAULT_STATUS = REPO_ROOT / "bench" / "status.json"
 DEFAULT_RESULTS = REPO_ROOT / "bench" / "results"
 DEFAULT_VERDICTS = REPO_ROOT / "bench" / "verdicts.toml"
@@ -76,13 +77,14 @@ def _read_json(path: Path) -> dict | None:
         return None
 
 
-def load_rows(pool: Path, status_path: Path, results_dir: Path, verdicts_path: Path) -> list[Row]:
+def load_rows(pool: Path, status_path: Path, results_dir: Path, verdicts_path: Path,
+              runs_root: Path | None = None) -> list[Row]:
     status = _read_json(Path(status_path)) or {}
     verdicts = {}
     if Path(verdicts_path).exists():
         verdicts = tomllib.loads(Path(verdicts_path).read_text(encoding="utf-8")).get("verdicts", {})
     rows = []
-    for e in load_catalog(pool):
+    for e in (load_catalog(pool) if runs_root is None else load_entries(pool, runs_root)):
         row = Row(slug=e.slug, kind=e.kind, role=e.role, state="missing")
         st = status.get(e.slug, {})
         report = _read_json(Path(results_dir) / f"{e.slug}.json")
@@ -213,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m voicebot.bench.matrix", description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = ap.parse_args(argv)
-    rows = load_rows(DEFAULT_POOL, DEFAULT_STATUS, DEFAULT_RESULTS, DEFAULT_VERDICTS)
+    rows = load_rows(DEFAULT_POOL, DEFAULT_STATUS, DEFAULT_RESULTS, DEFAULT_VERDICTS, Settings.load().voice_runs_root)
     include, reason = load_overrides(DEFAULT_OVERRIDES)
     picks = shortlist(rows, include)
     args.out.write_text(render(rows, picks, include, reason), encoding="utf-8")

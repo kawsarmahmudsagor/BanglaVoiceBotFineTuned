@@ -5,7 +5,7 @@ from voicebot.config import REPO_ROOT
 from voicebot.catalog import load_catalog
 from voicebot.bench.selftest import check_imports, check_torch, update_status
 
-POOL = REPO_ROOT / "bench" / "pool.toml"
+POOL = REPO_ROOT / "server" / "tests" / "fixtures" / "en_pool.toml"
 
 def fake_torch(ver="2.7.1+cu128", cuda=True, arch=("sm_90", "sm_120")):
     return NS(__version__=ver, cuda=NS(is_available=lambda: cuda, get_arch_list=lambda: list(arch)))
@@ -16,7 +16,6 @@ def test_check_torch():
     assert "sm_120" in check_torch(fake_torch(arch=("sm_90",)))
     assert check_torch(fake_torch(cuda=False, arch=())) is None
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_check_imports_records_failures():
     entries = [e for e in load_catalog(POOL) if e.family == "kokoro"]
     def importer(name):

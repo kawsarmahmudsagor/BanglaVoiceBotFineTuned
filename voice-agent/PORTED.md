@@ -15,18 +15,6 @@
 - `uv run --extra dev pytest -q` alone fails to import RealtimeTTS, torch, chromadb, pypdf and docx, so the `runtime` and `rag` extras are needed.
 - Web: `npm --prefix web test -- --run`: 19 files, 84 tests passed (the plan said 48; the reference has grown).
 
-## Tests skipped in Task 1 (bench ones stay skipped until Task 9; the catalog/models/session/audio_io ones were re-pointed in Task 4)
-
-- tests/test_bench_fetch.py::test_fetch_commands
-- tests/test_bench_matrix.py::test_load_rows_states
-- tests/test_bench_resolve.py::test_catalog_toml_round_trips
-- tests/test_bench_runners.py::test_server_and_bench_commands
-- tests/test_bench_runners.py::test_engine_kwargs_build_voice_objects
-- tests/test_bench_runners.py::test_server_command_lifts_recorder_level_options
-- tests/test_bench_runners.py::test_realtime_families_can_run_the_baseline_final
-- tests/test_bench_runners.py::test_engine_kwargs_coqui_reference_voice
-- tests/test_bench_selftest.py::test_check_imports_records_failures
-
 ## Edits to copied files
 
 | File | Change | Why |
@@ -35,7 +23,6 @@
 | scripts/setup_venv.sh | torch 2.7.1 from the cu128 index; install `server[runtime,dev,rag,diarization]`; dropped gitleaks hook step | vendored libraries became git deps; this repo has its own hooks |
 | server/voicebot/stt.py | import-time `whisper_fixes.install()`; `make_recorder` merges `whisper_fixes.recorder_kwargs(final)` (language `bn`, beam 5, batch 16, no forced period) instead of `language="en"` | Whisper P1-P6 fixes; the spawned STT child re-imports this module |
 | server/tests/test_audio_io.py::test_make_recorder_kwargs | expected kwargs now `language="bn"` plus the three Bangla recorder kwargs | follows the stt.py change |
-| server/tests/test_bench_*.py (9 tests above) | `@pytest.mark.skip` added (Task 1; the other 23 skips were removed in Task 4, see the rows below) | they read bench/pool.toml, which is not copied; Task 9 owns them |
 | server/voicebot/session.py | `VoiceSession(stt_stream=None)` kwarg; `_listen_loop` calls `self.stt_stream.text(recorder)` instead of `recorder.text()` when set; `on_recording_start` first chains `self.stt_stream.on_recording_start(self.audio.recorder)` (exceptions logged); the diarization reject branch calls `self.stt_stream.discard()` | Whisper P7 streaming decode (Task 3); None keeps the reference path for the copied tests |
 | server/voicebot/web.py | `build_session` passes `stt_stream=StreamingTranscriber(s.stt_silence_sec)` | wires P7 into the real server |
 | server/voicebot/catalog.py | `Entry` gained `language` and `label` (both default None) | Bangla STT language for the recorder; display name for run entries |
@@ -72,3 +59,9 @@
 | web/src/tts.ts (new) | `fetchTtsRefs`, `rescanCatalog`, `NFE_MIN/NFE_MAX` | small API helpers, testable with a fake fetch |
 | web/src/styles.css, web/src/call/call.css, web/index.html, web/call.html | `Noto Sans Bengali` in the font chains; Google Fonts link in both pages; number-input style | Bangla script rendering |
 | web/src/components/SettingsPanel.test.tsx | new tests for the Bangla controls, refusal titles, rescan, refs | Task 8 |
+| server/voicebot/bench/run_tts.py | catalog = `load_entries(server/voicebot/catalog.toml, VOICE_RUNS_ROOT)` (`--catalog` replaces `--pool`); an entry with engine "worker" is timed through `bn.tts_worker.make_worker_stream` and shut down with `stream.shutdown()`; `is_worker()`; warm-up text "নমস্কার।" | Bangla entries and the worker TTS engine (Task 9) |
+| server/voicebot/bench/run_stt.py | catalog = `load_entries` (`--catalog`); `BASELINE_FINAL` = `whisper-turbo-bn`; server `--language` is the entry's language (default `en`) | Bangla final STT baseline (Task 9) |
+| server/voicebot/bench/matrix.py | `BASELINE_FINAL` = `whisper-turbo-bn`, `BASELINE_TTS` = `indicf5`; `DEFAULT_POOL` = the Bangla catalog; `load_rows(..., runs_root=None)` adds the runs when given, main passes `VOICE_RUNS_ROOT` | Bangla shortlist baselines (Task 9) |
+| server/tests/test_bench_*.py | the 9 Task 1 skips removed. test_bench_runners server/bench command test and test_bench_matrix::test_load_rows_states read the Bangla catalog (whisper-turbo-bn, indicf5, chatterbox-bangla, cosyvoice3-base); the shortlist tests use the new baseline slugs; the engine_kwargs voice-object test keeps only piper/kokoro and the recorder-level-options test reads `tests/fixtures/en_pool.toml`; test_bench_fetch, test_bench_selftest and test_bench_resolve::test_catalog_toml_round_trips read the fixture (piper replaces chatterbox as the worker entry; UTF-8 explicit). Removed: test_engine_kwargs_coqui_reference_voice, test_realtime_families_can_run_the_baseline_final (no coqui entry or families dir in the Bangla port) | the pool.toml / families they read were not copied (Task 9) |
+| bench/sentences.txt, bench/prompts.txt | replaced with 20 Bangla TTS sentences (5 from stt-playground/test_sentences_bn.txt, 15 written for the bot) and 20 Bangla LLM timing prompts | Bangla benchmark data (Task 9) |
+| bench/llm_prompts_bn.txt, server/voicebot/bn/llm_check.py | new: 20 prompts and `python -m voicebot.bn.llm_check` | decide LLM_MAX_TOKENS and the Bangla system prompt (Task 9) |

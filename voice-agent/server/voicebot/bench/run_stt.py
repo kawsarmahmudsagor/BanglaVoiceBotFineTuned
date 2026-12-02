@@ -1,6 +1,6 @@
 """Benchmark one STT pool entry with the repo's own tools (v2 spec §3.3, plan Task 8).
 
-    python -m voicebot.bench.run_stt --slug S [--realtime] [--port 8766] [--pool ...] [--manifest ...]
+    python -m voicebot.bench.run_stt --slug S [--realtime] [--port 8766] [--catalog ...] [--manifest ...]
 
 Starts stt-server-production from venvs/bench-<family>, runs benchmark_asr_ab.py (final) or
 benchmark_asr_streaming.py (realtime) against it while sampling GPU memory, and writes
@@ -17,14 +17,15 @@ import urllib.request
 from pathlib import Path
 
 from voicebot.bench.gpu import GpuSampler
-from voicebot.catalog import Entry, by_slug, load_catalog
-from voicebot.config import REPO_ROOT
+from voicebot.bn.runs import load_entries
+from voicebot.catalog import Entry, by_slug
+from voicebot.config import REPO_ROOT, Settings
 from voicebot.stt import engine_options
 
-DEFAULT_POOL = REPO_ROOT / "bench" / "pool.toml"
+DEFAULT_CATALOG = REPO_ROOT / "server" / "voicebot" / "catalog.toml"
 DEFAULT_MANIFEST = REPO_ROOT / "bench" / "clips" / "manifest.json"
 RESULTS = REPO_ROOT / "bench" / "results"
-BASELINE_FINAL = "whisper-small-en"
+BASELINE_FINAL = "whisper-turbo-bn"
 HEALTH_TIMEOUT_S = 600
 
 
@@ -35,7 +36,7 @@ def _engine_options(entry: Entry) -> dict:
 
 def server_command(final: Entry, port: int, realtime: Entry | None, python: str) -> list[str]:
     cmd = [python, "-m", "RealtimeSTT_server.production_server", "--host", "127.0.0.1", "--port", str(port),
-           "--engine", final.engine, "--model", final.model, "--device", final.device, "--language", "en",
+           "--engine", final.engine, "--model", final.model, "--device", final.device, "--language", final.language or "en",
            "--engine-options", json.dumps(_engine_options(final))]
     # compute_type and download_root are recorder-level settings: the reference server reads them from
     # --compute-type / --download-root, not from --engine-options (example_fastapi_server/server.py).
@@ -71,11 +72,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--slug", required=True)
     ap.add_argument("--realtime", action="store_true")
     ap.add_argument("--port", type=int, default=8766)
-    ap.add_argument("--pool", type=Path, default=DEFAULT_POOL)
+    ap.add_argument("--catalog", type=Path, default=DEFAULT_CATALOG)
     ap.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     args = ap.parse_args(argv)
 
-    entries = by_slug(load_catalog(args.pool))
+    entries = by_slug(load_entries(args.catalog, Settings.load().voice_runs_root))
     entry = entries[args.slug]
     if args.realtime != (entry.role == "realtime"):
         raise SystemExit(f"{entry.slug} has role {entry.role}; use --realtime only for realtime slugs")

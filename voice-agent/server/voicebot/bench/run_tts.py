@@ -1,7 +1,9 @@
 """Time one TTS pool entry with the public RealtimeTTS API (v2 spec §3.3, plan Task 8).
 
-    python -m voicebot.bench.run_tts --slug S [--pool ...] [--sentences bench/sentences.txt]
+    python -m voicebot.bench.run_tts --slug S [--catalog ...] [--sentences bench/sentences.txt]
 
+Entries come from the Bangla catalog plus the finished runs (voicebot.bn.runs.load_entries); an entry with
+engine "worker" is timed through bn.tts_worker.make_worker_stream, the same path the server uses.
 For each sentence: time to first audio and real-time factor. Writes bench/results/<slug>.json
 and saves each sentence's audio to bench/out/<slug>/NN.wav for the listening check.
 """
@@ -15,13 +17,18 @@ import wave
 from pathlib import Path
 
 from voicebot.bench.gpu import GpuSampler
-from voicebot.catalog import Entry, by_slug, load_catalog
-from voicebot.config import REPO_ROOT
+from voicebot.bn.runs import load_entries
+from voicebot.catalog import Entry, by_slug
+from voicebot.config import REPO_ROOT, Settings
 from voicebot.tts_engines import build_engine as _build_engine
 
-DEFAULT_POOL = REPO_ROOT / "bench" / "pool.toml"
+DEFAULT_CATALOG = REPO_ROOT / "server" / "voicebot" / "catalog.toml"
 DEFAULT_SENTENCES = REPO_ROOT / "bench" / "sentences.txt"
-WARMUP_TEXT = "Warming up."
+WARMUP_TEXT = "নমস্কার।"
+
+
+def is_worker(entry: Entry) -> bool:
+    return entry.engine == "worker"
 
 
 def build_engine(entry: Entry):
@@ -63,19 +70,24 @@ def measure(stream, sentences: list[str], clock=time.perf_counter, out_dir: Path
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m voicebot.bench.run_tts", description=__doc__.splitlines()[0])
     ap.add_argument("--slug", required=True)
-    ap.add_argument("--pool", type=Path, default=DEFAULT_POOL)
+    ap.add_argument("--catalog", type=Path, default=DEFAULT_CATALOG)
     ap.add_argument("--sentences", type=Path, default=DEFAULT_SENTENCES)
     args = ap.parse_args(argv)
 
-    from RealtimeTTS import TextToAudioStream  # noqa: PLC0415  (bench venv only)
-
-    entry = by_slug(load_catalog(args.pool))[args.slug]
+    settings = Settings.load()
+    entry = by_slug(load_entries(args.catalog, settings.voice_runs_root))[args.slug]
     if entry.kind != "tts":
         raise SystemExit(f"{entry.slug} is not a TTS entry")
     sentences = [l.strip() for l in args.sentences.read_text(encoding="utf-8").splitlines() if l.strip()]
     with GpuSampler() as gpu:
-        engine = build_engine(entry)
-        stream = TextToAudioStream(engine, muted=True)  # no output device on the VM; chunks still arrive
+        if is_worker(entry):
+            from voicebot.bn.tts_worker import make_worker_stream  # noqa: PLC0415  (RealtimeTTS, heavy)
+
+            stream = make_worker_stream(entry, settings)  # muted comes from play(muted=True) in measure()
+        else:
+            from RealtimeTTS import TextToAudioStream  # noqa: PLC0415  (bench venv only)
+
+            stream = TextToAudioStream(build_engine(entry), muted=True)  # no output device on the VM
         measure(stream, [WARMUP_TEXT])  # warm-up, excluded
         rows = measure(stream, sentences, out_dir=REPO_ROOT / "bench" / "out" / entry.slug)
     out = REPO_ROOT / "bench" / "results" / f"{entry.slug}.json"
@@ -85,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{entry.slug}: median first_audio_ms={firsts[len(firsts) // 2] if firsts else '-'} "
           f"peak_vram_mb={gpu.peak_mb} -> {out}")
     try:
-        engine.shutdown()
+        (stream if is_worker(entry) else stream.engine).shutdown()
     except Exception:
         pass
     return 0

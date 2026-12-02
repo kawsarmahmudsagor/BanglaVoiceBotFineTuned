@@ -3,9 +3,8 @@ from voicebot.config import REPO_ROOT
 from voicebot.catalog import by_slug, load_catalog
 from voicebot.bench.fetch import fetch_command
 
-POOL = REPO_ROOT / "bench" / "pool.toml"
+POOL = REPO_ROOT / "server" / "tests" / "fixtures" / "en_pool.toml"
 
-@pytest.mark.skip(reason="reads bench/pool.toml or catalog.toml, not copied; replaced in Task 4")
 def test_fetch_commands(tmp_path):
     e = by_slug(load_catalog(POOL))
     assert fetch_command(e["whisper-small-en"], tmp_path, "py") is None
