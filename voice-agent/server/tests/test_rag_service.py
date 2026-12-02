@@ -55,7 +55,7 @@ def test_failed_switch_keeps_previous_embedder(tmp_path):     # Review Focus 4
         return FakeEmbedder(slug)
     s = RagService(tmp_path, RagSettings(), make_embedder=make); s.start()
     with pytest.raises(RagError, match="not found"): s.update({"embedder": "ollama:missing"})
-    assert s.settings.embedder == "hf:BAAI/bge-small-en-v1.5"; s.close()
+    assert s.settings.embedder == "hf:BAAI/bge-m3"; s.close()
 
 
 def test_dimension_change_rebuilds_collection(tmp_path):     # Review Focus 4
@@ -110,7 +110,7 @@ def test_switch_mid_index_finishes_in_new_collection(tmp_path, monkeypatch):
     monkeypatch.setattr(svc_mod, "load_text", slow_load)
 
     s = RagService(tmp_path, RagSettings(enabled=True), make_embedder=lambda slug: FakeEmbedder(slug)); s.start()
-    s.update({"embedder": "hf:other"}); s.update({"embedder": "hf:BAAI/bge-small-en-v1.5"})  # both collections exist, empty
+    s.update({"embedder": "hf:other"}); s.update({"embedder": "hf:BAAI/bge-m3"})  # both collections exist, empty
     assert s.wait_idle()                      # let the queued empty reindex jobs drain first
     doc_id = s.upload("geo.txt", b"Canberra.")["doc_id"]
     assert started.wait(5)
@@ -128,7 +128,7 @@ def test_deleted_doc_not_resurrected_by_switching_back(svc):     # Review Focus 
     svc.update({"embedder": "hf:other"}); svc.wait_idle()
     for d in svc.status_event()["documents"]: svc.delete(d["doc_id"])
     svc.upload("b.txt", b"Canberra beta."); svc.wait_idle()
-    svc.update({"embedder": "hf:BAAI/bge-small-en-v1.5"}); svc.wait_idle()
+    svc.update({"embedder": "hf:BAAI/bge-m3"}); svc.wait_idle()
     ctx = svc.retrieve("canberra").context
     assert "beta" in ctx and "alpha" not in ctx
 
@@ -174,7 +174,7 @@ def test_switch_mid_job_leaves_no_partial_doc_in_old_collection(tmp_path):
                 time.sleep(0.02); SlowEmbedder.calls += 1
             return super().embed(texts, kind)
 
-    old = "hf:BAAI/bge-small-en-v1.5"
+    old = "hf:BAAI/bge-m3"
     s = RagService(tmp_path, RagSettings(enabled=True, chunk_size=200, chunk_overlap=0),
                    make_embedder=SlowEmbedder); s.start()
     geo = s.upload("geo.txt", b"Canberra.")["doc_id"]; assert s.wait_idle()

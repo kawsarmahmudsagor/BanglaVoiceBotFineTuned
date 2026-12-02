@@ -13,8 +13,8 @@ API=$!
 trap 'kill $API 2>/dev/null || true' EXIT
 
 port="${WEB_PORT:-$(grep -E '^WEB_PORT=' .env 2>/dev/null | tail -1 | cut -d= -f2)}"
-port="${port:-8000}"
+port="${port:-8020}"
 echo "API starting on port $port (first start loads the models; watch for 'Uvicorn running')."
-echo "From your PC: ssh -L $port:localhost:$port -L 5173:localhost:5173 $USER@<vm-ip>"
-echo "Then open http://localhost:5173"
+echo "From your PC: ssh -L $port:localhost:$port -L 5180:localhost:5180 $USER@<vm-ip>"
+echo "Then open http://localhost:5180"
 npm --prefix web run dev

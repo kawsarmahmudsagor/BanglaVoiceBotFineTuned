@@ -17,6 +17,12 @@ DEFAULT_SYSTEM_PROMPT = (
     "the way you would say them."
 )
 
+DEFAULT_SYSTEM_PROMPT_BN = (
+    "তুমি একজন বন্ধুসুলভ ভয়েস সহকারী। এক থেকে তিনটি ছোট, বলার মতো বাক্যে উত্তর দাও। শুধু বাংলা লিপিতে লেখো, "
+    "ইংরেজি অক্ষর ব্যবহার করো না। তালিকা, মার্কডাউন, কোড বা ইমোজি ব্যবহার করো না। সংখ্যা, একক ও সংক্ষিপ্ত রূপ "
+    "শব্দে লেখো, যেভাবে মুখে বলা হয়।"
+)
+
 DEFAULT_RAG_TEMPLATE = (
     "Answer from these notes when they are relevant. If they do not cover the question, "
     "answer normally and do not mention them.\n\n{context}"
@@ -78,9 +84,9 @@ class Settings:
     web_ssl_certfile: Path | None = None
     web_ssl_keyfile: Path | None = None
     clip_record_dir: Path | None = None
-    stt_final: str = "whisper-small-en"
+    stt_final: str = "r-5af3e11f"
     stt_realtime: str = "off"
-    tts_model: str = "kokoro"
+    tts_model: str = "r-238b721e"
     gpu_total_mb: int = 32607
     llm_vram_mb: int = 7000
     kokoro_trim_silence: bool = False
@@ -90,13 +96,16 @@ class Settings:
     tts_sentence_silence_ms: int = 0
     kokoro_speed: float = 1.0
     rag_dir: Path = REPO_ROOT / "data" / "rag"
-    rag_embedder: str = "hf:BAAI/bge-small-en-v1.5"
+    rag_embedder: str = "hf:BAAI/bge-m3"
     rag_embed_device: str = "cuda"
     ollama_url: str = "http://localhost:11434"
     rag_max_upload_mb: int = 25
     # Forced word alignment (voicebot.aligner) for TTS engines without word timings; switchable in the UI
     word_align: bool = False
     word_align_device: str = "cuda"
+    llama_container: str = "voice-agent-llama"
+    # Finished training runs (voicebot.bn.runs); the one source for VOICE_RUNS_ROOT
+    voice_runs_root: Path = Path("/srv/mlops/runs")
 
     @classmethod
     def load(cls, env: Mapping[str, str] | None = None, env_file: Path | None = None, *,
@@ -137,7 +146,7 @@ class Settings:
             raise ConfigError(f"{missing} is required when the other WEB_SSL_* variable is set")
 
         host = get("LLAMA_HOST", "127.0.0.1")
-        port = get("LLAMA_PORT", "8081", int)
+        port = get("LLAMA_PORT", "8091", int)
 
         return cls(
             llm_backend=get("LLM_BACKEND", "llamacpp", _choice("transformers", "llamacpp")),
@@ -157,21 +166,21 @@ class Settings:
             stt_compute_type=get("STT_COMPUTE_TYPE", "int8"),
             stt_silence_sec=get("STT_SILENCE_SEC", "0.6", float),
             tts_voice=get("TTS_VOICE", "af_heart"),
-            system_prompt=get("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT),
+            system_prompt=get("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT_BN),
             llm_temperature=get("LLM_TEMPERATURE", "0.7", float),
             llm_top_p=get("LLM_TOP_P", "0.8", float),
             llm_max_tokens=get("LLM_MAX_TOKENS", "256", int),
             history_turns=get("HISTORY_TURNS", "10", int),
             web_host=get("WEB_HOST", "127.0.0.1"),
-            web_port=get("WEB_PORT", "8000", int),
+            web_port=get("WEB_PORT", "8020", int),
             llama_runtime=get("LLAMA_RUNTIME", "docker" if linux else "binary", _choice("docker", "binary")),
             llama_image=get("LLAMA_IMAGE", "ghcr.io/ggml-org/llama.cpp:server-cuda"),
             web_ssl_certfile=certfile,
             web_ssl_keyfile=keyfile,
             clip_record_dir=path_or_none("CLIP_RECORD_DIR"),
-            stt_final=get("STT_FINAL", "whisper-small-en"),
+            stt_final=get("STT_FINAL", "r-5af3e11f"),
             stt_realtime=get("STT_REALTIME", "off"),
-            tts_model=get("TTS_MODEL", "kokoro"),
+            tts_model=get("TTS_MODEL", "r-238b721e"),
             gpu_total_mb=get("GPU_TOTAL_MB", "32607", int),
             llm_vram_mb=get("LLM_VRAM_MB", "7000", int),
             kokoro_trim_silence=get("KOKORO_TRIM_SILENCE", "false", _bool),
@@ -181,10 +190,12 @@ class Settings:
             tts_sentence_silence_ms=get("TTS_SENTENCE_SILENCE_MS", "0", int),
             kokoro_speed=get("KOKORO_SPEED", "1.0", float),
             rag_dir=path_or_none("RAG_DIR") or REPO_ROOT / "data" / "rag",
-            rag_embedder=get("RAG_EMBEDDER", "hf:BAAI/bge-small-en-v1.5"),
+            rag_embedder=get("RAG_EMBEDDER", "hf:BAAI/bge-m3"),
             rag_embed_device=get("RAG_EMBED_DEVICE", "cuda"),
             ollama_url=get("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
             word_align=get("WORD_ALIGN", "false", _bool),
             word_align_device=get("WORD_ALIGN_DEVICE", "cuda"),
             rag_max_upload_mb=get("RAG_MAX_UPLOAD_MB", "25", int),
+            llama_container=get("LLAMA_CONTAINER", "voice-agent-llama"),
+            voice_runs_root=Path(get("VOICE_RUNS_ROOT", "/srv/mlops/runs")),
         )

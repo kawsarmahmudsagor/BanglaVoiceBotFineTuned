@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
 
 from voicebot.catalog import CatalogError, Entry, _validate, load_catalog
@@ -14,10 +13,6 @@ from voicebot.catalog import CatalogError, Entry, _validate, load_catalog
 log = logging.getLogger(__name__)
 
 TTS_FAMILY = {"f5-ckpt": "f5", "chatterbox-dir": "chatterbox", "cosyvoice-dir": "cosyvoice"}
-
-
-def runs_root() -> Path:
-    return Path(os.environ.get("VOICE_RUNS_ROOT") or "/srv/mlops/runs")
 
 
 def _json(path: Path) -> dict:

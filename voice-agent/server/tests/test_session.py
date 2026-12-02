@@ -384,7 +384,7 @@ def session_with_models(make, recorder, stream):
     entries = [pool[s] for s in ("whisper-small-en", "nemotron-rt", "kokoro", "piper")]
     first = [recorder]
     rf = lambda final, realtime, **kw: first.pop() if first else FakeRecorder()
-    models = ModelManager(entries, Settings.load(env={}), recorder_factory=rf, tts_factory=fake_tts_stream,
+    models = ModelManager(entries, Settings.load(env={"STT_FINAL": "whisper-small-en", "TTS_MODEL": "kokoro"}), recorder_factory=rf, tts_factory=fake_tts_stream,
                           unload=lambda o: None)
     models.start(False, {})
     return make(models=models, callbacks={})

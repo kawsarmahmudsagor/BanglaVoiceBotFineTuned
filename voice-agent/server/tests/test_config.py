@@ -1,5 +1,5 @@
 import pytest
-from voicebot.config import Settings, ConfigError, REPO_ROOT
+from voicebot.config import Settings, ConfigError, REPO_ROOT, DEFAULT_SYSTEM_PROMPT_BN
 
 def test_defaults_match_spec():
     s = Settings.load(env={})
@@ -8,15 +8,13 @@ def test_defaults_match_spec():
     assert s.llama_autostart is True
     assert s.llama_server_path == REPO_ROOT / "tools/llama/llama-server.exe"
     assert s.llama_hf_repo == "unsloth/Qwen3.5-9B-GGUF:Q4_K_M"
-    assert (s.llama_host, s.llama_port, s.llama_ctx, s.llama_start_timeout) == ("127.0.0.1", 8081, 8192, 900)
-    assert s.llama_base_url == "http://127.0.0.1:8081"
+    assert (s.llama_host, s.llama_port, s.llama_ctx, s.llama_start_timeout) == ("127.0.0.1", 8091, 8192, 900)
+    assert s.llama_base_url == "http://127.0.0.1:8091"
     assert (s.stt_model, s.stt_device, s.stt_compute_type, s.stt_silence_sec) == ("small.en", "cuda", "int8", 0.6)
     assert s.tts_voice == "af_heart"
-    assert s.system_prompt == ("You are a friendly voice assistant. Reply in one to three short spoken "
-                               "sentences. Never use lists, markdown, code blocks or emoji. Write numbers, units and "
-                               "abbreviations as words, the way you would say them.")
+    assert s.system_prompt == DEFAULT_SYSTEM_PROMPT_BN
     assert (s.llm_temperature, s.llm_top_p, s.llm_max_tokens, s.history_turns) == (0.7, 0.8, 256, 10)
-    assert (s.web_host, s.web_port) == ("127.0.0.1", 8000)
+    assert (s.web_host, s.web_port) == ("127.0.0.1", 8020)
 
 def test_overrides_and_derived_base_url():
     s = Settings.load(env={"LLM_BACKEND": "transformers", "LLAMA_PORT": "9000", "LLAMA_AUTOSTART": "No"})
@@ -50,7 +48,7 @@ def test_ssl_pair_required():
 
 def test_v2_settings_defaults():
     s = Settings.load(env={}, platform="linux")
-    assert (s.stt_final, s.stt_realtime, s.tts_model, s.gpu_total_mb, s.llm_vram_mb) == ("whisper-small-en", "off", "kokoro", 32607, 7000)
+    assert (s.stt_final, s.stt_realtime, s.tts_model, s.gpu_total_mb, s.llm_vram_mb) == ("r-5af3e11f", "off", "r-238b721e", 32607, 7000)
 
 def test_tts_pacing_settings():
     s = Settings.load(env={})
@@ -68,7 +66,7 @@ def test_default_prompt_asks_for_speakable_text():
 def test_rag_settings_defaults():
     s = Settings.load(env={})
     assert (s.rag_embedder, s.rag_embed_device, s.ollama_url, s.rag_max_upload_mb) == (
-        "hf:BAAI/bge-small-en-v1.5", "cuda", "http://localhost:11434", 25)
+        "hf:BAAI/bge-m3", "cuda", "http://localhost:11434", 25)
     assert s.rag_dir == REPO_ROOT / "data" / "rag"
 
 def test_word_align_settings():

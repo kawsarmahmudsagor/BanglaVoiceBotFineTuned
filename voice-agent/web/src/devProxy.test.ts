@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { apiPort, callPageRewrite, devProxy } from "./devProxy";
 describe("dev proxy", () => {
-  it("follows WEB_PORT from .env, default 8000", () => {
-    expect(apiPort({})).toBe(8000);
+  it("follows WEB_PORT from .env, default 8020", () => {
+    expect(apiPort({})).toBe(8020);
     expect(apiPort({ WEB_PORT: "8001" })).toBe(8001);
-    expect(apiPort({ WEB_PORT: " " })).toBe(8000);
+    expect(apiPort({ WEB_PORT: " " })).toBe(8020);
     expect(() => apiPort({ WEB_PORT: "abc" })).toThrow(/WEB_PORT/);
   });
   it("points /api and /ws at the API port", () => {

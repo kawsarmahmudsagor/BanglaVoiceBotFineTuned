@@ -1,7 +1,7 @@
-/** Vite dev-server proxy to the FastAPI app. The port follows WEB_PORT in the repo's .env (default 8000). */
+/** Vite dev-server proxy to the FastAPI app. The port follows WEB_PORT in the repo's .env (default 8020). */
 export function apiPort(env: Record<string, string | undefined>): number {
   const raw = (env.WEB_PORT ?? "").trim();
-  if (!raw) return 8000;
+  if (!raw) return 8020;
   const port = Number(raw);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`WEB_PORT=${raw} is not a valid port`);
   return port;

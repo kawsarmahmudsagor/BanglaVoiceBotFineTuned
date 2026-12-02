@@ -31,7 +31,7 @@ CLOSE_POLICY_VIOLATION = 1008
 def _same_origin(origin: str | None, host: str | None) -> bool:
     """Allow non-browser clients (no Origin header) and pages served from this host.
 
-    The Vite dev proxy forwards the browser's Host (localhost:5173), so the dev UI passes too.
+    The Vite dev proxy forwards the browser's Host (localhost:5180), so the dev UI passes too.
     """
     if not origin:
         return True
@@ -87,7 +87,7 @@ def build_session(settings: Settings):
     from voicebot.bn import UNSUPPORTED
     from voicebot.bn.record import GpuSampler, make_record_extras
     from voicebot.bn.stream import StreamingTranscriber
-    from voicebot.bn.runs import load_entries, runs_root
+    from voicebot.bn.runs import load_entries
     from voicebot.conversation import Conversation
     from voicebot.llm.base import GenerationParams
     from voicebot.llm.factory import make_backend
@@ -98,7 +98,7 @@ def build_session(settings: Settings):
     from voicebot.tts import list_voices, make_tts, output_format, warm_up
 
     s = settings
-    entries = load_entries(CATALOG, runs_root()) if CATALOG.exists() else default_catalog(s)
+    entries = load_entries(CATALOG, s.voice_runs_root) if CATALOG.exists() else default_catalog(s)
     log.info("catalog: %s", ", ".join(e.slug for e in entries))
     log.info("starting LLM backend: %s", s.llm_backend)
     backend = make_backend(s)
@@ -285,10 +285,10 @@ def create_app(settings: Settings | None = None, *,
 
     @app.post("/api/catalog/rescan")
     def rescan_catalog() -> list:
-        from voicebot.bn.runs import load_entries, runs_root
+        from voicebot.bn.runs import load_entries
 
         session = state["session"]
-        session.rescan(load_entries(CATALOG, runs_root()))
+        session.rescan(load_entries(CATALOG, settings.voice_runs_root))
         return session.catalog()
 
     def _rag():

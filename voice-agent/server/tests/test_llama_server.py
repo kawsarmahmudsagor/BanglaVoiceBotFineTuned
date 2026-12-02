@@ -29,7 +29,7 @@ def make(exe, tmp_path, statuses=(200,), proc=None, port_busy=False, **env):
 def test_command(exe, tmp_path):
     srv, _ = make(exe, tmp_path)
     assert srv.command() == [str(exe), "-hf", "unsloth/Qwen3.5-9B-GGUF:Q4_K_M", "--no-mmproj", "--jinja",
-                             "-ngl", "99", "-np", "1", "-c", "8192", "--host", "127.0.0.1", "--port", "8081"]
+                             "-ngl", "99", "-np", "1", "-c", "8192", "--host", "127.0.0.1", "--port", "8091"]
 
 def test_missing_binary(tmp_path):
     srv, _ = make(tmp_path / "nope.exe", tmp_path)
@@ -69,12 +69,12 @@ class FakePopen:
         self.proc = FakeProc(exit_code=self.exit_code); return self.proc
 
 def docker_settings(**env): return Settings.load(env={"LLAMA_RUNTIME": "docker", **env}, platform="linux")
-FREE = dict(port_check=lambda h, p: False)  # tests must not depend on whether 8081 is free on this machine
+FREE = dict(port_check=lambda h, p: False)  # tests must not depend on whether 8091 is free on this machine
 
 def test_docker_command(tmp_path):
     srv = LlamaServer(docker_settings(), home=tmp_path)
     cmd = srv.command()
-    assert cmd[:5] == ["docker", "run", "--rm", "--name", "voicebot-llama"] and "127.0.0.1:8081:8080" in cmd
+    assert cmd[:5] == ["docker", "run", "--rm", "--name", "voice-agent-llama"] and "127.0.0.1:8091:8080" in cmd
     assert f"{tmp_path}/.cache/llama.cpp:/root/.cache/llama.cpp" in cmd
     # newer llama.cpp caches -hf downloads in the Hugging Face cache: persist it, or every --rm start re-downloads
     assert f"{tmp_path}/.cache/llama.cpp/hf:/root/.cache/huggingface" in cmd
@@ -84,8 +84,8 @@ def test_stale_container_removed_before_run(tmp_path):                    # Revi
     calls = []; fake_run = lambda c, **k: calls.append(c)
     srv = LlamaServer(docker_settings(), run=fake_run, which=lambda n: "/usr/bin/docker",
                       popen=FakePopen(), status=lambda u, **k: 200, log_path=tmp_path / "l.log", home=tmp_path, **FREE)
-    srv.start(); assert calls[0] == ["docker", "rm", "-f", "voicebot-llama"]
-    srv.close(); assert ["docker", "stop", "-t", "5", "voicebot-llama"] in calls
+    srv.start(); assert calls[0] == ["docker", "rm", "-f", "voice-agent-llama"]
+    srv.close(); assert ["docker", "stop", "-t", "5", "voice-agent-llama"] in calls
 
 def test_missing_docker():
     with pytest.raises(LlamaServerError, match="docker not found"):

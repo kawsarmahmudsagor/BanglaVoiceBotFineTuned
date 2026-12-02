@@ -23,12 +23,11 @@ def test_entry_kwargs_keeps_other_models_untouched():
     assert stt.entry_kwargs(e)["model"] == "small.en"
 
 
-def test_rescan_endpoint(monkeypatch, tmp_path):
+def test_rescan_endpoint(tmp_path):
     seen = []
     fake = NS(attach=lambda *a: None, detach=lambda: None, close=lambda: None, rag_events=lambda: [],
               rescan=lambda entries: seen.append([e.slug for e in entries]), catalog=lambda: [{"slug": "x"}])
-    monkeypatch.setenv("VOICE_RUNS_ROOT", str(tmp_path / "none"))
-    with TestClient(create_app(Settings.load(env={}), session_factory=lambda s: fake)) as client:
+    with TestClient(create_app(Settings.load(env={"VOICE_RUNS_ROOT": str(tmp_path / "none")}), session_factory=lambda s: fake)) as client:
         r = client.post("/api/catalog/rescan")
     assert r.status_code == 200 and r.json() == [{"slug": "x"}]
     assert seen == [["whisper-turbo-bn", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali", "cosyvoice3-base"]]

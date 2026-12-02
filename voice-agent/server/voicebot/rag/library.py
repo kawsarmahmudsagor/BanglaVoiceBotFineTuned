@@ -28,7 +28,7 @@ class RagSettings:
     max_context_chars: int = 2000
     chunk_size: int = 800
     chunk_overlap: int = 120
-    embedder: str = "hf:BAAI/bge-small-en-v1.5"
+    embedder: str = "hf:BAAI/bge-m3"
 
     def updated(self, patch: dict) -> "RagSettings":
         known = {f.name for f in fields(self)}

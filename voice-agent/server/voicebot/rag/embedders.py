@@ -7,7 +7,7 @@ from typing import Callable, Literal, Protocol
 import httpx
 
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
-DEFAULT_HF = "hf:BAAI/bge-small-en-v1.5"
+DEFAULT_HF = "hf:BAAI/bge-m3"
 DEFAULT_OLLAMA = "ollama:nomic-embed-text"
 
 

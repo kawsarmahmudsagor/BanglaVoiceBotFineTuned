@@ -48,7 +48,7 @@ def test_list_embedders_with_and_without_ollama():
     tags = {"models": [{"name": "nomic-embed-text:latest", "details": {"family": "nomic-bert"}},
                        {"name": "qwen3:8b", "details": {"family": "qwen3"}}]}
     up = list_embedders("http://h", get=lambda url, timeout: (200, tags))
-    assert [x["slug"] for x in up] == ["hf:BAAI/bge-small-en-v1.5", "ollama:nomic-embed-text"]
+    assert [x["slug"] for x in up] == ["hf:BAAI/bge-m3", "ollama:nomic-embed-text"]
     assert all(x["available"] for x in up)
     def down(*a, **k): raise httpx.ConnectError("refused")
     off = list_embedders("http://h", get=down)

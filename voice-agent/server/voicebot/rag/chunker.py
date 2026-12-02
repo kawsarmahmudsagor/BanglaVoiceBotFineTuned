@@ -1,7 +1,7 @@
 """Split text into overlapping chunks, preferring natural boundaries."""
 import re
 
-_SEPARATORS = ["\n\n", "\n", ". ", "! ", "? ", " ", ""]
+_SEPARATORS = ["\n\n", "\n", "। ", ". ", "! ", "? ", " ", ""]
 
 
 def _normalise(text: str) -> str:

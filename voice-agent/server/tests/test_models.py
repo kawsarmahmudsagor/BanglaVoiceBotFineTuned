@@ -4,6 +4,7 @@ from voicebot.catalog import Entry, by_slug, load_catalog
 from voicebot.config import REPO_ROOT, Settings
 from voicebot.models import ModelError, ModelManager
 
+EN_ENV = {"STT_FINAL": "whisper-small-en", "TTS_MODEL": "kokoro"}  # the fixture pool is English
 POOL = Path(__file__).parent / "fixtures" / "en_pool.toml"
 
 @pytest.fixture
@@ -13,7 +14,7 @@ def entries():
     return [e["whisper-small-en"], e["nemotron-rt"], e["kokoro"], e["piper"], boom]
 
 @pytest.fixture
-def settings(): return Settings.load(env={})
+def settings(): return Settings.load(env=EN_ENV)
 
 # factories record what they built; "boom" slugs raise
 def test_switch_rebuilds_and_restores_on_failure(entries, settings):
@@ -44,6 +45,6 @@ def test_failed_switch_hands_back_restored_object(entries, settings):
     assert err.value.restored == "kokoro" and m.current["tts"] == "kokoro" and made == ["kokoro", "kokoro"]
 
 def test_start_rejects_unknown_slug(entries):
-    m = ModelManager(entries, Settings.load(env={"TTS_MODEL": "nope"}), recorder_factory=lambda f, r, **k: 1,
+    m = ModelManager(entries, Settings.load(env={**EN_ENV, "TTS_MODEL": "nope"}), recorder_factory=lambda f, r, **k: 1,
                      tts_factory=lambda e: 2)
     with pytest.raises(ModelError, match="nope"): m.start(False, {})

@@ -17,7 +17,6 @@ from voicebot.llm.base import LLMError
 
 log = logging.getLogger(__name__)
 LOG_TAIL_LINES = 30
-CONTAINER = "voicebot-llama"
 SM120_HINT = "no kernel image is available"
 
 
@@ -80,7 +79,7 @@ class LlamaServer:
     def command(self) -> list[str]:
         s = self.settings
         if self.docker:
-            return ["docker", "run", "--rm", "--name", CONTAINER, "--gpus", "all",
+            return ["docker", "run", "--rm", "--name", s.llama_container, "--gpus", "all",
                     "-p", f"127.0.0.1:{s.llama_port}:8080",
                     "-v", f"{self._home}/.cache/llama.cpp:/root/.cache/llama.cpp",
                     # Newer llama.cpp stores -hf downloads in the Hugging Face cache. Persist it (in a folder of
@@ -97,7 +96,7 @@ class LlamaServer:
             if self._which("docker") is None:
                 raise LlamaServerError("docker not found on PATH: install Docker with the NVIDIA Container Toolkit, "
                                        "or set LLAMA_RUNTIME=binary")
-            self._run(["docker", "rm", "-f", CONTAINER], capture_output=True)
+            self._run(["docker", "rm", "-f", s.llama_container], capture_output=True)
             self._ensure_image()
         elif not Path(s.llama_server_path).is_file():
             raise LlamaServerError(f"llama-server not found at {s.llama_server_path}: run scripts/fetch_llama_server.ps1")
@@ -144,7 +143,7 @@ class LlamaServer:
     def close(self) -> None:
         proc, self._proc = self._proc, None
         if proc is not None and self.docker:
-            self._run(["docker", "stop", "-t", "5", CONTAINER], capture_output=True)
+            self._run(["docker", "stop", "-t", "5", self.settings.llama_container], capture_output=True)
             try:
                 proc.wait(10)
             except subprocess.TimeoutExpired:

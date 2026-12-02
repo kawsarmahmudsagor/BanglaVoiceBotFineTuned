@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
     // Tailwind only touches files that import it: src/call/call.css, loaded by call.html alone.
     plugins: [react(), tailwindcss(), callPage()],
     server: {
-      port: 5173,
+      port: 5180,
       proxy: devProxy(apiPort(env)),
     },
     build: {
