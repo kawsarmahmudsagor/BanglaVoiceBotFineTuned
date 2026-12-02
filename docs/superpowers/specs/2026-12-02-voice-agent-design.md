@@ -200,7 +200,7 @@ As the reference: `nvidia/Nemotron-3-Diarization` (OpenMDW 1.1) via transformers
   `FunAudioLLM/Fun-CosyVoice3-0.5B-2512`.
 - `bn/runs.py` adds every finished run under `/srv/mlops/runs` (override `VOICE_RUNS_ROOT`) whose export is deployable:
   Whisper `ct2` → STT (`faster_whisper` engine); `f5-ckpt`, `chatterbox-dir`, `cosyvoice-dir` → TTS (worker engine).
-  Labels follow the playgrounds (e.g. `FT · Whisper turbo-bn · r-5af3e11f · WER 14.4%`). Slugs are `run:<run id>`.
+  Labels follow the playgrounds (e.g. `FT · Whisper turbo-bn · r-5af3e11f · WER 14.4%`). A run's slug is its run id (e.g. `r-5af3e11f`), which fits the reference's kebab-case slug rule.
 - Runs without an export, unfinished runs, and Qwen3-ASR or NeMo runs are skipped.
 - "Rescan runs" in Settings re-reads the runs root.
 
@@ -229,7 +229,7 @@ from the catalog plus scanned runs.
 ## 7. Defaults (`.env.example`)
 
 `LLM_BACKEND=llamacpp`, `AUDIO_IO=browser`, `LLAMA_RUNTIME=docker`, `LLAMA_PORT=8091`, `WEB_PORT=8020`,
-`STT_FINAL=run:r-5af3e11f`, `STT_REALTIME=off`, `TTS_MODEL=run:r-238b721e` (its own reference clip),
+`STT_FINAL=r-5af3e11f`, `STT_REALTIME=off`, `TTS_MODEL=r-238b721e` (its own reference clip),
 `STT_SILENCE_SEC=0.6`, barge-in `off`, diarization off, RAG off, `RAG_EMBEDDER=hf:BAAI/bge-m3`, Bangla
 `SYSTEM_PROMPT`, `LLM_MAX_TOKENS` from the LLM check.
 
