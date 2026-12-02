@@ -88,7 +88,7 @@ Sends 20 Bangla prompts (`bench/llm_prompts_bn.txt`) through llama-server and sa
 bash voice-agent/scripts/test.sh    # server pytest (extras dev, runtime, rag) + web vitest
 ```
 
-Currently server 471 passed, web 93 passed. GPU checks are in `docs/vm-checks.md`.
+GPU checks are in `docs/vm-checks.md`.
 
 ## Known open issues
 
@@ -97,7 +97,6 @@ Currently server 471 passed, web 93 passed. GPU checks are in `docs/vm-checks.md
 - IndicF5 endings are improved but not removed; the clean fix is training on v3 data.
 - Qwen3.5-9B Bangla quality is unmeasured until the LLM check runs.
 - Barge-in history is a length-based estimate of what was spoken.
-- Noto Sans Bengali loads from Google Fonts: the client needs internet, otherwise the system font is used.
 - The word aligner cannot align Bangla script, so word reveal is proportional (and the aligner is refused).
 
 ## Layout
