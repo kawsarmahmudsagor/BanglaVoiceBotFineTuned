@@ -10,6 +10,14 @@ def test_defaults_bangla():
     assert (s.llm_max_tokens, str(s.voice_runs_root).replace("\\", "/")) == (256, "/srv/mlops/runs")
 
 
+def test_bangla_prompt_and_rag_template_have_no_latin_letters():
+    # The LLM copies the prompt's style; Latin letters in a reply reach the TTS, which cannot say them.
+    import re
+    from voicebot.config import DEFAULT_RAG_TEMPLATE_BN
+    assert not re.search(r"[A-Za-z]", DEFAULT_SYSTEM_PROMPT_BN)
+    assert not re.search(r"[A-Za-z]", DEFAULT_RAG_TEMPLATE_BN.replace("{context}", ""))
+
+
 def test_runs_root_from_setting(tmp_path):
     assert Settings.load(env={"VOICE_RUNS_ROOT": str(tmp_path)}).voice_runs_root == tmp_path
 

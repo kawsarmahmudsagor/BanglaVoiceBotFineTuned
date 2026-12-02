@@ -455,6 +455,25 @@ def test_rag_context_sources_and_timing(rag_session, rag, backend, events, sink)
     assert sink[0]["spans"]["retrieval_ms"] is not None and sink[0]["rag_chunks_used"] == 1
     assert sink[0]["rag_embedder"] == rag.settings.embedder
 
+def test_rag_record_names_hits_and_context(rag_session, rag, sink):
+    rag.result = Retrieval([Hit("d1", "geo.txt", 0, "Canberra is the capital.", 0.81234)], "[geo.txt, part 1]\nCanberra is the capital.")
+    rag_session.handle({"type": "send_text", "text": "Capital?"}); wait_for(lambda: sink)
+    assert sink[0]["rag_hits"] == [{"name": "geo.txt", "chunk": 0, "score": 0.812}]
+    assert sink[0]["rag_context"] == rag.result.context
+
+
+def test_prompt_logged_with_first_turn_and_on_change(rag_session, sink):
+    rag_session.handle({"type": "send_text", "text": "A"}); wait_for(lambda: len(sink) == 1)
+    rag_session.handle({"type": "send_text", "text": "B"}); wait_for(lambda: len(sink) == 2)
+    first, second = sink
+    assert first["system_prompt"] == "SYS" and "{context}" in first["rag_template"]
+    assert "system_prompt" not in second and second["prompt_id"] == first["prompt_id"]
+    rag_session.handle({"type": "update_settings", "system_prompt": "NEW"})
+    wait_for(lambda: rag_session.conversation.system_prompt == "NEW")
+    rag_session.handle({"type": "send_text", "text": "C"}); wait_for(lambda: len(sink) == 3)
+    assert sink[2]["system_prompt"] == "NEW" and sink[2]["prompt_id"] != first["prompt_id"]
+
+
 def test_rag_sources_before_llm_and_history_has_no_context(rag_session, rag, events, conv, sink):
     rag.result = Retrieval([Hit("d1", "a.txt", 2, "x" * 300, 0.7)], "[a.txt, part 3]\n" + "x" * 300)
     rag_session.handle({"type": "send_text", "text": "Q"}); wait_for(lambda: sink)

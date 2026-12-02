@@ -24,4 +24,7 @@ def test_default_rag_template_is_exact():
     from voicebot.config import DEFAULT_RAG_TEMPLATE
     assert DEFAULT_RAG_TEMPLATE == ("Answer from these notes when they are relevant. If they do not cover the "
                                     "question, answer normally and do not mention them.\n\n{context}")
-    assert Conversation("S", 1).rag_template == DEFAULT_RAG_TEMPLATE
+    # The Bangla bot's Conversation defaults to the strict Bangla template (answer only from the notes).
+    from voicebot.config import DEFAULT_RAG_TEMPLATE_BN
+    assert Conversation("S", 1).rag_template == DEFAULT_RAG_TEMPLATE_BN
+    assert DEFAULT_RAG_TEMPLATE_BN.count("{context}") == 1

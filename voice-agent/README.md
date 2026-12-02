@@ -54,9 +54,10 @@ The UI settings panel changes models, the reference voice, F5 steps, barge-in (`
 
 ## Logs
 
-All under `voice-agent/logs/`:
+All under `voice-agent/logs/` (created on first start, not in git):
 
-- `turns.jsonl`: one record per turn: latency spans, models and settings, streaming-STT chunk timings, TTS sentence timings, GPU samples.
+- `turns.log`: the human-readable log, one block per turn. It has the models in use, what the bot heard, the full reply, the STT chunk/window/retry counts and the turn's WAV, the RAG hits (document, part, score) and the exact retrieved text the LLM got, each sentence sent to the TTS (as spoken, after number expansion) with its synthesis time, first-audio time, audio length and any error, and every latency span in seconds and ms. The system prompt and RAG template are printed in full with the session's first turn and again whenever they change; every turn names them by `prompt_id`. Model switches, barge-in false fires and diarization events are one line each.
+- `turns.jsonl`: the same, one JSON record per turn (for `latency_report` and scripts), plus GPU samples and the raw STT windows.
 - `audio/`: the turn audio saved for the records.
 - `stt_windows.jsonl`: the Whisper window log (retries, token counts).
 - `tts-worker-<family>.log`: each TTS worker process.
@@ -81,6 +82,12 @@ cd server
 ```
 
 Sends 20 Bangla prompts (`bench/llm_prompts_bn.txt`) through llama-server and saves the replies to `logs/llm_check.jsonl`. Each row has `tokens_source`, `"usage"` (the real count) or `"chunks"` (a low count, used when the backend reports no usage). The llama.cpp backend reports usage and `finish_reason`. Read the replies, then set `LLM_MAX_TOKENS` from the summary (replies that hit the cap) and adjust `SYSTEM_PROMPT` if replies leave Bangla script. Needs the GPU.
+
+## System prompt and RAG
+
+The default prompt (`DEFAULT_SYSTEM_PROMPT_BN` in `server/voicebot/config.py`) makes the bot a customer-service voice agent: one or two short spoken sentences, "আপনি", Bangla script only (Latin letters and symbols are unspeakable for the TTS; digits are fine, the TTS expands them), no lists or markdown, and facts only from the RAG notes, saying it has no information instead of guessing. The RAG template (`DEFAULT_RAG_TEMPLATE_BN`) puts the retrieved text under "তথ্যভান্ডার" and repeats that rule. A `SYSTEM_PROMPT` line in `.env` replaces the default, so remove it to use the built-in one; the UI's System prompt tab changes it for the session.
+
+Writing a knowledge file for it (see `mock_rag.txt` if present): plain sentences, one topic per paragraph, each paragraph starting with the business and topic name ("রঙধনু পোশাক ঘরের ডেলিভারি খরচ ও সময়।") and under 500 characters, everyday synonyms the callers use (ছেলেদের for পুরুষদের), summary paragraphs for questions across items (price list, cheapest, what is not sold), worked examples for rules with arithmetic, and no Latin text (an email address is written as it is spoken). In the RAG tab use chunk size 500 and overlap 0 so each paragraph is its own chunk.
 
 ## Tests (no GPU, network or models)
 

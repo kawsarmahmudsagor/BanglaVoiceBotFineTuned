@@ -81,6 +81,30 @@ def test_format_turn_shows_models_and_text():
     assert '  heard: "What is the capital of France?"' in lines
     assert '  reply: "Paris."' in lines
 
+def test_format_turn_logs_prompt_rag_stt_and_tts_sentences():
+    from voicebot.timing import format_turn
+    rec = {"turn_id": 1, "source": "voice", "ts": "x", "spans": {}, "transcript": "প্রশ্ন", "reply": "উত্তর।",
+           "prompt_id": "ab12cd34", "system_prompt": "নির্দেশ\nদ্বিতীয় লাইন", "rag_template": "{context}",
+           "rag_enabled": True, "rag_min_score": 0.5,
+           "rag_hits": [{"name": "mock_rag.txt", "chunk": 2, "score": 0.61}], "rag_context": "[mock_rag.txt, part 3]\nদাম ১২০০ টাকা।",
+           "stt_chunks": [{}, {}], "stt_windows": [{}], "stt_retries": 0, "stt_audio_wav": "logs/audio/t.wav",
+           "tts_sentences": [{"text": "উত্তর।", "synth_ms": 900, "first_chunk_ms": 901, "audio_s": 1.2, "error": None},
+                             {"text": "দুই।", "synth_ms": 5, "first_chunk_ms": None, "audio_s": 0, "error": "boom"}]}
+    text = format_turn(rec)
+    assert "prompt_id=ab12cd34" in text
+    assert "  system prompt (new, id ab12cd34):\n    নির্দেশ\n    দ্বিতীয় লাইন" in text
+    assert "  stt: chunks=2  windows=1  retries=0  audio_wav=logs/audio/t.wav" in text
+    assert "  rag hits: mock_rag.txt part 3 (0.61)" in text
+    assert "  rag context:\n    [mock_rag.txt, part 3]\n    দাম ১২০০ টাকা।" in text
+    assert '  tts 1: [synth 900 ms, first audio 901 ms, 1.2 s audio] "উত্তর।"' in text
+    assert "ERROR boom" in text
+    no_hits = format_turn({**rec, "rag_hits": [], "rag_context": None, "system_prompt": None})
+    assert "rag hits: none at or above min_score 0.5" in no_hits and "system prompt" not in no_hits
+    sw = format_turn({"event": "model_switch", "ts": "x", "role": "tts", "slug": "r-238b721e", "state": "ready",
+                      "load_ms": 3400})
+    assert sw == "=== model_switch | load 3400 ms | tts=r-238b721e ready | x ===\n\n"
+
+
 def test_retrieval_span_and_pure_llm_ttft():
     t = iter([0.0, 1.0, 1.2, 1.5]); tm = TurnTimer(clock=lambda: next(t))
     for s in ("input", "retrieval_start", "retrieval_done", "llm_first_token"): tm.mark(s)

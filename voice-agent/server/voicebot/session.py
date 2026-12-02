@@ -40,6 +40,12 @@ if TYPE_CHECKING:  # the RAG package imports chromadb; keep it out of the sessio
 
 log = logging.getLogger(__name__)
 
+
+def _prompt_id(system_prompt: str, rag_template: str) -> str:
+    """Short id of the system prompt + RAG template in effect, so a turn in the log points at its "prompt" event."""
+    import hashlib
+    return hashlib.sha1(f"{system_prompt}\0{rag_template}".encode("utf-8")).hexdigest()[:8]
+
 APOLOGY = "Sorry, something went wrong."
 PLAYBACK_MARGIN_S = 0.25  # browser playback slack after the estimated end of the audio
 SOURCE_PREVIEW_CHARS = 160  # spec §3.2: the Sources line shows the first 160 characters of each chunk
@@ -969,9 +975,13 @@ class VoiceSession:
                             self.audio.set_recorder(e.restored)
                     self._emit({"type": "model_status", "role": role, "slug": slug, "state": "failed",
                                 "message": str(e)})
+                    self._write_event({"event": "model_switch", "role": role, "slug": slug, "state": "failed",
+                                       "reason": str(e)})
                     return
-            self._emit({"type": "model_status", "role": role, "slug": slug, "state": "ready",
-                        "load_ms": round((time.monotonic() - t0) * 1000)})
+            load_ms = round((time.monotonic() - t0) * 1000)
+            self._emit({"type": "model_status", "role": role, "slug": slug, "state": "ready", "load_ms": load_ms})
+            self._write_event({"event": "model_switch", "role": role, "slug": slug, "state": "ready",
+                               "load_ms": load_ms})
             if role != "tts":
                 with self._state_lock:
                     if self.barge_in_mode == "words" and not self.barge_words_available():
@@ -1544,7 +1554,9 @@ class VoiceSession:
         assert result is not None
         if not result.context or not result.chunks:
             return None
-        rag_fields.update(rag_chunks_used=len(result.chunks), rag_context_chars=len(result.context))
+        rag_fields.update(rag_chunks_used=len(result.chunks), rag_context_chars=len(result.context),
+                          rag_hits=[{"name": h.name, "chunk": h.chunk, "score": round(h.score, 3)} for h in result.chunks],
+                          rag_context=result.context)
         with self._state_lock:
             messages = self.conversation.messages(text, context=result.context)
         self._emit({"type": "rag_sources", "turn_id": turn_id, "sources": [
@@ -1605,6 +1617,14 @@ class VoiceSession:
         record.update(interrupt_fields)
         record.update(diar_record)
         record["word_align"] = self.word_align
+        with self._state_lock:
+            prompt, template = self.conversation.system_prompt, self.conversation.rag_template
+        record["prompt_id"] = _prompt_id(prompt, template)
+        if record["prompt_id"] != getattr(self, "_logged_prompt_id", None):
+            # The full prompt is logged with the session's first turn and again whenever it changes; the other turns
+            # name it by prompt_id.
+            self._logged_prompt_id = record["prompt_id"]
+            record.update(system_prompt=prompt, rag_template=template)
         try:
             self.metrics_sink(record)
         except Exception:

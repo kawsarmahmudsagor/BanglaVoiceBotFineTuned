@@ -1,12 +1,12 @@
 """System prompt plus trimmed chat history. See spec §4.4 (v3 RAG: spec §4.3)."""
 from __future__ import annotations
 
-from voicebot.config import DEFAULT_RAG_TEMPLATE
+from voicebot.config import DEFAULT_RAG_TEMPLATE_BN
 
 
 class Conversation:
     def __init__(self, system_prompt: str, history_turns: int, *,
-                 rag_template: str = DEFAULT_RAG_TEMPLATE) -> None:
+                 rag_template: str = DEFAULT_RAG_TEMPLATE_BN) -> None:
         self.system_prompt = system_prompt
         self.rag_template = rag_template
         self.history_turns = history_turns

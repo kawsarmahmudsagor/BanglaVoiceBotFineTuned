@@ -157,6 +157,11 @@ _CONTEXT_KEYS = ("llm_backend", "model_label", "audio_io", "stt_model", "stt_dev
                  "diarization", "diar_mode", "diar_speaker", "diar_lag_ms", "diar_rejects", "diar_rtf")
 
 
+def _indent(text: str, n: int) -> str:
+    pad = " " * n
+    return "\n".join(pad + line for line in text.splitlines())
+
+
 def fmt_ms(ms: int | None) -> str:
     """1234 -> '1.234 s (1234 ms)'; None -> '-'."""
     return "-" if ms is None else f"{ms / 1000:.3f} s ({ms} ms)"
@@ -183,12 +188,14 @@ def format_turn(record: dict) -> str:
             head.append(f"speaker {record['speaker']}")
         if record.get("text") is not None:
             head.append(f'"{record["text"]}"')
+        if record.get("role") is not None:
+            head.append(f"{record['role']}={record.get('slug')} {record.get('state', '')}".rstrip())
         return f"=== {' | '.join(head)} | {ts} ===\n\n"
     head = [f"Turn {record.get('turn_id', '?')}", str(record.get("source", "?"))]
     if record.get("interrupted"):
         head.append("interrupted")
     lines = [f"=== {' | '.join(head)} | {ts} ==="]
-    models = [f"{k}={record[k]}" for k in _MODEL_KEYS if record.get(k) is not None]
+    models = [f"{k}={record[k]}" for k in _MODEL_KEYS + ("tts_ref", "nfe_step", "prompt_id") if record.get(k) is not None]
     if models:
         lines.append("  " + "  ".join(models))
     ctx = [f"{k}={record[k]}" for k in _CONTEXT_KEYS if record.get(k) is not None]
@@ -199,6 +206,32 @@ def format_turn(record: dict) -> str:
             lines.append(f'  {label}: "{record[key]}"')
     if record.get("heard") is not None:
         lines.append(f'  reply heard: "{record["heard"]}"')
+    if record.get("stt_windows") is not None or record.get("stt_chunks"):
+        stt = [f"chunks={len(record.get('stt_chunks') or [])}", f"windows={len(record.get('stt_windows') or [])}",
+               f"retries={record.get('stt_retries', 0)}"]
+        for key in ("stt_fallback", "stt_error", "stt_audio_wav"):
+            if record.get(key):
+                stt.append(f"{key.removeprefix('stt_')}={record[key]}")
+        lines.append("  stt: " + "  ".join(stt))
+    if record.get("rag_hits"):
+        hits = ", ".join(f"{h.get('name')} part {int(h.get('chunk', 0)) + 1} ({h.get('score')})" for h in record["rag_hits"])
+        lines.append(f"  rag hits: {hits}")
+    elif record.get("rag_enabled"):
+        lines.append(f"  rag hits: none at or above min_score {record.get('rag_min_score')}")
+    if record.get("system_prompt") is not None:
+        lines.append(f"  system prompt (new, id {record.get('prompt_id')}):")
+        lines.append(_indent(str(record["system_prompt"]), 4))
+        lines.append("  rag template:")
+        lines.append(_indent(str(record.get("rag_template", "")), 4))
+    if record.get("rag_context"):
+        lines.append("  rag context:")
+        lines.append(_indent(str(record["rag_context"]), 4))
+    for i, s in enumerate(record.get("tts_sentences") or [], 1):
+        parts = [f"synth {s.get('synth_ms')} ms", f"first audio {s.get('first_chunk_ms')} ms",
+                 f"{s.get('audio_s')} s audio"]
+        if s.get("error"):
+            parts.append(f"ERROR {s['error']}")
+        lines.append(f"  tts {i}: [{', '.join(parts)}] \"{s.get('text')}\"")
     spans = record.get("spans") or {}
     for span in SPANS:
         lines.append(f"  {span.removesuffix('_ms'):<18}{fmt_ms(spans.get(span))}")
