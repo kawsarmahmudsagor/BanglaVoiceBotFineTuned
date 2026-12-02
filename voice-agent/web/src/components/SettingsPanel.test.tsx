@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SettingsPanel, NfeInput } from "./SettingsPanel";
 import type { Defaults, ServerConfig, CatalogEntry, TtsRef } from "../protocol";
 import { reducer, initialState } from "../state";
+import type { AppState } from "../state";
 import { rescanCatalog, fetchTtsRefs, nfeCommit, rescanWithRefs } from "../tts";
 import type { ReactElement } from "react";
 
@@ -66,11 +67,12 @@ function find(node: unknown, pred: (p: Record<string, unknown>, type: unknown) =
   return find(el.props.children, pred);
 }
 
-function panel(tts: string, patch: Partial<ServerConfig>, onChange: (p: Partial<Defaults>) => void, onRescan = noop) {
+function panel(tts: string, patch: Partial<ServerConfig>, onChange: (p: Partial<Defaults>) => void, onRescan = noop,
+  status: AppState["status"] = "idle", switching: AppState["switching"] = null) {
   const defaults: Defaults = { ...baseDefaults, tts_ref: "a", nfe_step: 32 };
   const config: ServerConfig = { llm_backend: "llamacpp", audio_io: "browser", model_label: "m", voices: ["v"], output_format: null,
     defaults, stt_final: "w", tts, ...patch };
-  return SettingsPanel({ config, settings: defaults, onChange, catalog, switching: null, status: "idle", onSelectModel: noop,
+  return SettingsPanel({ config, settings: defaults, onChange, catalog, switching, status, onSelectModel: noop,
     wordAlign: { state: "off", message: null }, diarization: { state: "off", message: null }, ttsRefs: refs, onRescan });
 }
 
@@ -83,6 +85,15 @@ describe("SettingsPanel Bangla TTS controls", () => {
     expect(sel.value).toBe("a");
     sel.onChange({ target: { value: "b" } });
     expect(sent).toEqual([{ tts_ref: "b" }]);
+  });
+  it("disables the reference voice while speaking or switching, like Rescan", () => {
+    const sel = (status: AppState["status"], switching: AppState["switching"] = null) =>
+      find(expand(panel("f5-run", {}, noop, noop, status, switching)), p => p.id === "tts-ref")!;
+    expect(sel("idle").disabled).toBe(false);
+    expect(sel("listening").disabled).toBe(false);
+    expect(sel("speaking").disabled).toBe(true);
+    expect(sel("idle", "tts").disabled).toBe(true);
+    expect(find(expand(panel("f5-run", {}, noop, noop, "speaking")), p => p.id === "rescan")!.disabled).toBe(true);
   });
   it("shows F5 steps only for f5 models and commits through nfe_step", () => {
     const isNfe = (_: Record<string, unknown>, type: unknown) => type === NfeInput;
@@ -135,14 +146,14 @@ describe("SettingsPanel Bangla TTS controls", () => {
     expect(next.catalog.map(x => x.slug)).toEqual(["w", "new-run"]);
   });
   it("fetches the reference voices of the model", async () => {
-    const f = (async (url: string) => ({ ok: true, json: async () => (url.endsWith("slug=f5%2Drun") || url.includes("slug=f5-run") ? refs : []) })) as unknown as typeof fetch;
+    const f = (async (url: string) => ({ ok: true, json: async () => (url === "/api/tts/refs?slug=f5-run" ? refs : []) })) as unknown as typeof fetch;
     expect(await fetchTtsRefs("f5-run", f)).toEqual(refs);
   });
   it("disables words barge-in and word alignment with the reason", () => {
     const html = render({ unsupported: UNSUP, barge_words_available: true }, { word_align: false, barge_in_mode: "onset", barge_in_min_ms: 200 });
     expect(html).toMatch(/<option value="words" disabled="" title="words barge-in needs realtime STT">/);
     expect(html).toContain('title="word alignment does not support Bangla script"');
-    expect(html).toMatch(/<input type="checkbox"[^>]*disabled/);
+    expect(html).toContain('<label class="check" title="word alignment does not support Bangla script"><input type="checkbox" disabled=""/>');
   });
   it("keeps the reference voice in step with the server's defaults", () => {
     const cfg = (ref: string): ServerConfig => ({ llm_backend: "llamacpp", audio_io: "browser", model_label: "m", voices: [], output_format: null,

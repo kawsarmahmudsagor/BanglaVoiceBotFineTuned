@@ -102,7 +102,7 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
       {refs.length > 0 && (
         <div className="field">
           <label htmlFor="tts-ref">Reference voice</label>
-          <select id="tts-ref" value={settings?.tts_ref ?? config.defaults.tts_ref ?? refs[0].id} disabled={!settings}
+          <select id="tts-ref" value={settings?.tts_ref ?? config.defaults.tts_ref ?? refs[0].id} disabled={!settings || locked}
             onChange={e => onChange({ tts_ref: e.target.value })}>
             {refs.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>

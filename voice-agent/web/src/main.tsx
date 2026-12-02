@@ -1,5 +1,8 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
+// Noto Sans Bengali bundled (Bengali subset, 400/600), so Bangla renders without internet access.
+import "@fontsource/noto-sans-bengali/bengali-400.css";
+import "@fontsource/noto-sans-bengali/bengali-600.css";
 import "./styles.css";
 
 // No StrictMode: its double-mounted effects would open two WebSockets in dev, and

@@ -8,7 +8,7 @@ import { Tabs } from "./components/Tabs";
 import { deleteDocument, ragLocked, reindexAll, uploadDocuments } from "./rag";
 import { fetchTtsRefs, rescanWithRefs } from "./tts";
 import type { TtsRef } from "./protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useVoiceSession } from "./session/useVoiceSession";
 import type { AppState } from "./state";
 
@@ -36,16 +36,20 @@ export default function App() {
   const [ttsRefs, setTtsRefs] = useState<TtsRef[]>([]);
   const tts = state.config?.tts;
   useEffect(() => {
-    if (!tts || state.switching === "tts") return;
+    if (state.switching === "tts") { setTtsRefs([]); return; }   // the old model's voices are not choosable meanwhile
+    if (!tts) return;
     let live = true;
     fetchTtsRefs(tts).then(r => { if (live) setTtsRefs(r); }, () => { if (live) setTtsRefs([]); });
     return () => { live = false; };
   }, [tts, state.switching]);
+  // The error shown now, read when a rescan finishes: a refs reload failure must not replace an unrelated error.
+  const errorRef = useRef(state.error);
+  errorRef.current = state.error;
   const onRescan = () => void rescanWithRefs(tts)
     .then(({ entries, refs, refsError }) => {
       dispatch({ kind: "server", event: { type: "catalog", entries } });
       if (refs) setTtsRefs(refs);
-      if (refsError) dispatch({ kind: "error", message: `Could not reload reference voices: ${refsError.message}` });
+      if (refsError && !errorRef.current) dispatch({ kind: "error", message: `Could not reload reference voices: ${refsError.message}` });
     })
     .catch(err => dispatch({ kind: "error", message: err instanceof Error ? err.message : String(err) }));
 
