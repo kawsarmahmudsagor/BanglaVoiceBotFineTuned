@@ -288,14 +288,14 @@ class ServerAudio:
 
 
 def play_kwargs(settings: Settings) -> dict:
-    """TextToAudioStream.play() pacing. fast_sentence_fragment=True synthesizes the first sentence's opening
-    fragment (cut at a comma, or after force_first_fragment_after_words) on its own, which starts speech sooner
-    but puts a pause and a pitch reset mid-sentence. RealtimeTTS/docs/llm-streaming.md: "For engines that sound
-    better with complete sentences, disable early fragments". sentence_silence_duration adds a pause after each
-    sentence."""
-    return {"force_first_fragment_after_words": settings.tts_first_fragment_words,
-            "fast_sentence_fragment": settings.tts_fast_sentence_fragment,
-            "sentence_silence_duration": settings.tts_sentence_silence_ms / 1000}
+    """TextToAudioStream.play() pacing for Bangla: tts-playground/speak.py's PLAY_KWARGS, so the playground's
+    measurements carry over. Whole sentences (no early fragment), split by textsplit.split on danda/?/! (not
+    RealtimeTTS's English tokenizer), and no added pause (the IndicF5 worker appends its own, T6). The TTS_*
+    pacing settings are not used (they are still logged per turn)."""
+    from voicebot.bn.playground import textsplit
+
+    return {"minimum_sentence_length": 10, "fast_sentence_fragment": False, "force_first_fragment_after_words": 30,
+            "sentence_silence_duration": 0, "tokenize_sentences": textsplit.split}
 
 
 def make_audio_io(settings: Settings, stream, *, callbacks: dict | None = None,

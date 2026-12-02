@@ -1,0 +1,298 @@
+"""Task 5: Bangla TTS through the tts-playground workers. A fake WorkerClient stands in for the worker process."""
+import threading, time
+from types import SimpleNamespace as NS
+
+import pytest
+from app.core.text import bn_normalize
+
+from voicebot.audio_io import BrowserAudio, play_kwargs
+from voicebot.bn import UNSUPPORTED
+from voicebot.bn.playground import WorkerError, textsplit
+from voicebot.bn.tts_worker import (BanglaWorkerEngine, list_refs, make_worker_stream, take_sentence_timings)
+from voicebot.catalog import Entry
+from voicebot.config import Settings
+from voicebot.conversation import Conversation
+from voicebot.llm.base import GenerationParams
+from voicebot.models import ModelManager
+from voicebot.session import VoiceSession
+from voicebot.tts import output_format
+
+PCM = b"\x01\x00" * 480
+LATE = b"\x02\x00" * 480
+DONE = ("J", {"ev": "done", "synth_s": 0.2, "audio_s": 0.5})
+
+
+class FakeClient:
+    """Like tts-playground's WorkerClient: load() starts the worker, synth() yields its frames."""
+    def __init__(self, family="chatterbox", script=None):
+        self.family, self.sample_rate, self.cmd = family, None, ["fake-worker", family]
+        self.loads, self.reqs, self.closed, self._alive = [], [], False, False
+        self.script = script or (lambda client, req: iter([("A", PCM), DONE]))
+    def alive(self): return self._alive
+    def load(self, ckpt, device="cuda"):
+        self.loads.append((ckpt, device)); self._alive, self.sample_rate = True, 24000
+        return {"ev": "loaded", "sample_rate": 24000}
+    def synth(self, req):
+        if not self._alive: raise WorkerError("worker is not running")
+        self.reqs.append(req)
+        yield from self.script(self, req)
+    def die(self): self._alive = False
+    def close(self): self.closed, self._alive = True, False
+
+
+def loaded(client=None, **kw):
+    client = client or FakeClient(**kw); client.load("ckpt"); return client
+
+
+def run_entry(tmp_path, family="chatterbox", run="r-00000001", refs=True):
+    export = tmp_path / run / "export" / "model"; export.mkdir(parents=True)
+    opts = {"dataset": "ds-train", "run": run}
+    if refs:
+        (export / "refs").mkdir()
+        (export / "refs" / "spk1.wav").write_bytes(b"RIFF")
+        (export / "refs" / "spk1.txt").write_text("আমি ভাত খাই।", encoding="utf-8")
+        opts["refs_dir"] = str(export / "refs")
+    return Entry(slug=run, kind="tts", role=None, engine="worker", model=str(export), device="cuda", family=family,
+                 label=f"FT {run}", options=opts)
+
+
+BASE_CB = Entry(slug="chatterbox-bangla", kind="tts", role=None, engine="worker", model="BosonLab/chatterbox-bangla",
+                device="cuda", family="chatterbox", label="Base · Chatterbox Bangla (BosonLab)")
+SETTINGS = Settings.load(env={})
+
+
+def play(stream, text, **extra):
+    """Speak text through the real TextToAudioStream (muted) with the voice agent's play kwargs."""
+    chunks = []
+    stream.feed(text)
+    stream.play(on_audio_chunk=chunks.append, muted=True, **{**play_kwargs(SETTINGS), **extra})
+    return b"".join(chunks)
+
+
+# ---------- the engine ----------
+
+def test_synthesize_sends_normalized_text():
+    client = loaded(); eng = BanglaWorkerEngine(client)
+    assert eng.synthesize("৳৫০০ দিন") is True
+    sent = client.reqs[0]["text"]
+    assert sent == bn_normalize("৳৫০০ দিন", mode="tts").strip() and sent != "৳৫০০ দিন"
+    assert eng.queue.get_nowait() == PCM
+
+def test_blank_after_normalize_is_skipped():
+    client = loaded(); eng = BanglaWorkerEngine(client)
+    assert eng.synthesize("  \n ") is True and client.reqs == [] and eng.timings_log == []
+
+def test_failed_sentence_logged_and_reply_continues(caplog):
+    def script(client, req):
+        if "প্রথম" in req["text"]:
+            return iter([("J", {"ev": "error", "message": "CUDA OOM"})])
+        return iter([("A", PCM), DONE])
+    client = FakeClient(script=script)
+    stream = make_worker_stream(BASE_CB, SETTINGS, spawn=lambda family: client)
+    audio = play(stream, "প্রথম বাক্যটি এখানে আছে। দ্বিতীয় বাক্যটি এখানে আছে।")
+    assert len(client.reqs) == 2 and PCM in audio                   # the second sentence still played
+    assert "CUDA OOM" in caplog.text
+    timings = take_sentence_timings(stream.engine)
+    assert [t["error"] for t in timings] == ["CUDA OOM", None]
+    assert stream.engine.take_crash() is None                        # a failed sentence is not a crash
+
+def test_worker_crash_surfaces_tts_error():
+    def script(client, req):
+        client.die(); raise WorkerError("worker exited during synthesis\nTraceback: boom")
+    client = FakeClient(script=script)
+    stream = make_worker_stream(BASE_CB, SETTINGS, spawn=lambda family: client)
+    play(stream, "প্রথম বাক্যটি এখানে আছে। দ্বিতীয় বাক্যটি এখানে আছে।")
+    assert len(client.reqs) == 1                                     # the rest of the reply is skipped
+    assert "worker exited during synthesis" in stream.engine.take_crash()
+    assert stream.engine.take_crash() is None                        # reported once
+    client.script = lambda c, req: iter([("A", PCM), DONE])
+    assert PCM in play(stream, "আবার বলছি, শুনতে পাচ্ছেন?")         # the next reply restarts the worker
+    assert len(client.loads) == 2
+
+    # the session turns the crash into a tts_error event for the UI
+    events, crash = [], ["worker exited during synthesis"]
+    fake = FakeStream(engine=NS(take_crash=lambda: crash.pop() if crash else None))
+    s = make_session(fake, events)
+    s.handle({"type": "send_text", "text": "হ্যালো"})
+    wait_for(lambda: any(e["type"] == "assistant_done" for e in events))
+    errors = [e for e in events if e["type"] == "error"]
+    assert errors and errors[0]["code"] == "tts_error" and "worker exited during synthesis" in errors[0]["message"]
+
+def test_sentence_timings_taken_and_cleared():
+    client = loaded(); eng = BanglaWorkerEngine(client)
+    eng.synthesize("আমি ভাত খাই।"); eng.synthesize("তুমি কী খাও?")
+    timings = take_sentence_timings(eng)
+    assert [t["text"] for t in timings] == ["আমি ভাত খাই।", "তুমি কী খাও?"]
+    assert set(timings[0]) == {"text", "synth_ms", "audio_s", "first_chunk_ms", "error"}
+    assert timings[0]["synth_ms"] == 200 and timings[0]["audio_s"] == 0.5 and timings[0]["first_chunk_ms"] >= 0
+    assert take_sentence_timings(eng) == []
+
+def test_play_kwargs_bangla():
+    settings = Settings.load(env={"TTS_FAST_SENTENCE_FRAGMENT": "true", "TTS_SENTENCE_SILENCE_MS": "250"})
+    assert play_kwargs(settings)["tokenize_sentences"] is textsplit.split and play_kwargs(settings)["sentence_silence_duration"] == 0
+    assert play_kwargs(settings) == {"minimum_sentence_length": 10, "fast_sentence_fragment": False,
+                                     "force_first_fragment_after_words": 30, "sentence_silence_duration": 0,
+                                     "tokenize_sentences": textsplit.split}
+
+
+# ---------- reference voices ----------
+
+def test_refs_own_clip_first_and_builtin_for_chatterbox(tmp_path):
+    run = run_entry(tmp_path)
+    refs = list_refs(run, [BASE_CB, run])
+    assert refs[0]["id"] == str(tmp_path / run.slug / "export" / "model" / "refs" / "spk1.wav")
+    assert refs[0]["text"] == "আমি ভাত খাই।" and "spk1" in refs[0]["label"]
+    assert any(r["id"] == "builtin" for r in refs)
+    assert {"id", "label", "wav", "text"} == set(refs[0])
+    base = list_refs(BASE_CB, [BASE_CB, run])
+    assert base[0]["id"] == "builtin" and base[-1]["id"] == refs[0]["id"]   # base: docs voices, then the runs' clips
+    f5 = list_refs(run_entry(tmp_path, family="f5", run="r-00000003"), [])
+    assert not any(r["id"] == "builtin" for r in f5)
+
+def test_refs_of_a_run_without_export_refs_come_from_prepared_refs(tmp_path):
+    import json
+    ds = tmp_path / "datasets" / "ds-train"; (ds / "refs").mkdir(parents=True)
+    (ds / "refs" / "spk9.wav").write_bytes(b"RIFF"); (ds / "refs" / "spk9.txt").write_text("নমস্কার।", encoding="utf-8")
+    run = run_entry(tmp_path, run="r-00000002", refs=False)
+    (tmp_path / "r-00000002" / "prepared_refs.json").write_text(
+        json.dumps([{"role": "train", "path": str(ds)}]), encoding="utf-8")
+    assert list_refs(run, [run])[0]["id"] == str(ds / "refs" / "spk9.wav")
+
+def test_default_ref_is_the_runs_own_clip(tmp_path):
+    run = run_entry(tmp_path); client = FakeClient()
+    stream = make_worker_stream(run, SETTINGS, spawn=lambda family: client)
+    assert client.loads[-1] == (run.model, "cuda")
+    assert stream.tts_ref == list_refs(run, [])[0]["id"] and stream.nfe_step == 32 and stream.seed == 0
+    stream.engine.synthesize("আমি ভাত খাই।")
+    req = client.reqs[-1]
+    assert (req["ref_wav"], req["ref_text"], req["seed"], req["nfe_step"]) == (stream.tts_ref, "আমি ভাত খাই।", 0, 32)
+
+
+# ---------- session settings ----------
+
+class FakeStream:
+    def __init__(self, engine=None):
+        self.it, self.engine = None, engine or NS()
+    def feed(self, x): self.it = iter([x]) if isinstance(x, str) else x
+    def stop(self): pass
+
+class FakeAudio:
+    output_format = {"sample_rate": 24000}
+    recorder = None
+    def mute_input(self, muted): pass
+    def cut(self): pass
+    def set_sink(self, s): pass
+    def set_output_format(self, fmt): pass
+    def play(self, stream, on_first_audio, on_sentence=None, on_words=None):
+        for _chunk in stream.it: on_first_audio()
+        return None
+
+class FakeBackend:
+    model_label = "fake"
+    def stream(self, messages, params, stop_event): yield "ঠিক আছে।"
+    def close(self): pass
+
+def make_session(stream, events, **extra):
+    s = VoiceSession(backend=FakeBackend(), audio=FakeAudio(), stream=stream, conversation=Conversation("SYS", 10),
+                     params=GenerationParams(0.7, 0.8, 256), voice="default", voices=["default"], info={},
+                     ack_timeout=0.05, **extra)
+    s.attach(events.append, lambda b: None)
+    return s
+
+def wait_for(pred, timeout=3.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if pred(): return
+        time.sleep(0.01)
+    pytest.fail("condition not met in time")
+
+def test_tts_ref_and_nfe_step_settings_reach_engine(tmp_path):
+    run = run_entry(tmp_path); client = FakeClient()
+    stream = make_worker_stream(run, SETTINGS, spawn=lambda family: client)
+    models = ModelManager([BASE_CB, run], SETTINGS, recorder_factory=None, tts_factory=None)
+    models.current = {"tts": run.slug}
+    events = []; s = make_session(stream, events, models=models)
+    assert [r["id"] for r in s.tts_refs()] == [r["id"] for r in list_refs(run, [BASE_CB, run])]
+    s.handle({"type": "update_settings", "tts_ref": "builtin", "nfe_step": 16})
+    assert not [e for e in events if e["type"] == "error"]
+    stream.engine.synthesize("আমি ভাত খাই।")
+    req = client.reqs[-1]
+    assert (req["ref_wav"], req["ref_text"], req["nfe_step"]) == ("", "", 16)
+    assert (s.config()["defaults"]["tts_ref"], s.config()["defaults"]["nfe_step"]) == ("builtin", 16)
+    for bad in ({"tts_ref": "nope"}, {"tts_ref": ["x"]}, {"nfe_step": 100}, {"nfe_step": True}):
+        events.clear(); s.handle({"type": "update_settings", **bad})
+        assert [e["code"] for e in events if e["type"] == "error"] == ["bad_settings"], bad
+    assert stream.nfe_step == 16 and stream.tts_ref == "builtin"
+    s.close()
+
+def test_tts_settings_refused_without_a_worker_stream():
+    events = []; s = make_session(FakeStream(), events)
+    s.handle({"type": "update_settings", "nfe_step": 16})
+    assert [e["code"] for e in events if e["type"] == "error"] == ["bad_settings"]
+    assert s.tts_refs() == [] and s.config()["defaults"]["tts_ref"] is None
+    s.close()
+
+def test_word_align_refused_for_bangla():
+    class Aligner:
+        ready, loads = False, 0
+        def load(self): self.loads += 1
+    events, aligner = [], Aligner()
+    s = make_session(FakeStream(), events, unsupported=UNSUPPORTED, word_aligner=aligner, word_align=True)
+    s.handle({"type": "update_settings", "word_align": True})
+    errors = [e for e in events if e["type"] == "error"]
+    assert errors[-1]["code"] == "bad_settings" and errors[-1]["message"] == "word alignment does not support Bangla script"
+    assert s.word_align is False and aligner.loads == 0
+    s.handle({"type": "update_settings", "barge_in_mode": "words"})
+    assert events[-1]["message"] == "words barge-in needs realtime STT, which is off for Bangla"
+    assert s.config()["unsupported"] == {"word_align": "word alignment does not support Bangla script",
+                                         "barge_in_words": "words barge-in needs realtime STT, which is off for Bangla"}
+    events.clear(); s.handle({"type": "update_settings", "word_align": False, "barge_in_mode": "onset"})
+    assert not [e for e in events if e["type"] == "error"] and s.barge_in_mode == "onset"
+    s.close()
+
+def test_tts_refs_endpoint():
+    from fastapi.testclient import TestClient
+    from voicebot.web import create_app
+    refs = [{"id": "builtin", "label": "Model voice", "wav": None, "text": ""}]
+    fake = NS(tts_refs=lambda: refs, close=lambda: None, config=lambda: {"unsupported": UNSUPPORTED})
+    with TestClient(create_app(SETTINGS, session_factory=lambda s: fake)) as client:
+        assert client.get("/api/tts/refs").json() == refs
+        assert client.get("/api/config").json()["unsupported"] == UNSUPPORTED
+
+
+# ---------- model switch (Review Focus 3) ----------
+
+@pytest.mark.filterwarnings("ignore:The 'warn' function is deprecated:DeprecationWarning")  # RealtimeTTS stop()
+def test_switch_stops_old_worker_and_drops_its_audio(tmp_path):
+    """Switching TTS while a reply is speaking: the old worker is closed, the new one loads, and the audio the old
+    worker still sends after the switch never reaches the browser."""
+    gate = threading.Event()
+    def old_script(client, req):
+        yield ("A", PCM)
+        gate.wait(5)                     # the worker is mid-sentence until it is told to quit
+        yield ("A", LATE)                # a frame it had already written
+        raise WorkerError("worker exited during synthesis")
+    old_client = FakeClient(script=old_script)
+    # like WorkerClient.close(): send quit, then wait while the worker finishes writing its sentence
+    old_client.close = lambda: (FakeClient.close(old_client), gate.set(), time.sleep(0.3))
+    new_client = FakeClient(family="f5")
+    clients = {"chatterbox": old_client, "f5": new_client}
+    run = run_entry(tmp_path, family="f5")
+    models = ModelManager([BASE_CB, run], SETTINGS, recorder_factory=None,
+                          tts_factory=lambda e: make_worker_stream(e, SETTINGS, spawn=clients.get))
+    old = make_worker_stream(BASE_CB, SETTINGS, spawn=clients.get); models.current = {"tts": BASE_CB.slug}
+
+    sent = []
+    audio = BrowserAudio(NS(), output_format(old), play_kwargs=play_kwargs(SETTINGS)); audio.set_sink(sent.append)
+    old.feed("প্রথম বাক্যটি এখানে আছে, এটি অনেক লম্বা একটি বাক্য।")
+    player = threading.Thread(target=audio.play, args=(old, lambda: None), daemon=True); player.start()
+    wait_for(lambda: sent)                                            # the reply is speaking
+
+    new = models.switch_tts(run.slug, old)
+    player.join(5)
+    assert not player.is_alive()
+    assert old_client.closed and new_client.loads == [(run.model, "cuda")] and models.current["tts"] == run.slug
+    heard = b"".join(sent)
+    assert PCM[:2] in heard and LATE[:2] not in heard                # nothing from the old worker after the switch
+    assert old.engine.take_crash() is None                           # closing it is not a crash
+    assert new.engine is not old.engine and new.tts_ref == list_refs(run, [])[0]["id"]

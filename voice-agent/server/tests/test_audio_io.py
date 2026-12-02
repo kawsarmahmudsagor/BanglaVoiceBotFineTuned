@@ -208,11 +208,10 @@ def test_play_forces_first_fragment_after_words():
     sa = ServerAudio(Rec(), play_kwargs={"force_first_fragment_after_words": 8}); sa.play(s, lambda: None)
     assert s.play_kw["force_first_fragment_after_words"] == 8
     b = make_audio_io(Settings.load(env={}), Stream(), recorder_factory=lambda st, **k: Rec())
-    assert b.play_kwargs == {"force_first_fragment_after_words": 30, "fast_sentence_fragment": False,
-                             "sentence_silence_duration": 0.0}
-    env = {"TTS_FAST_SENTENCE_FRAGMENT": "true", "TTS_SENTENCE_SILENCE_MS": "250"}
-    b = make_audio_io(Settings.load(env=env), Stream(), recorder_factory=lambda st, **k: Rec())
-    assert (b.play_kwargs["fast_sentence_fragment"], b.play_kwargs["sentence_silence_duration"]) == (True, 0.25)
+    from voicebot.bn.playground import textsplit
+    assert b.play_kwargs == {"minimum_sentence_length": 10, "force_first_fragment_after_words": 30,
+                             "fast_sentence_fragment": False, "sentence_silence_duration": 0,
+                             "tokenize_sentences": textsplit.split}
 
 def test_browser_mode_stream_opens_no_output_device():                    # e2e: VM has no sound card
     made = []

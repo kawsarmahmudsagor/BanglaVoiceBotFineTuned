@@ -84,6 +84,7 @@ def build_session(settings: Settings):
 
     from voicebot.audio_io import BrowserAudio, ServerAudio, play_kwargs
     from voicebot.bench.clips import clip_callbacks, merge_callbacks
+    from voicebot.bn import UNSUPPORTED
     from voicebot.bn.stream import StreamingTranscriber
     from voicebot.bn.runs import load_entries, runs_root
     from voicebot.conversation import Conversation
@@ -157,7 +158,8 @@ def build_session(settings: Settings):
         metrics_sink=lambda record: (append_jsonl(TURNS_LOG, record), append_turn_text(TURNS_TEXT_LOG, record)),
         models=models, callbacks=callbacks, rag=rag,
         word_aligner=_build_word_aligner(s), word_align=s.word_align,
-        diarizer_factory=_build_diarizer_factory(s), stt_stream=StreamingTranscriber(s.stt_silence_sec))
+        diarizer_factory=_build_diarizer_factory(s), stt_stream=StreamingTranscriber(s.stt_silence_sec),
+        unsupported=UNSUPPORTED)
     holder.append(session)
     _close_session = session.close
     # audio.recorder, not recorder: a model switch replaces it.
@@ -268,6 +270,11 @@ def create_app(settings: Settings | None = None, *,
     @app.get("/api/catalog")
     def get_catalog() -> list:
         return state["session"].catalog()
+
+    @app.get("/api/tts/refs")
+    def get_tts_refs() -> list:
+        """The reference voices of the TTS model in use (Settings dropdown; select with update_settings tts_ref)."""
+        return state["session"].tts_refs()
 
     @app.post("/api/catalog/rescan")
     def rescan_catalog() -> list:

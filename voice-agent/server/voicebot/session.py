@@ -74,9 +74,11 @@ class VoiceSession:
                  word_aligner=None, word_align: bool = False, barge_in_mode: str = "off",
                  barge_in_min_ms: int = 200,
                  diarizer_factory: Callable[[Callable[[str, str], None]], Diarizer] | None = None,
-                 stt_stream=None) -> None:
+                 stt_stream=None, unsupported: dict[str, str] | None = None) -> None:
         self.backend, self.audio, self.stream, self.conversation = backend, audio, stream, conversation
         self.params, self.voice, self.voices, self.info = params, voice, list(voices), dict(info)
+        # Features refused with a reason (Bangla: voicebot.bn.UNSUPPORTED), keyed word_align / barge_in_words.
+        self.unsupported = dict(unsupported or {})
         self.timer = timer if timer is not None else TurnTimer()
         self.metrics_sink = metrics_sink
         self.ack_timeout = ack_timeout
@@ -123,7 +125,7 @@ class VoiceSession:
         self._word_aligner = word_aligner
         self.word_align = False
         self._align_wanted = False
-        if word_align:
+        if word_align and "word_align" not in self.unsupported:
             self._set_word_align(True)
         # v4 speaker diarization. diarizer_factory(on_error) builds the Diarizer on first switch-on (None:
         # unavailable). _diar_lock guards diarization, _diar_wanted, _diar_loading, _diarizer, diar_mode and
@@ -212,7 +214,9 @@ class VoiceSession:
                             "max_tokens": p.max_tokens, "voice": voice, "rag_template": template,
                             "word_align": self.word_align, "barge_in_mode": barge_mode,
                             "barge_in_min_ms": barge_min, "diarization": diar_on, "diar_mode": diar_mode,
-                            "diar_wait_ms": diar_wait},
+                            "diar_wait_ms": diar_wait, "tts_ref": getattr(self.stream, "tts_ref", None),
+                            "nfe_step": getattr(self.stream, "nfe_step", None)},
+               "unsupported": dict(self.unsupported),
                "barge_words_available": self.barge_words_available(),
                "diarization_available": self.diarization_available()}
         if self.models is not None:
@@ -232,6 +236,14 @@ class VoiceSession:
             return []
         from dataclasses import asdict
         return [asdict(e) for e in self.models.entries.values()]
+
+    def tts_refs(self) -> list[dict]:
+        """The reference voices of the TTS model in use (worker models only; else [])."""
+        if not getattr(self.stream, "worker", False):
+            return []
+        from voicebot.bn.tts_worker import list_refs
+        entries = list(self.models.entries.values()) if self.models is not None else []
+        return list_refs(self.stream.entry, entries)
 
     def rescan(self, entries: list) -> None:
         """Replace the model catalog (new runs appear, the models in use stay)."""
@@ -390,9 +402,13 @@ class VoiceSession:
             bad.append("rag_template must be a string containing {context}")
         if "word_align" in cmd and not isinstance(cmd["word_align"], bool):
             bad.append("word_align must be true or false")
+        elif cmd.get("word_align") is True and "word_align" in self.unsupported:
+            bad.append(self.unsupported["word_align"])
         if "barge_in_mode" in cmd:
             if cmd["barge_in_mode"] not in ("off", "onset", "words"):
                 bad.append("barge_in_mode must be off, onset or words")
+            elif cmd["barge_in_mode"] == "words" and "barge_in_words" in self.unsupported:
+                bad.append(self.unsupported["barge_in_words"])
             elif cmd["barge_in_mode"] == "words" and not self.barge_words_available():
                 bad.append("barge_in_mode words needs a realtime STT model")
         if "barge_in_min_ms" in cmd and not (isinstance(cmd["barge_in_min_ms"], int)
@@ -407,11 +423,31 @@ class VoiceSession:
                                           and not isinstance(cmd["diar_wait_ms"], bool)
                                           and 0 <= cmd["diar_wait_ms"] <= 2000):
             bad.append("diar_wait_ms must be an integer from 0 to 2000")
+        if ("tts_ref" in cmd or "nfe_step" in cmd) and not getattr(self.stream, "worker", False):
+            bad.append("tts_ref and nfe_step need a TTS model that runs in a worker")
+        elif "tts_ref" in cmd or "nfe_step" in cmd:
+            from voicebot.bn.tts_worker import NFE_STEP_MAX, NFE_STEP_MIN
+            if "tts_ref" in cmd and not (isinstance(cmd["tts_ref"], str)
+                                         and cmd["tts_ref"] in {r["id"] for r in self.tts_refs()}):
+                bad.append(f"unknown tts_ref {cmd['tts_ref']!r}")
+            if "nfe_step" in cmd and not (isinstance(cmd["nfe_step"], int) and not isinstance(cmd["nfe_step"], bool)
+                                          and NFE_STEP_MIN <= cmd["nfe_step"] <= NFE_STEP_MAX):
+                bad.append(f"nfe_step must be an integer from {NFE_STEP_MIN} to {NFE_STEP_MAX}")
         if bad:
             self._error("bad_settings", "; ".join(bad))
             return
         if "word_align" in cmd:
             self._set_word_align(cmd["word_align"])
+        if "tts_ref" in cmd or "nfe_step" in cmd:
+            from voicebot.bn import tts_worker
+            if "nfe_step" in cmd:
+                tts_worker.set_nfe_step(self.stream, cmd["nfe_step"])
+            if "tts_ref" in cmd:
+                try:
+                    tts_worker.select_ref(self.stream, cmd["tts_ref"], list(self.models.entries.values())
+                                          if self.models is not None else [])
+                except ValueError as e:
+                    self._error("bad_settings", str(e))
         if "diar_mode" in cmd:   # before switching on, so a combined update starts in the new mode
             self._set_diar_mode(cmd["diar_mode"])
         if "diarization" in cmd:
@@ -1318,6 +1354,10 @@ class VoiceSession:
                 messages = self._retrieve(text, turn_id, rag_fields) or messages
             self.stream.feed(tokens())
             audio_seconds = self.audio.play(self.stream, on_first_audio, on_sentence, on_words)
+            take_crash = getattr(getattr(self.stream, "engine", None), "take_crash", None)
+            crash = take_crash() if callable(take_crash) else None
+            if crash:   # a TTS worker died during the reply (voicebot.bn.tts_worker); the next reply restarts it
+                self._error("tts_error", f"Text-to-speech worker failed: {crash}")
             if not consumed and not stop_event.is_set():
                 # RealtimeTTS failed on its own thread before reading the reply (it only prints the
                 # error there). Without this the turn would end silently as an empty reply.
