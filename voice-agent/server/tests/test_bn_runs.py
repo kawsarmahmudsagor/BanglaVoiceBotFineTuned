@@ -235,3 +235,11 @@ def test_ensure_ct2_source_without_tokenizer_json(tmp_path, monkeypatch):
     monkeypatch.setattr(ct2, "_save_tokenizer", lambda model, path: (saved.append(model), path.write_text("{}")))
     out = ensure_ct2(str(d), tmp_path / "cache", converter=Strict)
     assert saved == [str(d)] and (Path(out) / "tokenizer.json").exists() and (Path(out) / "model.bin").exists()
+
+
+def test_ensure_ct2_key_ignores_files_that_are_not_the_model(tmp_path):
+    d = tmp_path / "hf"; d.mkdir(); (d / "model.safetensors").write_bytes(b"v1"); (d / "config.json").write_text("{}")
+    first = ensure_ct2(str(d), tmp_path / "cache", converter=FakeConverter)
+    (d / "train.log").write_text("step 1")                 # a run dir gains logs and checkpoints
+    (d / "logs").mkdir(); (d / "logs" / "events.txt").write_text("x")
+    assert ensure_ct2(str(d), tmp_path / "cache", converter=FakeConverter) == first and len(FakeConverter.calls) == 1

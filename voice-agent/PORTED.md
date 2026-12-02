@@ -84,3 +84,4 @@
 | web/src/App.tsx | the reference voices are cleared while a TTS switch runs; a refs reload error after a rescan is shown only when no other error is | follow-up fix 17 |
 | web/src/components/SettingsPanel.tsx | "Reference voice" select disabled while speaking or switching (like Rescan) | follow-up fix 17 |
 | web/src/components/SettingsPanel.test.tsx | exact URL in the fetchTtsRefs fake, the word-alignment checkbox matched exactly, new test for the disabled reference select | follow-up fix 17 |
+| server/voicebot/session.py | review of the follow-up fixes: a queued settings command that fails emits `bad_settings`; a queued `nfe_step` meeting a non-worker TTS (switched meanwhile) is refused and the rest applies; `close()` sets `_closed` and clears the queue (the settings thread stops); a typed turn calls `stt_stream.forget()` | no half-applied or post-shutdown settings; typed-turn records carry no voice-turn STT fields |

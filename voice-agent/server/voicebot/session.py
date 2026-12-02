@@ -112,6 +112,7 @@ class VoiceSession:
         self._settings_lock = threading.Lock()
         self._settings_queue: list[tuple[dict, dict | None]] = []
         self._settings_draining = False
+        self._closed = False   # close() ran: queued settings are dropped, never applied after shutdown
         self.rag = rag                        # v3 RagService, or None (RAG not configured)
         self.barge_in_mode = barge_in_mode    # off | onset | words (guarded by _state_lock)
         self.barge_in_min_ms = barge_in_min_ms
@@ -376,6 +377,10 @@ class VoiceSession:
         self.timer.reset()
         self.timer.mark("input")
 
+        forget = getattr(self.stt_stream, "forget", None)
+        if callable(forget):
+            forget()   # a typed turn decodes nothing: its record must not carry the last voice turn's STT fields
+
         def run() -> None:
             try:
                 self._run_turn(text, source="text")
@@ -497,7 +502,8 @@ class VoiceSession:
         from voicebot.bn import tts_worker
         while True:
             with self._settings_lock:
-                if not self._settings_queue:
+                if not self._settings_queue or self._closed:
+                    self._settings_queue.clear()
                     self._settings_draining = False
                     return
                 cmd, job = self._settings_queue.pop(0)
@@ -506,8 +512,10 @@ class VoiceSession:
                     self._apply_settings(cmd)
                     continue
                 stream, seq = job["stream"], job["seq"]
-                while not job["done"].wait(0.05) and tts_worker.is_current(stream, seq):
+                while not job["done"].wait(0.05) and tts_worker.is_current(stream, seq) and not self._closed:
                     pass   # a later tts_ref supersedes this one: stop waiting for its download
+                if self._closed:
+                    continue
                 if not tts_worker.is_current(stream, seq):
                     self._apply_settings({k: v for k, v in cmd.items() if k != "tts_ref"})
                 elif job["error"] is not None:
@@ -515,12 +523,18 @@ class VoiceSession:
                     self._emit({"type": "config", **self.config()})   # the UI shows the ref actually in use
                 else:
                     self._apply_settings(cmd, ref=(stream, job["ref"], seq))
-            except Exception:
+            except Exception as e:
                 log.exception("applying settings %s failed", sorted(cmd))
+                self._error("bad_settings", f"applying {', '.join(sorted(cmd))} failed: {e}")
 
     def _apply_settings(self, cmd: dict, *, ref: tuple | None = None) -> None:
         """Applies a validated update_settings command; ref: (the stream it was fetched for, the fetched Ref, its claim)
         for cmd["tts_ref"] (a model switch meanwhile leaves the new stream alone)."""
+        if "nfe_step" in cmd and not getattr(self.stream, "worker", False):
+            # Validated against the stream of the time; a queued command can meet a TTS switch to a model without a
+            # worker. Skip only this key (the others still apply) and say so.
+            self._error("bad_settings", "nfe_step was not applied: the TTS model in use has no worker")
+            cmd = {k: v for k, v in cmd.items() if k != "nfe_step"}
         if "word_align" in cmd:
             self._set_word_align(cmd["word_align"])
         if "nfe_step" in cmd or ref is not None:
@@ -1597,6 +1611,9 @@ class VoiceSession:
             log.exception("metrics_sink failed")
 
     def close(self) -> None:
+        with self._settings_lock:
+            self._closed = True
+            self._settings_queue.clear()   # the settings thread stops at its next command
         self._listening = False
         self._listen_gen += 1
         self._disarm()

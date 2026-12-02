@@ -301,23 +301,76 @@ def test_set_nfe_step_waits_for_a_ref_being_applied(tmp_path):
 
 def test_fetches_of_the_same_clip_are_serialized(monkeypatch):
     from voicebot.bn import tts_worker
-    active, peak, lock = [0], [0], threading.Lock()
-    def fetch(ref):
-        with lock:
-            active[0] += 1; peak[0] = max(peak[0], active[0])
-        time.sleep(0.1)
-        with lock:
-            active[0] -= 1
-        return ref
-    monkeypatch.setattr(tts_worker, "fetch_ref", fetch)
     same = NS(builtin=False, remote=NS(repo="r", path="voices/a.wav"), wav=None)
     other = NS(builtin=False, remote=NS(repo="r", path="voices/b.wav"), wav=None)
-    def run(refs):
-        ts = [threading.Thread(target=tts_worker._fetch, args=(r,)) for r in refs]
-        for t in ts: t.start()
-        for t in ts: t.join(5)
-    run([same, same]); assert peak[0] == 1
-    peak[0] = 0; run([same, other]); assert peak[0] == 2   # different clips still download in parallel
+    # Same clip: the second fetch must not start while the first one is inside fetch_ref.
+    inside, release, entered = threading.Event(), threading.Event(), []
+    def blocking(ref):
+        entered.append(ref); inside.set(); release.wait(5); return ref
+    monkeypatch.setattr(tts_worker, "fetch_ref", blocking)
+    t1 = threading.Thread(target=tts_worker._fetch, args=(same,)); t1.start()
+    assert inside.wait(5)
+    t2 = threading.Thread(target=tts_worker._fetch, args=(same,)); t2.start()
+    t2.join(0.2)
+    assert t2.is_alive() and len(entered) == 1     # blocked on the clip's lock, not in fetch_ref
+    release.set(); t1.join(5); t2.join(5)
+    assert len(entered) == 2
+    # Different clips: both must be inside fetch_ref at once (a shared lock would break the barrier).
+    both = threading.Barrier(2, timeout=5)
+    errors = []
+    def meet(ref):
+        try: both.wait()
+        except threading.BrokenBarrierError as e: errors.append(e)
+        return ref
+    monkeypatch.setattr(tts_worker, "fetch_ref", meet)
+    ts = [threading.Thread(target=tts_worker._fetch, args=(r,)) for r in (same, other)]
+    for t in ts: t.start()
+    for t in ts: t.join(10)
+    assert not errors
+
+def test_queued_nfe_step_after_a_switch_to_a_non_worker_tts(tmp_path, monkeypatch):
+    """A command validated against a worker stream, queued behind a tts_ref download, meets a TTS switch to a model
+    without a worker: nfe_step is refused with bad_settings and the rest of the command still applies."""
+    from voicebot.bn import tts_worker
+    s, stream, events = ref_session(tmp_path)
+    gate = threading.Event(); real = tts_worker.fetch_ref
+    monkeypatch.setattr(tts_worker, "fetch_ref", lambda ref: (gate.wait(5), real(ref))[1])
+    s.handle({"type": "update_settings", "tts_ref": "builtin"})
+    s.handle({"type": "update_settings", "nfe_step": 16, "temperature": 0.2})   # queued behind the download
+    s.stream = FakeStream()                                                      # a TTS switch meanwhile
+    gate.set()
+    wait_for(lambda: s.params.temperature == 0.2)
+    errors = [e for e in events if e["type"] == "error"]
+    assert [e["code"] for e in errors] == ["bad_settings"] and "nfe_step was not applied" in errors[0]["message"]
+    assert stream.nfe_step == 32
+    s.close()
+
+def test_a_failing_queued_command_reports_bad_settings(tmp_path, monkeypatch):
+    from voicebot.bn import tts_worker
+    s, stream, events = ref_session(tmp_path)
+    gate = threading.Event(); real = tts_worker.fetch_ref
+    monkeypatch.setattr(tts_worker, "fetch_ref", lambda ref: (gate.wait(5), real(ref))[1])
+    s.handle({"type": "update_settings", "tts_ref": "builtin"})
+    s.handle({"type": "update_settings", "diar_mode": "low_latency"})
+    def broken(mode): raise RuntimeError("diarizer gone")
+    monkeypatch.setattr(s, "_set_diar_mode", broken)
+    gate.set()
+    wait_for(lambda: [e for e in events if e["type"] == "error"])
+    err = [e for e in events if e["type"] == "error"][0]
+    assert err["code"] == "bad_settings" and "diar_mode" in err["message"] and "diarizer gone" in err["message"]
+    s.close()
+
+def test_close_drops_queued_settings(tmp_path, monkeypatch):
+    from voicebot.bn import tts_worker
+    s, stream, events = ref_session(tmp_path)
+    gate = threading.Event(); real = tts_worker.fetch_ref
+    monkeypatch.setattr(tts_worker, "fetch_ref", lambda ref: (gate.wait(1), real(ref))[1])
+    s.handle({"type": "update_settings", "tts_ref": "builtin", "temperature": 0.2})
+    s.handle({"type": "update_settings", "temperature": 0.9})
+    s.close()
+    gate.set()
+    time.sleep(0.2)
+    assert s.params.temperature == 0.7 and not s._settings_queue and not s._settings_draining
 
 def test_failed_tts_ref_applies_nothing_else_in_the_command(tmp_path, monkeypatch):
     from voicebot.bn import tts_worker

@@ -101,20 +101,22 @@ def turn_extras(*, models=None, stream=None, stt_stream=None, recorder=None, gpu
     from voicebot.bn.tts_worker import take_sentence_timings
 
     cur = models.current if models is not None else {}
-    last = stt_stream.last_turn() if stt_stream is not None else {}
+    # The streaming transcriber's last decode and its whole audio, taken once: a record with no new decode (a typed
+    # turn, a turn after a noise transcript) gets empty STT fields and no WAV, never the previous voice turn's.
+    # recorder.last_transcription_bytes is only the last slice the engine decoded (a P7 chunk or the flush), so it is
+    # used only without a streaming transcriber.
+    if stt_stream is not None and hasattr(stt_stream, "take_turn"):
+        last, whole = stt_stream.take_turn()
+        last = last or {}
+    else:
+        last = stt_stream.last_turn() if stt_stream is not None else {}
+        whole = getattr(recorder, "last_transcription_bytes", None)
     windows = whisper_fixes.read_windows_since(since)
     engine = getattr(stream, "engine", None)
     perf_since = None if tts_since is None else _time.perf_counter() - (_time.time() - tts_since)
     sentences = (take_sentence_timings(engine, perf_since)
                  if engine is not None and hasattr(engine, "timings_log") else [])
     try:
-        # The whole turn's audio from the streaming transcriber, taken once (a typed turn after it gets none);
-        # recorder.last_transcription_bytes is only the last slice the engine decoded (a P7 chunk or the flush), so it
-        # is used only without a streaming transcriber.
-        if stt_stream is not None and hasattr(stt_stream, "take_turn_audio"):
-            whole = stt_stream.take_turn_audio()
-        else:
-            whole = getattr(recorder, "last_transcription_bytes", None)
         wav = write_turn_audio(whole, audio_dir)
     except Exception:
         wav = None
@@ -135,7 +137,7 @@ def turn_extras(*, models=None, stream=None, stt_stream=None, recorder=None, gpu
 
 class RecordExtras:
     """The session's record_extras: called with the turn's start times, it returns the turn's extras; discard() drains
-    the TTS timing log for a turn that wrote no record. Both use the live stream/recorder (a model switch replaces
+    the TTS timing log and forgets the streaming transcriber's turn for a turn that wrote no record. Both use the live stream/recorder (a model switch replaces
     them)."""
 
     def __init__(self, *, models, get_stream, get_recorder, stt_stream, gpu, audio_dir: Path = AUDIO_DIR):
@@ -149,6 +151,9 @@ class RecordExtras:
 
     def discard(self) -> None:
         from voicebot.bn.tts_worker import take_sentence_timings
+        forget = getattr(self._kw["stt_stream"], "forget", None)
+        if callable(forget):
+            forget()   # a voice turn with no record (LLM error): its audio must not reach the next record
         engine = getattr(self._get_stream(), "engine", None)
         if engine is not None and hasattr(engine, "timings_log"):
             take_sentence_timings(engine)

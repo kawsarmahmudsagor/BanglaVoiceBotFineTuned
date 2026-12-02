@@ -189,6 +189,7 @@ class StreamingTranscriber:
         self._prev: _Turn | None = None
         self._last = _empty_turn(False)
         self._last_audio: np.ndarray | None = None   # the whole audio of the last transcribed turn, until taken
+        self._fresh = False   # _last belongs to a decode no turn record has taken yet (take_turn)
 
     def on_recording_start(self, recorder) -> None:
         """A new recording: chunking starts over. Called on RealtimeSTT's thread, so it never blocks."""
@@ -226,6 +227,7 @@ class StreamingTranscriber:
             if recorder.interrupt_stop_event.is_set():
                 recorder.was_interrupted.set()
             self._set_last(_empty_turn(False, "interrupted"))   # no turn: never leave the previous one's record
+            self.close(join_timeout=0)   # the aborted recording's turn would otherwise poll on (and be taken later)
             return ""
         audio = np.array(recorder.audio if recorder.audio is not None else [], dtype=np.float32)
         turn = self._take_turn(recorder, audio)
@@ -266,6 +268,22 @@ class StreamingTranscriber:
         with self._lock:
             return self._last_audio
 
+    def take_turn(self) -> tuple[dict | None, np.ndarray | None]:
+        """(last_turn(), its audio) once per decode: (None, None) when no decode happened since the last take, so a
+        record with no new decode (a typed turn, or after forget()) carries no STT fields or audio."""
+        with self._lock:
+            if not self._fresh:
+                return None, None
+            self._fresh = False
+            audio, self._last_audio = self._last_audio, None
+            return {**self._last, "chunks": [dict(c) for c in self._last["chunks"]]}, audio
+
+    def forget(self) -> None:
+        """The last turn will get no record (a typed turn follows, or its record was dropped): take_turn() is empty."""
+        with self._lock:
+            self._fresh = False
+            self._last_audio = None
+
     def take_turn_audio(self) -> np.ndarray | None:
         """last_turn_audio(), once: a later record with no new decode (a typed turn) gets None, not this turn's audio."""
         with self._lock:
@@ -277,6 +295,7 @@ class StreamingTranscriber:
         with self._lock:
             self._last = {**self._last, "chunks": []}
             self._last_audio = None
+            self._fresh = False
 
     def close(self, join_timeout: float = 2.0) -> None:
         """Stops the chunking threads (mic off, session close). A later on_recording_start starts over."""
@@ -291,4 +310,4 @@ class StreamingTranscriber:
 
     def _set_last(self, info: dict, audio: np.ndarray | None = None) -> None:
         with self._lock:
-            self._last, self._last_audio = info, audio
+            self._last, self._last_audio, self._fresh = info, audio, True

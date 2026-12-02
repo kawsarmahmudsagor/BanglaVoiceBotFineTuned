@@ -374,6 +374,56 @@ def test_interrupt_before_a_turn_resets_the_last_turn():
     assert lt["chunks"] == [] and lt["error"] == "interrupted" and t.last_turn_audio() is None
 
 
+def test_interrupt_before_a_turn_stops_its_poll_thread():
+    rec = Rec(two_word_turns())
+    t = streamer()
+    t.on_recording_start(rec)   # a recording that is then aborted (Mic off)
+    poll = t._turn._thread
+    rec.wait_audio = lambda: rec.interrupt_stop_event.set()
+    assert t.text(rec) == ""
+    poll.join(2)
+    assert not poll.is_alive() and t._turn is None and t._prev is None
+
+
+def test_typed_turn_record_has_no_stt_fields_of_the_previous_voice_turn(tmp_path):
+    from voicebot.bn.record import turn_extras
+    rec = Rec(two_word_turns())
+    t = streamer()
+    run_turn(t, rec)
+    voice = turn_extras(stt_stream=t, recorder=rec, audio_dir=tmp_path)
+    assert voice["stt_chunks"] and voice["stt_fallback"] is False and voice["stt_audio_wav"]
+    typed = turn_extras(stt_stream=t, recorder=rec, audio_dir=tmp_path)   # no decode since
+    assert typed["stt_chunks"] == [] and typed["stt_fallback"] is None and typed["stt_error"] is None
+    assert typed["stt_flush_decode_ms"] is None and typed["stt_audio_wav"] is None
+
+
+def test_a_voice_turn_without_a_record_leaves_nothing_for_the_next_one(tmp_path):
+    from types import SimpleNamespace
+    from voicebot.bn.record import make_record_extras, turn_extras
+    rec = Rec(two_word_turns())
+    t = streamer()
+    run_turn(t, rec)   # e.g. the LLM failed: the session calls record_extras.discard()
+    extras = make_record_extras(models=None, get_stream=lambda: SimpleNamespace(), get_recorder=lambda: rec,
+                                stt_stream=t, gpu=None, audio_dir=tmp_path)
+    extras.discard()
+    out = turn_extras(stt_stream=t, recorder=rec, audio_dir=tmp_path)
+    assert out["stt_chunks"] == [] and out["stt_audio_wav"] is None
+    run_turn(t, rec)   # the next voice turn records normally
+    assert turn_extras(stt_stream=t, recorder=rec, audio_dir=tmp_path)["stt_audio_wav"]
+
+
+def test_typed_turn_makes_the_session_forget_the_voice_turn(make, events):
+    class Forgetful(FakeStt):
+        forgets = 0
+        def forget(self):
+            self.forgets += 1
+    fs = Forgetful()
+    s = make(stt_stream=fs)
+    s.handle({"type": "send_text", "text": "hello"})
+    assert fs.forgets == 1
+    s.close()
+
+
 def test_fallback_turn_audio_is_the_whole_turn():
     rec = Rec(np.concatenate([words(range(5)), silence(0.7)]))
     t = streamer()

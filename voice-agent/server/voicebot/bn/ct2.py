@@ -47,14 +47,23 @@ def needs_conversion(model: str) -> bool:
     return not p.exists() and bool(_REPO_ID.match(model))
 
 
+STAMP_FILES = {"config.json", "generation_config.json", "preprocessor_config.json", "tokenizer.json",
+               "tokenizer_config.json", "vocab.json", "merges.txt", "added_tokens.json", "special_tokens_map.json",
+               "normalizer.json"}
+STAMP_SUFFIXES = (".safetensors", ".bin")   # weights (and their shards)
+
+
 def _source_stamp(model: str) -> str:
-    """For a local dir: a short hash of its files' names, sizes and mtimes, so a retrained model at the same path gets
-    a new cache entry. "" for a Hugging Face repo id (its name is the key)."""
+    """For a local dir: a short hash of its model files' names, sizes and mtimes (config, weights, tokenizer and
+    preprocessor files at the top level), so a retrained model at the same path gets a new cache entry while logs or
+    other files written into a run dir do not force a reconversion. "" for a Hugging Face repo id (its name is the
+    key)."""
     p = Path(model)
     if not p.is_dir():
         return ""
     h = hashlib.sha1()
-    for f in sorted(x for x in p.rglob("*") if x.is_file()):
+    for f in sorted(x for x in p.iterdir()
+                    if x.is_file() and (x.name in STAMP_FILES or x.name.endswith(STAMP_SUFFIXES))):
         st = f.stat()
         h.update(f"{f.relative_to(p).as_posix()}:{st.st_size}:{st.st_mtime_ns}\n".encode())
     return "-" + h.hexdigest()[:10]
