@@ -11,7 +11,7 @@
 
 ## Test results on the PC (Task 1)
 
-- Server: `scripts/test.sh` runs `uv run --extra dev --extra runtime --extra rag pytest -q`: 356 passed, 33 skipped (32 skipped in Task 1 because they read the excluded pool.toml or catalog.toml, plus 1 skipped in the reference).
+- Server: `scripts/test.sh` runs `uv run --extra dev --extra runtime --extra rag pytest -q`: 356 passed, 33 skipped at Task 1 (32 skipped because they read the excluded pool.toml or catalog.toml, plus 1 skipped in the reference). After Task 4: 424 passed, 9 skipped (only the 9 test_bench_* tests, owned by Task 9).
 - `uv run --extra dev pytest -q` alone fails to import RealtimeTTS, torch, chromadb, pypdf and docx, so the `runtime` and `rag` extras are needed.
 - Web: `npm --prefix web test -- --run`: 19 files, 84 tests passed (the plan said 48; the reference has grown).
 
@@ -35,7 +35,7 @@
 | scripts/setup_venv.sh | torch 2.7.1 from the cu128 index; install `server[runtime,dev,rag,diarization]`; dropped gitleaks hook step | vendored libraries became git deps; this repo has its own hooks |
 | server/voicebot/stt.py | import-time `whisper_fixes.install()`; `make_recorder` merges `whisper_fixes.recorder_kwargs(final)` (language `bn`, beam 5, batch 16, no forced period) instead of `language="en"` | Whisper P1-P6 fixes; the spawned STT child re-imports this module |
 | server/tests/test_audio_io.py::test_make_recorder_kwargs | expected kwargs now `language="bn"` plus the three Bangla recorder kwargs | follows the stt.py change |
-| server/tests/* (32 tests above) | `@pytest.mark.skip` added (and `import pytest` where missing) | they read bench/pool.toml or catalog.toml, which are not copied |
+| server/tests/test_bench_*.py (9 tests above) | `@pytest.mark.skip` added (Task 1; the other 23 skips were removed in Task 4, see the rows below) | they read bench/pool.toml, which is not copied; Task 9 owns them |
 | server/voicebot/session.py | `VoiceSession(stt_stream=None)` kwarg; `_listen_loop` calls `self.stt_stream.text(recorder)` instead of `recorder.text()` when set; `on_recording_start` first chains `self.stt_stream.on_recording_start(self.audio.recorder)` (exceptions logged); the diarization reject branch calls `self.stt_stream.discard()` | Whisper P7 streaming decode (Task 3); None keeps the reference path for the copied tests |
 | server/voicebot/web.py | `build_session` passes `stt_stream=StreamingTranscriber(s.stt_silence_sec)` | wires P7 into the real server |
 | server/voicebot/catalog.py | `Entry` gained `language` and `label` (both default None) | Bangla STT language for the recorder; display name for run entries |
@@ -45,5 +45,8 @@
 | server/voicebot/web.py | catalog = `load_entries(catalog.toml, VOICE_RUNS_ROOT)`; `POST /api/catalog/rescan`; startup fallback `whisper-turbo-bn` / `off` / `indicf5` (`FALLBACK`) | Bangla catalog plus fine-tuned runs |
 | server/voicebot/catalog.toml | new, Bangla base entries | the reference's English catalog was not copied |
 | server/tests/fixtures/en_pool.toml | new: 6 entries copied from the reference bench/pool.toml (19f8d29) | the copied test_audio_io/test_models/test_session/test_catalog tests keep their English entries; their Task 1 skips were removed |
-| server/tests/test_catalog.py | `test_pool_is_valid` became `test_en_pool_fixture_is_valid` (6 entries); `test_server_catalog_never_mixes_sherpa_and_kroko` reads the Bangla catalog; `test_user_requested_entries_in_pool` removed (qwen3-asr-1-7b / coqui-xtts-v2 are not in the Bangla catalog or fixture) | follows the catalog change |
+| server/tests/test_models.py | `POOL`/pool path re-pointed to `tests/fixtures/en_pool.toml`; `from pathlib import Path` added; Task 1 `@pytest.mark.skip` lines removed | the tests keep their English entries from the fixture instead of bench/pool.toml |
+| server/tests/test_session.py | `POOL`/pool path re-pointed to `tests/fixtures/en_pool.toml`; `from pathlib import Path` added; Task 1 `@pytest.mark.skip` lines removed | the tests keep their English entries from the fixture instead of bench/pool.toml |
+| server/tests/test_audio_io.py | `POOL`/pool path re-pointed to `tests/fixtures/en_pool.toml`; `from pathlib import Path` added; Task 1 `@pytest.mark.skip` lines removed | the tests keep their English entries from the fixture instead of bench/pool.toml |
+| server/tests/test_catalog.py | `test_pool_is_valid` became `test_en_pool_fixture_is_valid` (6 entries); `test_server_catalog_never_mixes_sherpa_and_kroko` reads the Bangla catalog; `test_user_requested_entries_in_pool` removed (qwen3-asr-1-7b / coqui-xtts-v2 are not in the Bangla catalog or fixture) | follows the catalog change; also `POOL` re-pointed to the fixture, `Path` import added, skips removed |
 
