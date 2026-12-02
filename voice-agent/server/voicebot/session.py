@@ -78,6 +78,7 @@ class VoiceSession:
                  stt_stream=None, unsupported: dict[str, str] | None = None) -> None:
         self.backend, self.audio, self.stream, self.conversation = backend, audio, stream, conversation
         self.params, self.voice, self.voices, self.info = params, voice, list(voices), dict(info)
+        self._rec_wall: float | None = None   # wall clock of the latest on_recording_start (bounds the turn's STT windows)
         self.record_extras = record_extras   # Bangla turn-record fields (voicebot.bn.record), merged into every turn record
         # Features refused with a reason (Bangla: voicebot.bn.UNSUPPORTED), keyed word_align / barge_in_words.
         self.unsupported = dict(unsupported or {})
@@ -933,6 +934,7 @@ class VoiceSession:
         d = self._active_diarizer()
         with self._state_lock:
             self._recording = True
+            self._rec_wall = time.time()
             # The utterance window starts before the VAD start by the recorder's pre-roll. A stale window
             # from before diarization was switched on must not be reused, so it is cleared when off.
             pos = self._diar_position(d) if d is not None else None
@@ -1249,7 +1251,10 @@ class VoiceSession:
 
     def _run_turn(self, text: str, *, source: str, diar_fields: dict | None = None) -> None:
         stop_event = threading.Event()
+        turn_wall = time.time()
         with self._state_lock:
+            # A voice turn's STT windows start with its utterance; a typed turn has none before now.
+            stt_wall = min(self._rec_wall, turn_wall) if source == "voice" and self._rec_wall is not None else turn_wall
             self._turn_id += 1
             turn_id = self._turn_id
             self._current_turn = turn_id
@@ -1399,12 +1404,20 @@ class VoiceSession:
                                     "heard": heard}
                 diar_record["diar_rejects"] = self._diar_rejects
             self._finish_metrics(turn_id, source, interrupted, params, reply, text, rag_fields, interrupt_fields,
-                                 diar_record)
+                                 diar_record, (stt_wall, turn_wall))
         except Exception as e:
             log.exception("turn %d failed", turn_id)
             self._error("llm_error", str(e))
         finally:
             self._disarm()
+            # Every exit path: the TTS sentence timings of a turn that wrote no record (LLM error, TTS failure)
+            # must not reach the next turn's record. audio.play has returned on all paths that reach here.
+            discard = getattr(self.record_extras, "discard", None)
+            if callable(discard):
+                try:
+                    discard()
+                except Exception:
+                    log.exception("record_extras.discard failed")
             with self._state_lock:
                 self._stop_event = None
                 self._current_turn = None
@@ -1470,7 +1483,7 @@ class VoiceSession:
 
     def _finish_metrics(self, turn_id: int, source: str, interrupted: bool, params: GenerationParams,
                         reply: str, transcript: str, rag_fields: dict, interrupt_fields: dict,
-                        diar_record: dict) -> None:
+                        diar_record: dict, since: tuple[float, float] | None = None) -> None:
         report = self.timer.report()
         metrics = {"type": "metrics", "turn_id": turn_id, "source": source, "interrupted": interrupted, **report}
         self._emit(metrics)
@@ -1489,7 +1502,11 @@ class VoiceSession:
                           tts_model=m.get("tts"), runtime=self.models.runtime())
         if self.record_extras is not None:
             try:
-                record.update(self.record_extras())
+                now = time.time()
+                extras = self.record_extras(*(since or (now, now)))
+                # The session's own fields win; stt_model is the one intended override (the live STT slug, not the
+                # startup setting in self.info).
+                record.update({k: v for k, v in extras.items() if k not in record or k == "stt_model"})
             except Exception:
                 log.exception("record_extras failed")
         record.update(rag_fields)

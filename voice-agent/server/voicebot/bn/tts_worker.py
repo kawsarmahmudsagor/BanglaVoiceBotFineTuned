@@ -191,10 +191,13 @@ def set_nfe_step(stream: WorkerStream, nfe_step: int) -> None:
 
 # ---------- timings ----------
 
-def take_sentence_timings(engine) -> list[dict]:
+def take_sentence_timings(engine, since_perf: float | None = None) -> list[dict]:
     """The sentences synthesized since the last call (text, synth_ms, audio_s, first_chunk_ms, error); clears the
-    engine's log."""
+    engine's log.
+    since_perf (time.perf_counter()): drop sentences that started earlier (a previous turn's late sentence)."""
     timings, engine.timings_log = engine.timings_log, []
+    if since_perf is not None:
+        timings = [t for t in timings if t.start >= since_perf]
     engine.errors = []
     return [{"text": t.text, "synth_ms": round(t.synth_s * 1000),
              "audio_s": round(t.audio_s, 3),

@@ -91,16 +91,21 @@ def write_turn_audio(audio, directory: Path = AUDIO_DIR) -> str | None:
 
 
 def turn_extras(*, models=None, stream=None, stt_stream=None, recorder=None, gpu: GpuSampler | None = None,
-                since: float = 0.0, audio_dir: Path = AUDIO_DIR) -> dict:
+                since: float = 0.0, tts_since: float | None = None, audio_dir: Path = AUDIO_DIR) -> dict:
     """The Bangla fields of one turn record. Call it after the reply's audio.play returned: take_sentence_timings
-    swaps the engine's log without a lock. since: wall-clock time of the previous turn's record (window-log filter)."""
+    swaps the engine's log without a lock. since: wall-clock time the turn's utterance started (window-log filter).
+    tts_since: wall-clock time the turn began; a sentence that started earlier belongs to the previous turn (a barge-in
+    leaves its in-flight synthesis running past play(), so it logs late) and is dropped."""
+    import time as _time
     from voicebot.bn.tts_worker import take_sentence_timings
 
     cur = models.current if models is not None else {}
     last = stt_stream.last_turn() if stt_stream is not None else {}
     windows = whisper_fixes.read_windows_since(since)
     engine = getattr(stream, "engine", None)
-    sentences = take_sentence_timings(engine) if engine is not None and hasattr(engine, "timings_log") else []
+    perf_since = None if tts_since is None else _time.perf_counter() - (_time.time() - tts_since)
+    sentences = (take_sentence_timings(engine, perf_since)
+                 if engine is not None and hasattr(engine, "timings_log") else [])
     try:
         wav = write_turn_audio(getattr(recorder, "last_transcription_bytes", None), audio_dir)
     except Exception:
@@ -120,13 +125,25 @@ def turn_extras(*, models=None, stream=None, stt_stream=None, recorder=None, gpu
     return out
 
 
-def make_record_extras(*, models, get_stream, get_recorder, stt_stream, gpu, audio_dir: Path = AUDIO_DIR) -> Callable[[], dict]:
-    """The session's record_extras: turn_extras with the live stream/recorder (a model switch replaces them) and the
-    window-log cursor advanced at each call."""
-    state = {"since": time.time()}
+class RecordExtras:
+    """The session's record_extras: called with the turn's start times, it returns the turn's extras; discard() drains
+    the TTS timing log for a turn that wrote no record. Both use the live stream/recorder (a model switch replaces
+    them)."""
 
-    def extras() -> dict:
-        since, state["since"] = state["since"], time.time()
-        return turn_extras(models=models, stream=get_stream(), stt_stream=stt_stream, recorder=get_recorder(),
-                           gpu=gpu, since=since, audio_dir=audio_dir)
-    return extras
+    def __init__(self, *, models, get_stream, get_recorder, stt_stream, gpu, audio_dir: Path = AUDIO_DIR):
+        self._kw = dict(models=models, stt_stream=stt_stream, gpu=gpu, audio_dir=audio_dir)
+        self._get_stream, self._get_recorder = get_stream, get_recorder
+
+    def __call__(self, stt_since: float, turn_since: float) -> dict:
+        """stt_since: when the turn's utterance started (its decode windows); turn_since: when the turn began."""
+        return turn_extras(stream=self._get_stream(), recorder=self._get_recorder(), since=stt_since,
+                           tts_since=turn_since, **self._kw)
+
+    def discard(self) -> None:
+        from voicebot.bn.tts_worker import take_sentence_timings
+        engine = getattr(self._get_stream(), "engine", None)
+        if engine is not None and hasattr(engine, "timings_log"):
+            take_sentence_timings(engine)
+
+
+make_record_extras = RecordExtras

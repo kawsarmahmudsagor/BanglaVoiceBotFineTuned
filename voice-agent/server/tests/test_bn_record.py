@@ -7,7 +7,16 @@ import numpy as np
 from voicebot.bn import record, whisper_fixes
 from voicebot.bn.record import GpuSampler, turn_extras
 from voicebot.latency_report import main, summarize
+import threading
+import time
+
+import pytest
+
+from voicebot.bn.record import make_record_extras
 from voicebot.timing import SPANS
+
+from test_session import (audio, backend, conv, events, INFO, make, recorder, sink, stream, timer,  # noqa: F401
+                          wait_for)
 
 
 class FakeStt:
@@ -39,13 +48,6 @@ def test_turn_record_has_all_bn_fields(tmp_path, monkeypatch):
     assert out["tts_sentences"][0]["synth_ms"] == 500 and out["gpu_mem_used_mb"] == 100
 
 
-def test_stt_ms_spans_unchanged_names():
-    # The reference's span names are untouched by this module: extras never carry a "spans" key.
-    out = turn_extras(audio_dir=None)
-    assert "spans" not in out and not set(out) & set(SPANS)
-    assert "stt_ms" in SPANS and "perceived_ms" in SPANS
-
-
 def test_turn_audio_written_as_16k_wav(tmp_path):
     path = record.write_turn_audio(np.full(16000, 0.5, dtype=np.float32), tmp_path)
     with wave.open(path) as w:
@@ -70,3 +72,85 @@ def test_latency_report_groups_by_stt_model_and_tts_model(tmp_path, capsys):
     p = tmp_path / "t.jsonl"; p.write_text(json.dumps(mk("w", "f5", 1000)) + "\n")
     main([str(p), "--by", "stt_model,tts_model"])
     assert "f5" in capsys.readouterr().out
+
+
+# ---------- the session merge (drives VoiceSession._finish_metrics through a typed turn) ----------
+
+def timing(start, text="t"):
+    return SimpleNamespace(text=text, start=start, first_chunk=start + 0.1, end=start + 1, synth_s=0.5, audio_s=1.0, error=None)
+
+
+@pytest.fixture
+def bn(stream):
+    stream.engine.timings_log, stream.engine.errors = [], []
+    stream.tts_ref, stream.nfe_step = "r1", 32
+    return make_record_extras(models=SimpleNamespace(current={"stt_final": "whisper-turbo-bn", "tts": "indicf5"}),
+                              get_stream=lambda: stream, get_recorder=lambda: None, stt_stream=FakeStt(), gpu=None)
+
+
+def run_typed(session, events, text="hi"):
+    n = sum(1 for e in events if e["type"] == "status" and e["state"] == "idle")
+    session.handle({"type": "send_text", "text": text})
+    wait_for(lambda: sum(1 for e in events if e["type"] == "status" and e["state"] == "idle") > n)
+
+
+def test_session_record_has_reference_spans_and_bn_fields(make, bn, sink, events):
+    s = make(record_extras=bn)
+    run_typed(s, events)
+    rec = sink[0]
+    assert set(rec["spans"]) >= set(SPANS) and rec["spans"]["total_ms"] >= 0   # the reference's span names intact
+    assert rec["stt_model"] == "whisper-turbo-bn" and rec["tts_model"] == "indicf5"
+    assert rec["tts_ref"] == "r1" and rec["nfe_step"] == 32 and rec["stt_chunks"][0]["decode_ms"] == 90
+    assert rec["transcript"] == "hi" and rec["voice"] == "af_heart"
+
+
+def test_session_record_survives_failing_extras(make, sink, events):
+    def boom(*a):
+        raise RuntimeError("extras")
+    s = make(record_extras=boom)
+    run_typed(s, events)
+    assert len(sink) == 1 and sink[0]["transcript"] == "hi" and "total_ms" in sink[0]["spans"]
+
+
+def test_extras_cannot_overwrite_session_fields(make, sink, events):
+    s = make(record_extras=lambda *a: {"spans": {}, "reply": "X", "voice": "X", "transcript": "X", "stt_model": "live",
+                                       "new_field": 1})
+    run_typed(s, events)
+    rec = sink[0]
+    assert rec["reply"] != "X" and rec["voice"] == "af_heart" and rec["transcript"] == "hi" and rec["spans"] != {}
+    assert rec["stt_model"] == "live" and rec["new_field"] == 1   # the one intended override, and new keys
+
+
+def test_llm_error_turn_timings_do_not_reach_next_record(make, bn, backend, stream, sink, events):
+    from voicebot.llm.base import LLMError
+    s = make(record_extras=bn)
+    backend.error = LLMError("down")
+    stream.engine.timings_log.append(timing(time.perf_counter(), "failed turn"))
+    run_typed(s, events)
+    assert sink == [] and stream.engine.timings_log == []        # drained though no record was written
+    backend.error = None
+    stream.engine.timings_log.append(timing(time.perf_counter() + 5, "good turn"))
+    run_typed(s, events)
+    assert [x["text"] for x in sink[0]["tts_sentences"]] == ["good turn"]
+
+
+def test_late_sentence_of_barged_in_turn_is_dropped(make, bn, stream, sink, events):
+    s = make(record_extras=bn)
+    # Turn 1 was cut: its in-flight synthesis finished after its drain and logged a sentence that started before
+    # turn 2 began. It must not appear in turn 2's record.
+    stream.engine.timings_log.append(timing(time.perf_counter() - 5, "late from previous turn"))
+    stream.engine.timings_log.append(timing(time.perf_counter() + 5, "this turn"))
+    run_typed(s, events)
+    assert [x["text"] for x in sink[0]["tts_sentences"]] == ["this turn"]
+
+
+def test_windows_bounded_by_utterance_start_for_voice_turns(make, monkeypatch, sink, events):
+    seen = []
+    s = make(record_extras=lambda stt, turn: seen.append((stt, turn)) or {})
+    run_typed(s, events)
+    assert seen[0][0] == seen[0][1]                       # typed turn: no earlier utterance
+    s.on_recording_start()
+    rec_wall = s._rec_wall
+    time.sleep(0.05)
+    s._run_turn("spoken", source="voice")
+    assert seen[1][0] == rec_wall and seen[1][1] > rec_wall
