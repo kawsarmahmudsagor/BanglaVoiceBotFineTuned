@@ -63,7 +63,7 @@ def test_make_audio_io_selects_mode():
 def test_expose_cuda_dlls_prepends_torch_lib(tmp_path, monkeypatch):
     # faster-whisper (CTranslate2) needs cuBLAS/cuDNN DLLs that ship inside torch\lib.
     lib = tmp_path / "torch" / "lib"; lib.mkdir(parents=True)
-    monkeypatch.setenv("PATH", "C:\other")
+    monkeypatch.setenv("PATH", r"C:\other")
     added = []
     stt.expose_cuda_dlls(torch_dir=tmp_path / "torch", add_dll_directory=added.append)
     import os

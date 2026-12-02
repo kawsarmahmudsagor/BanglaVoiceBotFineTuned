@@ -11,6 +11,8 @@ from dotenv import dotenv_values
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 
+# The reference's English prompt, unused by the Bangla bot (Settings uses DEFAULT_SYSTEM_PROMPT_BN). Kept only because
+# the copied tests/test_config.py::test_default_prompt_asks_for_speakable_text imports it.
 DEFAULT_SYSTEM_PROMPT = (
     "You are a friendly voice assistant. Reply in one to three short spoken sentences. "
     "Never use lists, markdown, code blocks or emoji. Write numbers, units and abbreviations as words, "

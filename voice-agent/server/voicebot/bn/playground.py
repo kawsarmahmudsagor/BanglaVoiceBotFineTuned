@@ -10,8 +10,10 @@ from voicebot.config import REPO_ROOT
 REPO = REPO_ROOT.parent  # the repo root: backend venvs live in REPO/backend/workers/backends/<family>
 PLAYGROUND = REPO / "tts-playground"
 
+# Appended, not inserted first: nothing else on the path provides client, engine, registry or textsplit (checked
+# against the server venv), so the playground's modules still resolve and never shadow an installed package.
 if str(PLAYGROUND) not in sys.path:
-    sys.path.insert(0, str(PLAYGROUND))
+    sys.path.append(str(PLAYGROUND))
 
 import registry  # noqa: E402
 import textsplit  # noqa: E402

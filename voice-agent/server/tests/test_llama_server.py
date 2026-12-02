@@ -87,6 +87,15 @@ def test_stale_container_removed_before_run(tmp_path):                    # Revi
     srv.start(); assert calls[0] == ["docker", "rm", "-f", "voice-agent-llama"]
     srv.close(); assert ["docker", "stop", "-t", "5", "voice-agent-llama"] in calls
 
+def test_custom_container_name_used_by_run_rm_and_stop(tmp_path):
+    calls = []; fake_run = lambda c, **k: calls.append(c)
+    srv = LlamaServer(docker_settings(LLAMA_CONTAINER="my-llama"), run=fake_run, which=lambda n: "/usr/bin/docker",
+                      popen=FakePopen(), status=lambda u, **k: 200, log_path=tmp_path / "l.log", home=tmp_path, **FREE)
+    assert srv.command()[:5] == ["docker", "run", "--rm", "--name", "my-llama"]
+    srv.start(); assert calls[0] == ["docker", "rm", "-f", "my-llama"]
+    srv.close(); assert ["docker", "stop", "-t", "5", "my-llama"] in calls
+    assert not any("voice-agent-llama" in c for c in calls)
+
 def test_missing_docker():
     with pytest.raises(LlamaServerError, match="docker not found"):
         LlamaServer(docker_settings(), which=lambda n: None).start()

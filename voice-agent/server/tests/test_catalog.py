@@ -13,10 +13,16 @@ def test_en_pool_fixture_is_valid():
     assert {x.slug for x in for_role(e, "stt", "realtime")} == {"nemotron-rt"}
     assert by_slug(e)["nemotron-rt"].streaming and by_slug(e)["kokoro"].voice == "af_heart"
 
-def test_server_catalog_never_mixes_sherpa_and_kroko():
+def _families_ok(entries) -> bool:
     # kroko-onnx installs its own libonnxruntime.so (1.17.1) into sherpa_onnx/lib/, which breaks sherpa-onnx 1.13.4.
-    families = {x.family for x in load_catalog(CATALOG)}
-    assert not {"sherpa", "kroko"} <= families
+    return not {"sherpa", "kroko"} <= {x.family for x in entries}
+
+def test_server_catalog_never_mixes_sherpa_and_kroko(tmp_path):
+    assert _families_ok(load_catalog(CATALOG))
+    # The Bangla catalog has neither family, so the rule is also checked on a catalog that has both.
+    entry = lambda s, f: "[[entry]]\n" + BASE.format(s=s, r="final").replace('family="fw"', f'family="{f}"')
+    assert not _families_ok(load_catalog(write(tmp_path, entry("a-sherpa", "sherpa") + entry("b-kroko", "kroko"))))
+    assert _families_ok(load_catalog(write(tmp_path, entry("a-sherpa", "sherpa") + entry("b-fw", "fw"))))
 
 @pytest.mark.parametrize("slug,role,msg", [("whisper-x", "realtime", "-rt"), ("whisper-x-rt", "final", "-rt"),
                                            ("Bad_Slug", "final", "slug")])

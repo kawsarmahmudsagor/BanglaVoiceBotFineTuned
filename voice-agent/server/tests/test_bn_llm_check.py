@@ -122,3 +122,35 @@ def test_bench_runners_accept_worker_entries(tmp_path):
     assert run_tts.is_worker(entries["indicf5"]) and not run_tts.is_worker(entries["whisper-turbo-bn"])
     cmd = run_stt.server_command(entries["whisper-turbo-bn"], 8766, None, "py")
     assert cmd[cmd.index("--language") + 1] == "bn" and cmd[cmd.index("--model") + 1].endswith("turbo-bn")
+
+
+def test_main_appends_each_row_as_it_completes(tmp_path, monkeypatch):
+    prompts = tmp_path / "p.txt"
+    prompts.write_text("প্রথম\nদ্বিতীয়\n", encoding="utf-8")
+    log = tmp_path / "logs" / "llm_check.jsonl"
+    log.parent.mkdir(); log.write_text('{"old": "run"}\n', encoding="utf-8")
+    monkeypatch.setattr("voicebot.bn.llm_check.LOGS", tmp_path / "logs")
+    seen = []
+
+    class Crashing(FakeBackend):
+        def stream(self, messages, params, stop_event):
+            seen.append(log.read_text(encoding="utf-8"))   # what is on disk before each reply
+            if len(seen) == 2:
+                raise RuntimeError("llama-server died")
+            yield "আমি"
+
+    try:
+        main(["--vocab", str(tmp_path / "none"), "--prompts", str(prompts)], backend_factory=lambda s: Crashing([]))
+    except RuntimeError:
+        pass
+    assert seen[0] == ""                       # the previous run's rows are gone
+    rows = [json.loads(l) for l in log.read_text(encoding="utf-8").splitlines()]
+    assert [r["prompt"] for r in rows] == ["প্রথম"]   # the first reply survived the crash
+
+
+def test_max_tokens_zero_is_refused_not_replaced(tmp_path, monkeypatch, capsys):
+    import pytest
+    monkeypatch.setattr("voicebot.bn.llm_check.LOGS", tmp_path / "logs")
+    with pytest.raises(SystemExit) as e:
+        main(["--max-tokens", "0", "--prompts", str(PROMPTS)], backend_factory=lambda s: FakeBackend([]))
+    assert e.value.code == 2 and "--max-tokens must be at least 1" in capsys.readouterr().err

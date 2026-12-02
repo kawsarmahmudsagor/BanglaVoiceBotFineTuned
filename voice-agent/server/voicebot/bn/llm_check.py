@@ -86,14 +86,19 @@ def main(argv: list[str] | None = None, *, backend_factory=make_backend) -> int:
     ap.add_argument("--prompts", type=Path, default=PROMPTS)
     args = ap.parse_args(argv)
 
+    if args.max_tokens is not None and args.max_tokens < 1:
+        ap.error("--max-tokens must be at least 1")
     settings = Settings.load()
-    max_tokens = args.max_tokens or settings.llm_max_tokens
+    max_tokens = settings.llm_max_tokens if args.max_tokens is None else args.max_tokens
     vocab = load_vocab(args.vocab) if args.vocab.exists() else set()
     if not vocab:
         print(f"vocab {args.vocab} not found: the missing-characters check is skipped", file=sys.stderr)
     prompts = [l.strip() for l in args.prompts.read_text(encoding="utf-8").splitlines() if l.strip()]
     params = GenerationParams(settings.llm_temperature, settings.llm_top_p, max_tokens)
     rows = []
+    LOGS.mkdir(parents=True, exist_ok=True)
+    out = LOGS / "llm_check.jsonl"
+    out.write_text("", encoding="utf-8")   # this run's rows only; each row is appended as soon as it is done
     backend = backend_factory(settings)
     try:
         print(f"backend: {backend.name}  model: {backend.model_label}  max_tokens: {max_tokens}")
@@ -107,12 +112,11 @@ def main(argv: list[str] | None = None, *, backend_factory=make_backend) -> int:
             rows.append({"prompt": line, "reply": got["reply"], "ttft_ms": got["ttft_ms"], "total_ms": got["total_ms"],
                          "tokens_source": got["tokens_source"],
                          **check_reply(got["reply"], got["tokens"], max_tokens, vocab, truncated=got["truncated"])})
+            with out.open("a", encoding="utf-8") as f:   # a crash or Ctrl-C later keeps the replies so far
+                f.write(json.dumps(rows[-1], ensure_ascii=False) + "\n")
             print(f"{len(rows):2d}. {got['tokens']:4d} tok ({got['tokens_source']})  {got['reply'][:70]!r}")
     finally:
         backend.close()
-    LOGS.mkdir(parents=True, exist_ok=True)
-    out = LOGS / "llm_check.jsonl"
-    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     s = summarize(rows)
     if s["chunk_counted"]:
         print(f"note: {s['chunk_counted']} replies had no usage from the backend; their token counts are chunk counts (low)")
