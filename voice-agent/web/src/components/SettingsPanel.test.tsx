@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsPanel, NfeInput } from "./SettingsPanel";
 import type { Defaults, ServerConfig, CatalogEntry, TtsRef } from "../protocol";
 import { reducer, initialState } from "../state";
-import { rescanCatalog, fetchTtsRefs } from "../tts";
+import { rescanCatalog, fetchTtsRefs, nfeCommit, rescanWithRefs } from "../tts";
 import type { ReactElement } from "react";
 
 const baseDefaults: Defaults = { system_prompt: "", temperature: 0.7, top_p: 0.9, max_tokens: 256, voice: "v", rag_template: "" };
@@ -55,7 +55,7 @@ function expand(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(expand);
   if (!node || typeof node !== "object" || !("type" in node)) return node;
   const el = node as ReactElement<{ children?: unknown }>;
-  if (typeof el.type === "function") return expand((el.type as (p: unknown) => unknown)(el.props));
+  if (typeof el.type === "function" && el.type !== NfeInput) return expand((el.type as (p: unknown) => unknown)(el.props));
   return { ...el, props: { ...el.props, children: expand(el.props.children) } };
 }
 function find(node: unknown, pred: (p: Record<string, unknown>, type: unknown) => boolean): Record<string, any> | null {
@@ -84,15 +84,32 @@ describe("SettingsPanel Bangla TTS controls", () => {
     sel.onChange({ target: { value: "b" } });
     expect(sent).toEqual([{ tts_ref: "b" }]);
   });
-  it("shows F5 steps only for f5 models and sends nfe_step", () => {
-    expect(find(expand(panel("cb-run", {}, noop)), p => p.id === "nfe-step")).toBeNull();
+  it("shows F5 steps only for f5 models and commits through nfe_step", () => {
+    const isNfe = (_: Record<string, unknown>, type: unknown) => type === NfeInput;
+    expect(find(expand(panel("cb-run", {}, noop)), isNfe)).toBeNull();
     const sent: Partial<Defaults>[] = [];
-    const inp = find(expand(panel("f5-run", {}, p => sent.push(p))), p => p.id === "nfe-step")!;
-    expect([inp.min, inp.max]).toEqual([8, 64]);
-    inp.onChange({ target: { value: "20" } });
-    inp.onChange({ target: { value: "4" } });
-    inp.onChange({ target: { value: "65" } });
-    expect(sent).toEqual([{ nfe_step: 20 }]);
+    const inp = find(expand(panel("f5-run", {}, p => sent.push(p))), isNfe)!;
+    expect(inp.value).toBe(32);
+    inp.onCommit(40);
+    expect(sent).toEqual([{ nfe_step: 40 }]);
+    expect(renderToStaticMarkup(<NfeInput value={32} disabled={false} onCommit={noop} />)).toMatch(/min="8"[^>]*max="64"|max="64"[^>]*min="8"/);
+  });
+  it("types 4 then 40 and sends 40 on commit; an out-of-range draft sends nothing and reverts", () => {
+    expect(nfeCommit("4", 32)).toEqual({ draft: "32" });
+    expect(nfeCommit("40", 32)).toEqual({ send: 40, draft: "40" });
+    expect(nfeCommit("65", 32)).toEqual({ draft: "32" });
+    expect(nfeCommit("", 32)).toEqual({ draft: "32" });
+    expect(nfeCommit("12.5", 32)).toEqual({ draft: "32" });
+    expect(nfeCommit("32", 32)).toEqual({ draft: "32" });
+  });
+  it("reloads the reference voices after a rescan", async () => {
+    const calls: string[] = [];
+    const f = (async (url: string) => { calls.push(url);
+      return { ok: true, json: async () => (url.startsWith("/api/catalog/rescan") ? [e("new-run", "tts", "f5")] : [{ id: "new", label: "New run clip" }]) }; }) as unknown as typeof fetch;
+    const r = await rescanWithRefs("f5-run", f);
+    expect(calls).toEqual(["/api/catalog/rescan", "/api/tts/refs?slug=f5-run"]);
+    expect(r.refs).toEqual([{ id: "new", label: "New run clip" }]);
+    expect((await rescanWithRefs(undefined, f)).refs).toBeNull();
   });
   it("rescan replaces the model lists", async () => {
     let clicked = 0;

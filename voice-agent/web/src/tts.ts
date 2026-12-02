@@ -21,3 +21,16 @@ export async function rescanCatalog(f: typeof fetch = fetch): Promise<CatalogEnt
 
 export const NFE_MIN = 8;
 export const NFE_MAX = 64;
+
+/** What committing the F5 steps draft does: send a valid integer (and show it), else send nothing and revert to `current`. */
+export function nfeCommit(draft: string, current: number): { send?: number; draft: string } {
+  const v = Number(draft);
+  if (draft.trim() !== "" && Number.isInteger(v) && v >= NFE_MIN && v <= NFE_MAX) return v === current ? { draft: String(v) } : { send: v, draft: String(v) };
+  return { draft: String(current) };
+}
+
+/** Rescans the runs, then reloads the reference voices of `slug` (new runs add clips to a base model's list). */
+export async function rescanWithRefs(slug: string | undefined, f: typeof fetch = fetch): Promise<{ entries: CatalogEntry[]; refs: TtsRef[] | null }> {
+  const entries = await rescanCatalog(f);
+  return { entries, refs: slug ? await fetchTtsRefs(slug, f) : null };
+}

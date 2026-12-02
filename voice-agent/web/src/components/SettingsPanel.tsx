@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import type { BargeInMode, DiarMode, DiarState, CatalogEntry, Defaults, Role, ServerConfig, Status, TtsRef, WordAlignState } from "../protocol";
-import { NFE_MAX, NFE_MIN } from "../tts";
+import { NFE_MAX, NFE_MIN, nfeCommit } from "../tts";
 import type { AppState } from "../state";
 import { vramUsed } from "../vram";
 
@@ -57,6 +58,28 @@ function Picker({ id, title, value, options, withOff, disabled, onPick }: Picker
   );
 }
 
+/** F5 steps: typing keeps a draft, so "4" on the way to "40" is not rejected; Enter or blur commits it. */
+export function NfeInput({ value, disabled, onCommit }: { value: number; disabled: boolean; onCommit(v: number): void }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const commit = (text: string) => {
+    const r = nfeCommit(text, value);
+    setDraft(r.draft);
+    if (r.send !== undefined) onCommit(r.send);
+  };
+  return (
+    <input id="nfe-step" type="number" min={NFE_MIN} max={NFE_MAX} step={1} value={draft} disabled={disabled}
+      aria-invalid={nfeCommit(draft, value).send === undefined && draft !== String(value)}
+      onChange={e => {
+        setDraft(e.target.value);
+        // A spinner click is not typing: apply it at once.
+        if ((e.nativeEvent as InputEvent).inputType === undefined) commit(e.target.value);
+      }}
+      onBlur={e => commit(e.target.value)}
+      onKeyDown={e => { if (e.key === "Enter") commit(e.currentTarget.value); }} />
+  );
+}
+
 function ModelPickers({ config, settings, onChange, catalog, switching, status, onSelectModel, ttsRefs, onRescan }:
   Pick<Props, "settings" | "onChange" | "catalog" | "switching" | "status" | "onSelectModel" | "ttsRefs" | "onRescan"> & { config: ServerConfig }) {
   const locked = switching !== null || !(status === "idle" || status === "listening");
@@ -88,11 +111,7 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
       {family === "f5" && (
         <div className="field">
           <label htmlFor="nfe-step">F5 steps</label>
-          <input id="nfe-step" type="number" min={NFE_MIN} max={NFE_MAX} step={1} value={nfe} disabled={!settings}
-            onChange={e => {
-              const v = Number(e.target.value);
-              if (Number.isInteger(v) && v >= NFE_MIN && v <= NFE_MAX) onChange({ nfe_step: v });
-            }} />
+          <NfeInput value={nfe} disabled={!settings} onCommit={v => onChange({ nfe_step: v })} />
         </div>
       )}
       {onRescan && (

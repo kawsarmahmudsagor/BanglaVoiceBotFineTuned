@@ -6,7 +6,7 @@ import { RagPanel } from "./components/RagPanel";
 import { SystemPromptPanel } from "./components/SystemPromptPanel";
 import { Tabs } from "./components/Tabs";
 import { deleteDocument, ragLocked, reindexAll, uploadDocuments } from "./rag";
-import { fetchTtsRefs, rescanCatalog } from "./tts";
+import { fetchTtsRefs, rescanWithRefs } from "./tts";
 import type { TtsRef } from "./protocol";
 import { useEffect, useState } from "react";
 import { useVoiceSession } from "./session/useVoiceSession";
@@ -41,8 +41,11 @@ export default function App() {
     fetchTtsRefs(tts).then(r => { if (live) setTtsRefs(r); }, () => { if (live) setTtsRefs([]); });
     return () => { live = false; };
   }, [tts, state.switching]);
-  const onRescan = () => void rescanCatalog()
-    .then(entries => dispatch({ kind: "server", event: { type: "catalog", entries } }))
+  const onRescan = () => void rescanWithRefs(tts)
+    .then(({ entries, refs }) => {
+      dispatch({ kind: "server", event: { type: "catalog", entries } });
+      if (refs) setTtsRefs(refs);
+    })
     .catch(err => dispatch({ kind: "error", message: err instanceof Error ? err.message : String(err) }));
 
   const reportRagError = (err: unknown) =>
