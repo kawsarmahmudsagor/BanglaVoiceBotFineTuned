@@ -35,6 +35,7 @@ from .pipeline.group import gaps_after, group_pieces
 from .pipeline.punct import PAUSE_MARK, punctuate_in_context, strip_pauses
 from .pipeline.routing import route
 from .pipeline.select import a_side, b_side, pick, score, select_clip
+from .pipeline.sentsplit import split_piece
 from .pipeline.translit import has_latin
 
 GPU_STAGES = ("separate", "transcribe_a", "transcribe_b", "punctuate_pieces", "quality", "punctuate")
@@ -53,7 +54,7 @@ log = logging.getLogger(__name__)
 _ACTIVE = ("fetching", "queued", "running")  # `fetching` only while download is not done
 _QUALITY_FIELDS = ("dnsmos", "speaker_sim", "drop_reason", "status")
 _PIECE_KEYS = ("idx", "range_idx", "start_s", "end_s", "stt_source", "text_a", "text_b", "a_tokens", "a_compression",
-               "a_retry_failed", "text", "broken", "no_punct")
+               "a_retry_failed", "text", "broken", "no_punct", "words")
 _SELECT_FIELDS = ("text_a", "text_b", "score_a", "score_b", "text_pick", "cer", "flag", "status", "drop_reason")
 _PUNCT_STATUSES = ["auto", "flagged", "needs_review"]
 EL = "elevenlabs"  # pieces.stt_source of a Scribe transcript
@@ -173,7 +174,7 @@ class StageFns:
     llm_unload: Callable[[Any], None] = field(default=_llm_unload)  # (llm): free the LLM's VRAM
     ingest: Callable[..., dict] = field(default=_ingest_local)  # (src, out_dir, on_progress) -> metadata
     transliterate: Callable[..., list] = field(default=_transliterate)  # (texts, llm, on_progress) -> [(text, failed)]
-    transcribe_el: Callable[..., list] = field(default=_transcribe_el)  # (pieces, vocals_wav, client, on_progress) -> [text|None]
+    transcribe_el: Callable[..., list] = field(default=_transcribe_el)  # (pieces, vocals_wav, client, on_progress) -> [{text, words}|None]
 
     @classmethod
     def default(cls) -> StageFns:
@@ -599,7 +600,7 @@ class JobRunner:
         # ElevenLabs (the pieces stage rewrites every piece with stt_source NULL, so a re-segmentation starts clean)
         rows = [p if provider_el and p["stt_source"] == EL else
                 {**p, "stt_source": None, "text_a": None, "a_tokens": None, "a_compression": None,
-                 "a_retry_failed": 0} for p in pieces]
+                 "a_retry_failed": 0, "words": None} for p in pieces]
         cb = self._progress(ds, vid, "transcribe_a", source="local")  # the screen labels the bar by source
         todo = [r for r in rows if r["stt_source"] != EL]
         el_used = provider_el and bool(todo) and self.eleven.available
@@ -611,7 +612,8 @@ class JobRunner:
                 raise RuntimeError(f"ElevenLabs returned {len(texts)} results for {len(todo)} pieces")
             for r, t in zip(todo, texts):
                 if t is not None:
-                    r.update(text_a=t, stt_source=EL)
+                    r.update(text_a=t["text"], words=t["words"], stt_source=EL)
+            rows = self._split_sentences(rows)
             self._write_pieces(ds, vid, rows)  # persist the Scribe text before model A can fail
         local = [r for r in rows if r["stt_source"] != EL]
         option = None
@@ -631,6 +633,22 @@ class JobRunner:
         el_id = f"{EL}:{self.eleven.model_id}"
         model_a = option if len(local) == len(rows) else f"{el_id}+{option}" if local else el_id
         self.store.update_video(ds, vid, model_a=model_a)
+
+    def _split_sentences(self, rows: list[dict]) -> list[dict]:
+        """ElevenLabs pieces split where a sentence ends and the speaker pauses at least end_pause_s (Scribe word
+        times), then every piece renumbered in time order. Idempotent: split pieces end on their sentence end."""
+        th = self.store.get_thresholds()
+        out: list[dict] = []
+        for r in rows:
+            if r["stt_source"] != EL or not r.get("words"):
+                out.append(r)
+                continue
+            for part in split_piece(r, r["words"], th.end_pause_s):
+                out.append({**part, "text_a": part["text"], "text": None})
+        out.sort(key=lambda r: r["start_s"])
+        for i, r in enumerate(out):
+            r["idx"] = i
+        return out
 
     def _stage_transcribe_b(self, ds: str, vid: str) -> None:
         """Model B (Qwen): text per piece, for the pieces model A transcribed (ElevenLabs pieces have no B)."""

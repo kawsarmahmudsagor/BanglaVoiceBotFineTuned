@@ -360,3 +360,13 @@ def test_old_ab_layout_is_swapped_once(tmp_path):
         assert (s.stage_done("d", "v", "transcribe_a"), s.stage_done("d", "v", "transcribe_b")) == (False, True)
         assert (s.get_setting("model_a"), s.get_setting("model_b")) == ("whisper-bn-mozilla", "qwen3-asr-bn-sayedshaun")
         s._db.close()
+
+
+def test_pieces_gain_words(store):
+    ds = store.create_dataset("d", "spk")
+    store.add_video(ds, "v1", "u")
+    words = [{"text": "আমি", "start": 0.1, "end": 0.4}]
+    store.replace_pieces(ds, "v1", [{"idx": 0, "range_idx": 0, "start_s": 0.0, "end_s": 1.0, "words": words},
+                                    {"idx": 1, "range_idx": 0, "start_s": 1.0, "end_s": 2.0}])
+    got = store.pieces(ds, "v1")
+    assert got[0]["words"] == words and got[1]["words"] is None  # JSON in, list out

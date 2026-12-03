@@ -144,18 +144,38 @@ def plan_chunks(pieces: list[dict], max_s: float = 300.0) -> list[list[dict]]:
     return chunks
 
 
-def assign_words(words: list[dict], pieces: list[dict], offset_s: float) -> list[str]:
-    """Each word goes to the piece holding its midpoint (+ offset_s), else to the nearest piece. One text per
-    piece, words in order joined by single spaces."""
-    out: list[list[str]] = [[] for _ in pieces]
+def _num(v) -> float | None:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def assign_words(words: list[dict], pieces: list[dict], offset_s: float) -> list[list[dict]]:
+    """One word list per piece: {text, start, end} with absolute times (Scribe time + offset_s, rounded to ms).
+    Each word goes to the piece holding its midpoint, else to the nearest piece. A word without numeric times
+    takes the time of the word before it (the chunk start for the first)."""
+    out: list[list[dict]] = [[] for _ in pieces]
+    prev = offset_s
     for w in words:
-        t = (float(w["start"]) + float(w["end"])) / 2 + offset_s
+        text = str(w.get("text", "")).strip()
+        s, e = _num(w.get("start")), _num(w.get("end"))
+        if s is None or e is None:
+            s = e = prev
+        else:
+            s, e = s + offset_s, e + offset_s
+        prev = e
+        if not text:
+            continue
+        t = (s + e) / 2
         k = min(range(len(pieces)),
                 key=lambda i: max(pieces[i]["start_s"] - t, t - pieces[i]["end_s"], 0.0))
-        text = str(w.get("text", "")).strip()
-        if text:
-            out[k].append(text)
-    return [" ".join(ws) for ws in out]
+        out[k].append({"text": text, "start": round(s, 3), "end": round(e, 3)})
+    return out
+
+
+def words_text(words: list[dict]) -> str:
+    return " ".join(w["text"] for w in words)
 
 
 def _flac(audio, start_s: float, end_s: float) -> bytes:
@@ -165,11 +185,11 @@ def _flac(audio, start_s: float, end_s: float) -> bytes:
 
 
 def transcribe_pieces_el(pieces: list[dict], vocals_wav: Path, client,
-                         on_progress: Callable[[int, int], None]) -> list[str | None]:
-    """One result per piece, in the order given: Scribe text, or None when ElevenLabs did not transcribe it
-    (the chunk failed, or every key is out of credits). After exhaustion no more requests are made."""
+                         on_progress: Callable[[int, int], None]) -> list[dict | None]:
+    """One result per piece, in the order given: {text, words} from Scribe, or None when ElevenLabs did not
+    transcribe it (the chunk failed, or every key is out of credits). After exhaustion no more requests are made."""
     pos = {id(p): i for i, p in enumerate(pieces)}
-    out: list[str | None] = [None] * len(pieces)
+    out: list[dict | None] = [None] * len(pieces)
     audio = load_16k(vocals_wav)
     done, exhausted = 0, False
     chunks = plan_chunks(pieces)
@@ -179,8 +199,8 @@ def transcribe_pieces_el(pieces: list[dict], vocals_wav: Path, client,
             start = max(chunk[0]["start_s"] - PAD_S, 0.0)
             try:
                 words = client.transcribe(_flac(audio, start, chunk[-1]["end_s"] + PAD_S))
-                for p, text in zip(chunk, assign_words(words, chunk, start)):
-                    out[pos[id(p)]] = text
+                for p, ws in zip(chunk, assign_words(words, chunk, start)):
+                    out[pos[id(p)]] = {"text": words_text(ws), "words": ws}
                 log.info("ElevenLabs chunk %d/%d done (key %s of %s)", k, len(chunks),
                          getattr(client, "key_number", "?"), n_keys or "?")
             except ElevenLabsExhausted:

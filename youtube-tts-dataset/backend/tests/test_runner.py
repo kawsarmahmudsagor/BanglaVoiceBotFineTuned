@@ -99,6 +99,7 @@ class Fakes:
         self.download_kw, self.ingested = {}, {}
         self.order = []  # shared with the FakeGpu: use / release / llm / llm_unload in call order
         self.el = None  # (vid, piece idx) -> Scribe text or None; set with an ElevenLabs stub on the runner
+        self.el_words = None  # (vid, piece, text) -> Scribe word list (default: none)
         self.seen = {}  # stage -> piece idxs it was given (transcribe_a/b)
         self.llm_texts = []  # every LLM input, in order
 
@@ -187,7 +188,8 @@ class Fakes:
         out = [self.el(vid, p["idx"]) for p in pieces]
         if any(t is None for t in out):
             client.available = False  # the fake ran out of credits
-        return out
+        words = self.el_words or (lambda vid, p, t: [])
+        return [None if t is None else {"text": t, "words": words(vid, p, t)} for p, t in zip(pieces, out)]
 
     def transliterate(self, texts, llm, on_progress=None):  # Latin English -> Bangla script
         self.translit_seen = getattr(self, "translit_seen", []) + [t for t in texts if "Facebook" in t]
@@ -1329,3 +1331,93 @@ def test_dropped_clips_get_their_text(env):
     c = store.clips(ds, video_id="v1")[0]
     assert (c["status"], c["drop_reason"]) == ("dropped", "dnsmos")
     assert BN in (c["text_a"] or "")
+
+
+def _even_words(vid, p, text, inner_gap=0.0):
+    """Words spread over the piece; after an inner "।" the next word starts inner_gap later."""
+    toks = text.split()
+    step = (p["end_s"] - p["start_s"] - inner_gap) / len(toks)
+    out, t = [], p["start_s"]
+    for w in toks:
+        out.append({"text": w, "start": round(t, 3), "end": round(t + step * 0.9, 3)})
+        t += step + (inner_gap if w.endswith("।") else 0.0)
+    return out
+
+
+def test_elevenlabs_pieces_split_at_inner_sentence_end(env):
+    """A Scribe sentence end inside a piece, followed by a 0.5 s pause, becomes a piece boundary."""
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    # every 3rd piece has an inner sentence end mid-piece: "<vid> স্ক্রাইব শেষ। <BN...>"
+    # only the inner ends can close a clip: the other pieces have no sentence end
+    text = lambda vid, i: f"{vid} {EL_WORD} শেষ। {BN}" if i % 3 == 1 else f"{vid} {EL_WORD} {BN}"  # noqa: E731
+    fakes.el_words = lambda vid, p, t: _even_words(vid, p, t, inner_gap=0.5)
+    _run(_el_runner(make, store, fakes, text), ds)
+
+    pieces = store.pieces(ds, "v1")
+    assert len(pieces) == 12 + 4  # the 4 pieces with an inner end were split in two
+    assert [p["idx"] for p in pieces] == list(range(16))
+    assert all(a["end_s"] <= b["start_s"] for a, b in zip(pieces, pieces[1:]))
+    firsts = [p for p in pieces if p["text"].endswith("শেষ।")]
+    assert len(firsts) == 4 and all(isinstance(p["words"], list) and p["words"] for p in firsts)
+    nxt = {p["idx"]: p for p in pieces}
+    assert all(nxt[p["idx"] + 1]["start_s"] - p["end_s"] >= 0.3 for p in firsts)
+    live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
+    assert any(c["text_final"].endswith("শেষ।") for c in live)  # a clip now ends at the inner sentence end
+
+
+def test_elevenlabs_short_inner_pause_not_split(env):
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    text = lambda vid, i: (f"{vid} {EL_WORD} শেষ। {BN}" if i % 3 == 1 else _el_text(vid, i))  # noqa: E731
+    fakes.el_words = lambda vid, p, t: _even_words(vid, p, t, inner_gap=0.1)
+    _run(_el_runner(make, store, fakes, text), ds)
+    assert len(store.pieces(ds, "v1")) == 12
+
+
+def _inner_end_text(vid, i):
+    return f"{vid} {EL_WORD} শেষ। {BN}" if i % 3 == 1 else f"{vid} {EL_WORD} {BN}"
+
+
+def _check_order(pieces):
+    assert [p["idx"] for p in pieces] == list(range(len(pieces)))
+    assert all(a["end_s"] <= b["start_s"] for a, b in zip(pieces, pieces[1:]))
+
+
+def test_split_mixed_video_interleaves_local_and_scribe_pieces(env):
+    """Credits run out midway: split Scribe parts and local pieces are numbered in time order; model A gets only
+    the local pieces."""
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    fakes.el_words = lambda vid, p, t: _even_words(vid, p, t, inner_gap=0.5)
+    _run(_el_runner(make, store, fakes, lambda vid, i: _inner_end_text(vid, i) if i < 6 else None), ds)
+    pieces = store.pieces(ds, "v1")
+    _check_order(pieces)
+    assert [p["stt_source"] for p in pieces] == ["elevenlabs"] * 8 + [None] * 6  # pieces 1 and 4 were split
+    assert len(fakes.seen["transcribe_a"]) == 6
+
+
+def test_split_pieces_kept_on_retry(env):
+    """transcribe_a fails after the Scribe parts were saved: the retry keeps them as they are."""
+    store, bus, settings, make = env
+    fakes = Fakes(fail={("transcribe_a", "v1"): RuntimeError("model A folder is wrong")})
+    ds = _dataset(store, "v1")
+    sent = []
+    fakes.el_words = lambda vid, p, t: _even_words(vid, p, t, inner_gap=0.5)
+    el = lambda vid, i: (sent.append(i), _inner_end_text(vid, i) if i < 6 else None)[1]  # noqa: E731
+    r = _el_runner(make, store, fakes, el)
+    _run(r, ds)
+    first = [(p["start_s"], p["end_s"], p["text_a"]) for p in store.pieces(ds, "v1") if p["stt_source"]]
+    assert len(first) == 8
+    sent.clear()
+    fakes.fail.clear()
+    r.eleven.available = True
+    r.retry(ds, "v1")
+    assert r.wait_idle(IDLE_S)
+    pieces = store.pieces(ds, "v1")
+    _check_order(pieces)
+    assert [(p["start_s"], p["end_s"], p["text_a"]) for p in pieces if p["stt_source"]] == first
+    assert len(sent) == 6 and _video(store, ds, "v1")["status"] == "done"
