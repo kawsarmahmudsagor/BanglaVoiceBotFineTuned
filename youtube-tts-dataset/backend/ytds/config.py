@@ -54,6 +54,8 @@ class Settings(BaseModel):
     hf_token: str = ""
     model_a_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors"
     model_b_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1"
+    elevenlabs_api_keys: str = ""  # ELEVENLABS_API_KEYS: comma-separated, used in turn (spec 2026-12-03 ElevenLabs)
+    elevenlabs_model: str = "scribe_v3"  # the most accurate Scribe batch model
 
 
 def llm_target(settings: Settings) -> tuple[str, str] | None:
@@ -100,6 +102,8 @@ def load_settings(
         ("LLM_MODEL_LOCAL", "llm_model_local"),
         ("OLLAMA_HOST_VM", "ollama_host_vm"),
         ("LLM_MODEL_VM", "llm_model_vm"),
+        ("ELEVENLABS_API_KEYS", "elevenlabs_api_keys"),
+        ("ELEVENLABS_MODEL", "elevenlabs_model"),
     ]:
         if merged.get(key):
             kw[field] = merged[key]
@@ -113,6 +117,11 @@ def load_settings(
     if merged.get("YTDS_EXPORT_DIR"):
         kw["export_dir"] = _resolve_dir(merged["YTDS_EXPORT_DIR"])
     return Settings(**kw)
+
+
+def elevenlabs_keys(settings: Settings) -> list[str]:
+    """The ElevenLabs API keys, in order, without blanks."""
+    return [k.strip() for k in settings.elevenlabs_api_keys.split(",") if k.strip()]
 
 
 def export_hf_token(settings: Settings, environ: MutableMapping[str, str] | None = None) -> None:

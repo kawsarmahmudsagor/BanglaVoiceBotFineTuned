@@ -106,3 +106,13 @@ def test_threshold_defaults_pause_rule():
     t = Thresholds()
     assert t.end_pause_s == 0.3
     assert (t.clip_min_s, t.clip_max_s) == (8.0, 30.0)
+
+
+def test_elevenlabs_keys_parsed(tmp_path):
+    from ytds.config import elevenlabs_keys
+
+    s = load_settings({"ELEVENLABS_API_KEYS": " k1, ,k2,k3 "}, sub_env=tmp_path / "none", root_env=tmp_path / "none2")
+    assert elevenlabs_keys(s) == ["k1", "k2", "k3"]
+    assert s.elevenlabs_model == "scribe_v3"
+    s2 = load_settings({"ELEVENLABS_MODEL": "scribe_v2"}, sub_env=tmp_path / "none", root_env=tmp_path / "none2")
+    assert elevenlabs_keys(s2) == [] and s2.elevenlabs_model == "scribe_v2"

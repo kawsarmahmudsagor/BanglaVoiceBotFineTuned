@@ -49,7 +49,7 @@ log = logging.getLogger(__name__)
 
 _ACTIVE = ("fetching", "queued", "running")  # `fetching` only while download is not done
 _QUALITY_FIELDS = ("dnsmos", "speaker_sim", "drop_reason", "status")
-_PIECE_KEYS = ("idx", "range_idx", "start_s", "end_s", "text_a", "text_b", "b_tokens", "b_compression",
+_PIECE_KEYS = ("idx", "range_idx", "start_s", "end_s", "stt_source", "text_a", "text_b", "b_tokens", "b_compression",
                "b_retry_failed", "text", "broken", "no_punct")
 _SELECT_FIELDS = ("text_a", "text_b", "score_a", "score_b", "text_pick", "cer", "flag", "status", "drop_reason")
 _PUNCT_STATUSES = ["auto", "flagged", "needs_review"]

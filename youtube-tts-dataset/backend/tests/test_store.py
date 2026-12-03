@@ -296,3 +296,30 @@ def test_threshold_migration_v2_runs_once(tmp_path):
     s.set_thresholds(Thresholds(clip_min_s=15.0, clip_max_s=25.0))
     t = Store(path).get_thresholds()
     assert (t.clip_min_s, t.clip_max_s) == (15.0, 25.0)
+
+
+def test_pieces_gain_stt_source(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "p.db"
+    db = sqlite3.connect(str(path))
+    db.execute("CREATE TABLE pieces(dataset_id TEXT, video_id TEXT, idx INTEGER, range_idx INTEGER, start_s REAL, "
+               "end_s REAL, text_a TEXT, text_b TEXT, b_tokens INTEGER, b_compression REAL, "
+               "b_retry_failed INTEGER DEFAULT 0, text TEXT, broken INTEGER DEFAULT 0, no_punct INTEGER DEFAULT 0, "
+               "PRIMARY KEY(dataset_id, video_id, idx))")
+    db.commit()
+    db.close()
+    s = Store(path)
+    ds = s.create_dataset("d", "spk")
+    s.add_video(ds, "v1", "u")
+    s.replace_pieces(ds, "v1", [{"idx": 0, "range_idx": 0, "start_s": 0.0, "end_s": 1.0}])
+    s.update_piece(ds, "v1", 0, stt_source="elevenlabs")
+    assert s.pieces(ds, "v1")[0]["stt_source"] == "elevenlabs"
+
+
+def test_stt_provider_default_and_unknown(store):
+    assert store.stt_provider() == "local"
+    store.set_setting("stt_provider", "elevenlabs")
+    assert store.stt_provider() == "elevenlabs"
+    store.set_setting("stt_provider", "bogus")
+    assert store.stt_provider() == "local"
