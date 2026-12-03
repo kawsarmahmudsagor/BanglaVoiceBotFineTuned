@@ -31,6 +31,7 @@ CLIP_COLS = (
     "video_id", "idx", "start_s", "end_s", "dnsmos", "speaker_sim", "drop_reason", "text_a",
     "text_b", "cer", "text_en", "text_translated", "text_final", "text_source", "status", "no_punct",
     "flag", "text_pick", "score_a", "score_b", "range_idx",
+    "cut_from_start_s", "cut_from_end_s", "cut_from_text",
 )
 PIECE_COLS = (
     "range_idx", "start_s", "end_s", "text_a", "text_b", "a_tokens", "a_compression", "a_retry_failed",
@@ -55,6 +56,7 @@ CREATE TABLE IF NOT EXISTS clips(
   text_en TEXT, text_translated TEXT, text_final TEXT, text_source TEXT, status TEXT,
   no_punct INTEGER DEFAULT 0,
   flag TEXT, text_pick TEXT, score_a REAL, score_b REAL, range_idx INTEGER,
+  cut_from_start_s REAL, cut_from_end_s REAL, cut_from_text TEXT,
   PRIMARY KEY(dataset_id, id));
 CREATE TABLE IF NOT EXISTS pieces(
   dataset_id TEXT, video_id TEXT, idx INTEGER, range_idx INTEGER, start_s REAL, end_s REAL,
@@ -88,6 +90,8 @@ def _piece_out(row: dict) -> dict:
     return row
 _NEW_CLIP_COLS = (
     ("flag", "TEXT"), ("text_pick", "TEXT"), ("score_a", "REAL"), ("score_b", "REAL"), ("range_idx", "INTEGER"),
+    # span and text before the first trim in review (spec 2026-12-03 review trim)
+    ("cut_from_start_s", "REAL"), ("cut_from_end_s", "REAL"), ("cut_from_text", "TEXT"),
 )
 
 

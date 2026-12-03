@@ -610,3 +610,109 @@ def test_stage_models_elevenlabs_label(tmp_path, monkeypatch):
         client.put("/api/settings", json={"stt_provider": "elevenlabs"})
         a = client.get("/api/settings").json()["models"]["model_a"]
         assert a.startswith("ElevenLabs scribe_v3 (fallback: Whisper")
+
+
+# --- trimming clips in review (spec 2026-12-03-ytds-review-trim) ---
+
+def _trim_clip(store):
+    return _dataset_with_clips(store, [{"start_s": 10.0, "end_s": 20.0, "text_final": "এক দুই তিন।"}])
+
+
+def _patch(client, ds, body, clip="vid1_0000"):
+    return client.patch(f"/api/datasets/{ds}/clips/{clip}", json=body)
+
+
+def test_trim_saves_bounds_and_originals_once(env):
+    client, store, *_ = env
+    ds = _trim_clip(store)
+    r = _patch(client, ds, {"start_s": 11, "end_s": 18, "text_final": "এক দুই।"})
+    assert r.status_code == 200
+    c = store.get_clip(ds, "vid1_0000")
+    assert (c["start_s"], c["end_s"], c["text_final"]) == (11, 18, "এক দুই।")
+    assert (c["cut_from_start_s"], c["cut_from_end_s"], c["cut_from_text"]) == (10, 20, "এক দুই তিন।")
+    assert r.json()["cut_from_start_s"] == 10
+    assert _patch(client, ds, {"end_s": 15}).status_code == 200
+    c = store.get_clip(ds, "vid1_0000")
+    assert (c["start_s"], c["end_s"], c["cut_from_end_s"], c["cut_from_text"]) == (11, 15, 20, "এক দুই তিন।")
+
+
+def test_trim_rejects_bad_bounds(env):
+    client, store, *_ = env
+    ds = _trim_clip(store)
+    for body in ({"start_s": 9.5}, {"end_s": 20.5}, {"start_s": 15, "end_s": 15}, {"start_s": 12, "end_s": 12.9}):
+        assert _patch(client, ds, body).status_code == 422, body
+    assert _patch(client, ds, {"start_s": 11, "end_s": 18}).status_code == 200
+    assert _patch(client, ds, {"start_s": 10.2}).status_code == 200  # still inside the original span
+    assert store.get_clip(ds, "vid1_0000")["cut_from_start_s"] == 10
+
+
+def test_trim_reset_restores(env):
+    client, store, *_ = env
+    ds = _trim_clip(store)
+    _patch(client, ds, {"start_s": 11, "end_s": 18, "text_final": "এক দুই।"})
+    assert _patch(client, ds, {"reset": True, "end_s": 15}).status_code == 422
+    r = _patch(client, ds, {"reset": True})
+    assert r.status_code == 200
+    c = store.get_clip(ds, "vid1_0000")
+    assert (c["start_s"], c["end_s"], c["text_final"]) == (10, 20, "এক দুই তিন।")
+    assert c["cut_from_start_s"] is None and c["cut_from_end_s"] is None and c["cut_from_text"] is None
+    assert _patch(client, ds, {"reset": True}).status_code == 422
+
+
+def test_trim_with_approve_in_one_request(env):
+    client, store, *_ = env
+    ds = _trim_clip(store)
+    r = _patch(client, ds, {"end_s": 15, "text_final": "এক।", "status": "approved"})
+    assert r.status_code == 200
+    c = store.get_clip(ds, "vid1_0000")
+    assert (c["status"], c["end_s"], c["text_final"]) == ("approved", 15, "এক।")
+
+
+def test_clip_words_inside_original_span(env):
+    client, store, *_ = env
+    ds = _trim_clip(store)
+    store.replace_pieces(ds, "vid1", [
+        {"idx": 0, "range_idx": 0, "start_s": 9.0, "end_s": 10.6, "stt_source": "elevenlabs",
+         "words": [{"text": "a", "start": 9.0, "end": 9.5}, {"text": "b", "start": 10.2, "end": 10.6}]},
+        {"idx": 1, "range_idx": 0, "start_s": 19.0, "end_s": 20.5, "stt_source": "elevenlabs",
+         "words": [{"text": "c", "start": 19.0, "end": 19.8}, {"text": "d", "start": 20.1, "end": 20.5}]},
+        {"idx": 2, "range_idx": 0, "start_s": 12.0, "end_s": 13.0},
+    ])
+    url = f"/api/datasets/{ds}/clips/vid1_0000/words"
+    assert [w["text"] for w in client.get(url).json()["words"]] == ["b", "c"]
+    _patch(client, ds, {"start_s": 11, "end_s": 18})
+    assert [w["text"] for w in client.get(url).json()["words"]] == ["b", "c"]
+    store.add_video(ds, "vid2", "https://y/vid2")
+    store.replace_clips(ds, "vid2", [{"id": "vid2_0000", "video_id": "vid2", "idx": 0, "start_s": 1.0, "end_s": 3.0,
+                                      "status": "auto", "text_final": "ক", "text_source": "stt"}])
+    assert client.get(f"/api/datasets/{ds}/clips/vid2_0000/words").json() == {"words": []}
+    assert client.get(f"/api/datasets/{ds}/clips/nope/words").status_code == 404
+
+
+def test_clip_audio_orig_span(env):
+    import io
+    client, store, _, _, settings = env
+    ds = _trim_clip(store)
+    vocals = vocals_path(settings.data_dir, ds, "vid1")
+    vocals.parent.mkdir(parents=True)
+    sf.write(vocals, np.zeros(30 * SR, dtype=np.float32), SR, subtype="PCM_16")
+    _patch(client, ds, {"start_s": 11, "end_s": 18})
+    url = f"/api/datasets/{ds}/clips/vid1_0000/audio"
+    assert sf.info(io.BytesIO(client.get(url).content)).frames == 7 * SR
+    assert sf.info(io.BytesIO(client.get(url + "?span=orig").content)).frames == 10 * SR
+
+
+def test_clip_audio_cache_follows_a_moved_span(env):
+    """A trim that keeps the length but moves the span must not serve the old cached slice."""
+    import io
+    client, store, _, _, settings = env
+    ds = _trim_clip(store)
+    vocals = vocals_path(settings.data_dir, ds, "vid1")
+    vocals.parent.mkdir(parents=True)
+    sf.write(vocals, (np.arange(30 * SR) / (30 * SR)).astype(np.float32), SR, subtype="PCM_16")
+    url = f"/api/datasets/{ds}/clips/vid1_0000/audio"
+    _patch(client, ds, {"start_s": 11, "end_s": 18})
+    a, _ = sf.read(io.BytesIO(client.get(url).content))
+    _patch(client, ds, {"start_s": 12, "end_s": 19})
+    b, _ = sf.read(io.BytesIO(client.get(url).content))
+    assert len(a) == len(b) and b[0] > a[0] + 0.02
