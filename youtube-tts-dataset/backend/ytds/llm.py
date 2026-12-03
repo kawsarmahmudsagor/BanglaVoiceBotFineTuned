@@ -18,6 +18,14 @@ PUNCT_SYSTEM = (
     "Never write ... or …. Keep every ‖ where it is. Output only the text."
 )
 
+TRANSLIT_SYSTEM = (
+    "You edit Bangla transcripts of speech. Some English words are written in Latin letters. Write each of "
+    "them in Bangla script, the way a Bangla speaker says it (Facebook -> ফেসবুক, Marketing -> মার্কেটিং, "
+    "Course-এ -> কোর্সে). Do not translate them. Keep every Bangla word, every punctuation mark and the word "
+    "order exactly as they are. Each input line is one piece: return the same number of lines, in the same "
+    "order. Output only the text."
+)
+
 UNLOAD_TIMEOUT_S = 5.0
 
 log = logging.getLogger(__name__)

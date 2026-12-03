@@ -34,7 +34,8 @@ from .pipeline.elevenlabs import ElevenLabsClient
 from .pipeline.group import gaps_after, group_pieces
 from .pipeline.punct import PAUSE_MARK, punctuate_in_context, strip_pauses
 from .pipeline.routing import route
-from .pipeline.select import b_side, pick, score, select_clip
+from .pipeline.select import a_side, b_side, pick, score, select_clip
+from .pipeline.translit import has_latin
 
 GPU_STAGES = ("separate", "transcribe_a", "transcribe_b", "punctuate_pieces", "quality", "punctuate")
 LLM_STAGES = ("punctuate_pieces", "punctuate")  # GPU-thread stages whose GPU tenant is the Ollama model
@@ -79,7 +80,7 @@ def marked_clip_text(clip: dict, pieces: list[dict], end_pause_s: float) -> str:
     rows = _clip_rows(clip, pieces)
     if not rows:  # legacy clip: it ends on a pause, so the LLM may still end it with a full stop
         return f"{kept_text(clip)} {PAUSE_MARK}" if kept_text(clip).strip() else kept_text(clip)
-    text_of = b_side if clip.get("text_pick") == "b" else (lambda p: p["text_a"])
+    text_of = b_side if clip.get("text_pick") == "b" else a_side
     toks: list[str] = []
     for p in sorted(rows, key=lambda p: p["start_s"]):
         if (text_of(p) or "").strip():
@@ -130,6 +131,13 @@ def _transcribe_el(pieces: list[dict], vocals_wav: Path, client,
     return transcribe_pieces_el(pieces, vocals_wav, client, on_progress)
 
 
+def _transliterate(texts: list[str], llm, on_progress=None) -> list[tuple[str, bool]]:
+    """Default transliterate: English words in Latin letters written in Bangla script by the LLM."""
+    from .pipeline.translit import transliterate_texts
+
+    return transliterate_texts(texts, llm, on_progress)
+
+
 def _ingest_local(src: Path, out_dir: Path, on_progress: Callable[[int, int], None]) -> dict:
     """Default ingest: probe the uploaded file, extract 48 kHz mono audio and make the preview if needed."""
     from .pipeline.media import ingest_local
@@ -164,6 +172,7 @@ class StageFns:
     punctuate: Callable[..., tuple]     # (text, llm) -> (text, no_punct)
     llm_unload: Callable[[Any], None] = field(default=_llm_unload)  # (llm): free the LLM's VRAM
     ingest: Callable[..., dict] = field(default=_ingest_local)  # (src, out_dir, on_progress) -> metadata
+    transliterate: Callable[..., list] = field(default=_transliterate)  # (texts, llm, on_progress) -> [(text, failed)]
     transcribe_el: Callable[..., list] = field(default=_transcribe_el)  # (pieces, vocals_wav, client, on_progress) -> [text|None]
 
     @classmethod
@@ -651,8 +660,8 @@ class JobRunner:
         for p in pieces:
             dur = p["end_s"] - p["start_s"]
             a, b = p["text_a"] or "", p["text_b"] or ""
-            if p["stt_source"] == EL:  # Scribe text: one transcript, already punctuated, no LLM
-                out.append({**p, "text": a, "broken": int(route(a, dur, th) == "broken"), "no_punct": 0})
+            if p["stt_source"] == EL:  # Scribe text: one transcript, already punctuated (broken: after transliteration)
+                out.append({**p, "text": a, "no_punct": 0})
                 continue
             a_stats = {"max_compression": p["a_compression"] or 0.0, "retry_failed": bool(p["a_retry_failed"])}
             kept = a if pick(score(a, dur, th, a_stats), score(b, dur, th), th) == "a" else b
@@ -668,8 +677,18 @@ class JobRunner:
                 runs[-1].append(p)
             else:
                 runs.append([p])
+        # Scribe writes English words in Latin letters: the LLM writes them in Bangla script (only those pieces)
+        el = [p for p in out if p["stt_source"] == EL]
+        latin = [p for p in el if has_latin(p["text"])]
+        total = len(latin) + sum(len(r) for r in runs)
+        if latin:
+            res = self.stages.transliterate([p["text"] for p in latin], self.llm, lambda d, _n: cb(d, total))
+            for p, (text, _failed) in zip(latin, res):
+                p["text"] = text
+        for p in el:
+            p["broken"] = int(route(p["text"] or "", p["end_s"] - p["start_s"], th) == "broken")
         gaps = gaps_after(out)
-        done, total = 0, sum(len(r) for r in runs)
+        done = len(latin)
         for run in runs:
             res = punctuate_in_context([p["text"] for p in run], lambda t: self.stages.punctuate(t, self.llm),
                                        lambda d, _n, base=done: cb(base + d, total),
@@ -718,8 +737,15 @@ class JobRunner:
         `disagree` (Retry LLM looks for it) and sends the clip to review; `disagree` wins over
         `incomplete_sentence`. Writes are compare-and-set, so a review made meanwhile is kept."""
         th = self.store.get_thresholds()
-        clips = [c for c in self.store.clips(ds, video_id=vid) if c["status"] != "dropped"]
+        every = self.store.clips(ds, video_id=vid)
+        clips = [c for c in every if c["status"] != "dropped"]
         all_pieces = self.store.pieces(ds, vid)
+        for c in every:  # dropped clips are not scored, but the reviewer still sees what was said in them
+            if c["status"] == "dropped" and not c["text_a"]:
+                text = " ".join(t for t in ((a_side(p) or "").strip() for p in _clip_rows(c, all_pieces)) if t)
+                if text:
+                    self.store.update_clip_if(ds, c["id"], {"status": "dropped", "text_final": c["text_final"]},
+                                              text_a=text)
         pieces = [p for p in all_pieces if not p["broken"]]
         if clips and not all_pieces:
             raise RuntimeError("this video was segmented before the Studio pipeline and has no pieces; "

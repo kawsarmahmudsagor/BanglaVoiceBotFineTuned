@@ -189,6 +189,10 @@ class Fakes:
             client.available = False  # the fake ran out of credits
         return out
 
+    def transliterate(self, texts, llm, on_progress=None):  # Latin English -> Bangla script
+        self.translit_seen = getattr(self, "translit_seen", []) + [t for t in texts if "Facebook" in t]
+        return [(t.replace("Facebook", "ফেসবুক"), False) for t in texts]
+
     def llm_unload(self, llm):
         self.order.append(("llm_unload",))
 
@@ -196,7 +200,7 @@ class Fakes:
         return StageFns(download=self.download, cut=self.cut, separate=self.separate, pieces=self.pieces,
                         transcribe_a=self.transcribe_a, transcribe_b=self.transcribe_b, quality=self.quality,
                         punctuate=self.punctuate, llm_unload=self.llm_unload, ingest=self.ingest,
-                        transcribe_el=self.transcribe_el)
+                        transcribe_el=self.transcribe_el, transliterate=self.transliterate)
 
 
 @pytest.fixture
@@ -1294,3 +1298,34 @@ def test_progress_source_local_provider(env):
     ds = _dataset(store, "v1")
     _run(make(Fakes()), ds)
     assert set(_sources(bus, "transcribe_a")) == {"local"}
+
+
+def test_elevenlabs_latin_words_written_in_bangla(env):
+    """Scribe writes English words in Latin letters; the clip text gets them in Bangla script (raw text_a kept)."""
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    _run(_el_runner(make, store, fakes, lambda vid, i: _el_text(vid, i).replace(EL_WORD, "Facebook")), ds)
+    pieces = store.pieces(ds, "v1")
+    assert len(fakes.translit_seen) == 12
+    assert all("Facebook" in p["text_a"] and "ফেসবুক" in p["text"] and not p["broken"] for p in pieces)
+    live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
+    assert live and all("Facebook" not in c["text_a"] and "ফেসবুক" in c["text_final"] for c in live)
+
+
+def test_dropped_clips_get_their_text(env):
+    store, bus, settings, make = env
+    fakes = Fakes()
+    real_quality = fakes.quality
+
+    def quality(vocals_wav, clips, th, scorer=None, embedder=None):
+        clips = real_quality(vocals_wav, clips, th, embedder=embedder)
+        clips[0].update(status="dropped", drop_reason="dnsmos", dnsmos=2.0)
+        return clips
+
+    fakes.quality = quality
+    ds = _dataset(store, "v1")
+    _run(make(fakes), ds)
+    c = store.clips(ds, video_id="v1")[0]
+    assert (c["status"], c["drop_reason"]) == ("dropped", "dnsmos")
+    assert BN in (c["text_a"] or "")

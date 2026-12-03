@@ -48,15 +48,23 @@ def ab_cer(text_a: str, text_b: str) -> float:
     return float(char_error_rate(preds=a, target=b))
 
 
+def a_side(p: dict) -> str | None:
+    """A piece's text on the A side: model A's, or for an ElevenLabs piece its Scribe text after the English words
+    were written in Bangla script (`text`; the raw Scribe text stays in text_a)."""
+    if p.get("stt_source") == "elevenlabs":
+        return p.get("text") or p.get("text_a")
+    return p.get("text_a")
+
+
 def b_side(p: dict) -> str | None:
-    """A piece's text on the B side: model B's, or for an ElevenLabs piece (no model B) its Scribe text."""
-    return p.get("text_a") if p.get("stt_source") == "elevenlabs" else p.get("text_b")
+    """A piece's text on the B side: model B's, or for an ElevenLabs piece (no model B) its A-side text."""
+    return a_side(p) if p.get("stt_source") == "elevenlabs" else p.get("text_b")
 
 
 def select_clip(piece_rows: list[dict], duration_s: float, th: Thresholds) -> dict:
     """Nothing is auto-accepted: every clip that is not dropped goes to review (`needs_review`), and only a
     reviewer's approval exports it. A CER above `disagree_cer` sets `flag=disagree`."""
-    text_a = " ".join(t for t in ((p.get("text_a") or "").strip() for p in piece_rows) if t)
+    text_a = " ".join(t for t in ((a_side(p) or "").strip() for p in piece_rows) if t)
     if piece_rows and all(p.get("stt_source") == "elevenlabs" for p in piece_rows):
         # one transcript (ElevenLabs Scribe): nothing to compare, so no CER, no B score and no disagree flag
         sa = score(text_a, duration_s, th)
