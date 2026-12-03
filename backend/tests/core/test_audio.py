@@ -73,3 +73,14 @@ def test_write_wav_roundtrip(tmp_path):
     assert sf.info(p).subtype == "PCM_16"
     y = load_audio(p, 16000)
     assert len(y) == 16000 and np.allclose(x, y, atol=1e-3)
+
+
+def test_trailing_silence_s():
+    from app.core.backend_kit.audio import trailing_silence_s
+
+    sr = 24000
+    tone = (0.5 * np.sin(np.arange(sr) * 2 * np.pi * 220 / sr)).astype(np.float32)
+    quiet = np.full(int(0.4 * sr), 1e-4, dtype=np.float32)  # -80 dBFS: silence next to a -9 dB tone
+    assert abs(trailing_silence_s(np.concatenate([tone, quiet]), sr) - 0.4) < 0.011
+    assert trailing_silence_s(tone, sr) == 0.0
+    assert trailing_silence_s(np.zeros(10, dtype=np.float32), sr) == 0.0

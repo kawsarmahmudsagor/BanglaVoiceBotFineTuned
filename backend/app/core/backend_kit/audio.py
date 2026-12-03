@@ -48,6 +48,18 @@ def duration_s(path: str | Path) -> float:
     return float(sf.info(str(path)).duration)
 
 
+def trailing_silence_s(audio: np.ndarray, sr: int, below_peak_db: float = 35.0) -> float:
+    """Seconds of silence at the end: trailing 10 ms frames whose energy is `below_peak_db` under the loudest frame."""
+    hop = max(1, sr // 100)
+    n = len(audio) // hop
+    if n == 0:
+        return 0.0
+    frames = np.asarray(audio[: n * hop], dtype=np.float64).reshape(n, hop)
+    db = 10 * np.log10((frames**2).mean(axis=1) + 1e-10)
+    loud = np.flatnonzero(db >= db.max() - below_peak_db)
+    return (n - 1 - int(loud[-1])) * hop / sr
+
+
 def write_flac(path: Path, audio: np.ndarray, sr: int) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -297,12 +297,16 @@ def _extract_ticker(rep, split: str, total: int) -> Callable[[int], None]:
 
 
 def _write_refs(out: Path, recs: list[dict], loader: Callable | None) -> None:
-    from app.core.backend_kit.audio import write_wav
+    from app.core.backend_kit.audio import trailing_silence_s, write_wav
 
     load = loader
     if load is None:
         from app.core.backend_kit.audio import load_audio as load
-    for spk, r in pick_reference(recs).items():
+
+    def tail(r: dict) -> float:
+        return trailing_silence_s(load(r["audio_path"], REF_SAMPLE_RATE), REF_SAMPLE_RATE)
+
+    for spk, r in pick_reference(recs, tail_s=tail).items():
         name = _safe(spk)
         write_wav(out / "refs" / f"{name}.wav", load(r["audio_path"], REF_SAMPLE_RATE), REF_SAMPLE_RATE)
         (out / "refs" / f"{name}.txt").write_text(_tts_text(r), encoding="utf-8")

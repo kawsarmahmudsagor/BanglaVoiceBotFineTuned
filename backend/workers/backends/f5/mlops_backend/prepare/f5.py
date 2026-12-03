@@ -90,7 +90,7 @@ def f5_text(text: str) -> str:
 
 
 def f5_spec(cfg, base_vocab_sha16: str) -> PrepSpec:
-    return PrepSpec(family="f5-arrow", version=2, params={
+    return PrepSpec(family="f5-arrow", version=3, params={  # 3: 6-12 s reference with a pause
         "base_model": cfg.base_model,
         "sample_rate": SAMPLE_RATE,
         "bn_normalize_version": BN_NORMALIZE_VERSION,
@@ -137,9 +137,12 @@ def _write_split(out: Path, split: str, recs: list[dict]) -> None:
 
 
 def _write_refs(out: Path, recs: list[dict], load: Callable) -> None:
-    from app.core.backend_kit.audio import write_wav
+    from app.core.backend_kit.audio import trailing_silence_s, write_wav
 
-    for spk, r in pick_reference(recs).items():
+    def tail(r: dict) -> float:
+        return trailing_silence_s(load(r["audio_path"], SAMPLE_RATE), SAMPLE_RATE)
+
+    for spk, r in pick_reference(recs, tail_s=tail).items():
         name = _safe(spk)
         write_wav(out / "refs" / f"{name}.wav", load(r["audio_path"], SAMPLE_RATE), SAMPLE_RATE)
         (out / "refs" / f"{name}.txt").write_text(r["text"], encoding="utf-8")
