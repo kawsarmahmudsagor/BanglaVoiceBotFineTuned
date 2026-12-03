@@ -108,3 +108,78 @@ def test_key_never_in_error_text():
     assert secret not in str(e.value)
     assert "bad audio" in str(e.value)
     assert secret not in json.dumps(c.status())
+
+
+# chunking and word mapping (§4.3)
+from ytds.pipeline.elevenlabs import assign_words, plan_chunks, transcribe_pieces_el  # noqa: E402
+
+
+def _pieces(spans, range_idx=0, start_idx=0):
+    return [{"idx": start_idx + i, "range_idx": range_idx, "start_s": s, "end_s": e} for i, (s, e) in enumerate(spans)]
+
+
+def test_plan_chunks_limit_and_late_gap():
+    spans, t = [], 0.0
+    for k in range(40):
+        spans.append((t, t + 9.0))
+        t += 9.0 + (2.0 if k == 28 else 0.3)  # piece 28 ends at 269.4 s; a 2 s gap follows it
+    chunks = plan_chunks(_pieces(spans))
+    assert chunks[0][-1]["idx"] == 28
+    assert [p["idx"] for c in chunks for p in c] == list(range(40))
+    assert all(c[-1]["end_s"] - c[0]["start_s"] <= 300.0 for c in chunks)
+
+
+def test_plan_chunks_never_mixes_ranges():
+    chunks = plan_chunks(_pieces([(0, 5), (6, 10)], 0) + _pieces([(50, 55), (56, 60)], 1, 2))
+    assert [[p["idx"] for p in c] for c in chunks] == [[0, 1], [2, 3]]
+
+
+def test_assign_words_midpoint_and_gap():
+    pieces = _pieces([(10.0, 14.0), (15.0, 19.0)])
+    words = [{"text": "আমি", "start": 1.0, "end": 2.0},     # 11.5 s: piece 0
+             {"text": "ফাঁকে", "start": 4.4, "end": 4.8},   # 14.6 s: in the gap, nearer piece 1
+             {"text": "যাই।", "start": 6.0, "end": 7.0}]    # 16.5 s: piece 1
+    assert assign_words(words, pieces, 10.0) == ["আমি", "ফাঁকে যাই।"]
+
+
+class _FakeClient:
+    def __init__(self, results):
+        self.results, self.calls = list(results), 0
+
+    def transcribe(self, flac: bytes):
+        self.calls += 1
+        r = self.results.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+def _wav(tmp_path, seconds):
+    import numpy as np
+    import soundfile as sf
+
+    p = tmp_path / "vocals.wav"
+    sf.write(p, np.zeros(int(seconds * 16000), dtype="float32"), 16000)
+    return p
+
+
+def test_transcribe_pieces_el_failed_chunk_then_continue(tmp_path):
+    pieces = _pieces([(0.5, 2.0)], 0) + _pieces([(3.0, 4.5)], 1, 1)
+    client = _FakeClient([ElevenLabsFailed("x"), [{"text": "ঠিক।", "start": 0.3, "end": 0.8}]])
+    prog = []
+    out = transcribe_pieces_el(pieces, _wav(tmp_path, 5), client, lambda d, n: prog.append((d, n)))
+    assert out == [None, "ঠিক।"]
+    assert client.calls == 2 and prog[-1] == (2, 2)
+
+
+def test_transcribe_pieces_el_exhausted_stops_requests(tmp_path):
+    pieces = _pieces([(0.5, 2.0)], 0) + _pieces([(3.0, 4.5)], 1, 1)
+    client = _FakeClient([ElevenLabsExhausted("x")])
+    out = transcribe_pieces_el(pieces, _wav(tmp_path, 5), client, lambda d, n: None)
+    assert out == [None, None] and client.calls == 1
+
+
+def test_transcribe_pieces_el_no_words_gives_empty(tmp_path):
+    pieces = _pieces([(0.5, 2.0), (2.5, 4.0)])
+    out = transcribe_pieces_el(pieces, _wav(tmp_path, 5), _FakeClient([[]]), lambda d, n: None)
+    assert out == ["", ""]
