@@ -34,7 +34,7 @@ CLIP_COLS = (
 )
 PIECE_COLS = (
     "range_idx", "start_s", "end_s", "text_a", "text_b", "a_tokens", "a_compression", "a_retry_failed",
-    "text", "broken", "no_punct", "stt_source",
+    "text", "broken", "no_punct", "stt_source", "words",
 )
 STT_PROVIDERS = ("local", "elevenlabs")
 
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS clips(
 CREATE TABLE IF NOT EXISTS pieces(
   dataset_id TEXT, video_id TEXT, idx INTEGER, range_idx INTEGER, start_s REAL, end_s REAL,
   text_a TEXT, text_b TEXT, a_tokens INTEGER, a_compression REAL, a_retry_failed INTEGER DEFAULT 0,
-  text TEXT, broken INTEGER DEFAULT 0, no_punct INTEGER DEFAULT 0, stt_source TEXT,
+  text TEXT, broken INTEGER DEFAULT 0, no_punct INTEGER DEFAULT 0, stt_source TEXT, words TEXT,
   PRIMARY KEY(dataset_id, video_id, idx));
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
@@ -69,7 +69,23 @@ _NEW_VIDEO_COLS = (
     ("origin", "TEXT"), ("source", "TEXT"), ("cuts", "TEXT"), ("media", "TEXT"),
     ("model_a", "TEXT"), ("model_b", "TEXT"), ("removed", "TEXT"),
 )
-_NEW_PIECE_COLS = (("stt_source", "TEXT"),)  # "elevenlabs", or NULL for the local models
+_NEW_PIECE_COLS = (
+    ("stt_source", "TEXT"),  # "elevenlabs", or NULL for the local models
+    ("words", "TEXT"),  # JSON [{text, start, end}] of a Scribe piece (spec 2026-12-03 sentence split)
+)
+
+
+def _piece_in(fields: dict) -> dict:
+    """`words` is stored as JSON."""
+    if isinstance(fields.get("words"), list):
+        return {**fields, "words": json.dumps(fields["words"], ensure_ascii=False)}
+    return fields
+
+
+def _piece_out(row: dict) -> dict:
+    if row.get("words"):
+        row["words"] = json.loads(row["words"])
+    return row
 _NEW_CLIP_COLS = (
     ("flag", "TEXT"), ("text_pick", "TEXT"), ("score_a", "REAL"), ("score_b", "REAL"), ("range_idx", "INTEGER"),
 )
@@ -310,20 +326,21 @@ class Store:
         with self._lock, self._db:
             self._db.execute("DELETE FROM pieces WHERE dataset_id=? AND video_id=?", (dataset_id, video_id))
             for p in pieces:
-                row = {**p, "dataset_id": dataset_id, "video_id": video_id}
+                row = {**_piece_in(p), "dataset_id": dataset_id, "video_id": video_id}
                 cols = ", ".join(row)
                 marks = ", ".join("?" for _ in row)
                 self._db.execute(f"INSERT INTO pieces({cols}) VALUES ({marks})", tuple(row.values()))
 
     def pieces(self, dataset_id: str, video_id: str) -> list[dict]:
-        return self._read(
+        return [_piece_out(r) for r in self._read(
             "SELECT * FROM pieces WHERE dataset_id=? AND video_id=? ORDER BY idx", (dataset_id, video_id)
-        )
+        )]
 
     def update_piece(self, dataset_id: str, video_id: str, idx: int, **fields: Any) -> None:
         _check(fields, PIECE_COLS)
         if not fields:
             return
+        fields = _piece_in(fields)
         sets = ", ".join(f"{k}=?" for k in fields)
         self._write(
             f"UPDATE pieces SET {sets} WHERE dataset_id=? AND video_id=? AND idx=?",

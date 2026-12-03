@@ -139,7 +139,18 @@ def test_assign_words_midpoint_and_gap():
     words = [{"text": "আমি", "start": 1.0, "end": 2.0},     # 11.5 s: piece 0
              {"text": "ফাঁকে", "start": 4.4, "end": 4.8},   # 14.6 s: in the gap, nearer piece 1
              {"text": "যাই।", "start": 6.0, "end": 7.0}]    # 16.5 s: piece 1
-    assert assign_words(words, pieces, 10.0) == ["আমি", "ফাঁকে যাই।"]
+    assert assign_words(words, pieces, 10.0) == [
+        [{"text": "আমি", "start": 11.0, "end": 12.0}],
+        [{"text": "ফাঁকে", "start": 14.4, "end": 14.8}, {"text": "যাই।", "start": 16.0, "end": 17.0}]]
+
+
+def test_assign_words_missing_times_take_previous():
+    pieces = _pieces([(0.0, 5.0)])
+    words = [{"text": "এক", "start": 1.0, "end": 2.0}, {"text": "দুই", "start": None, "end": None},
+             {"text": "তিন"}]
+    assert assign_words(words, pieces, 0.0) == [[{"text": "এক", "start": 1.0, "end": 2.0},
+                                                 {"text": "দুই", "start": 2.0, "end": 2.0},
+                                                 {"text": "তিন", "start": 2.0, "end": 2.0}]]
 
 
 class _FakeClient:
@@ -168,7 +179,8 @@ def test_transcribe_pieces_el_failed_chunk_then_continue(tmp_path):
     client = _FakeClient([ElevenLabsFailed("x"), [{"text": "ঠিক।", "start": 0.3, "end": 0.8}]])
     prog = []
     out = transcribe_pieces_el(pieces, _wav(tmp_path, 5), client, lambda d, n: prog.append((d, n)))
-    assert out == [None, "ঠিক।"]
+    assert out[0] is None and out[1]["text"] == "ঠিক।"
+    assert out[1]["words"] == [{"text": "ঠিক।", "start": 3.2, "end": 3.7}]  # chunk 2 audio starts at 2.9 s (0.1 s pad)
     assert client.calls == 2 and prog[-1] == (2, 2)
 
 
@@ -182,7 +194,7 @@ def test_transcribe_pieces_el_exhausted_stops_requests(tmp_path):
 def test_transcribe_pieces_el_no_words_gives_empty(tmp_path):
     pieces = _pieces([(0.5, 2.0), (2.5, 4.0)])
     out = transcribe_pieces_el(pieces, _wav(tmp_path, 5), _FakeClient([[]]), lambda d, n: None)
-    assert out == ["", ""]
+    assert out == [{"text": "", "words": []}, {"text": "", "words": []}]
 
 
 def test_chunk_log_line_names_chunk_and_key(tmp_path, caplog):
