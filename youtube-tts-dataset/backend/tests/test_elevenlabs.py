@@ -183,3 +183,15 @@ def test_transcribe_pieces_el_no_words_gives_empty(tmp_path):
     pieces = _pieces([(0.5, 2.0), (2.5, 4.0)])
     out = transcribe_pieces_el(pieces, _wav(tmp_path, 5), _FakeClient([[]]), lambda d, n: None)
     assert out == ["", ""]
+
+
+def test_chunk_log_line_names_chunk_and_key(tmp_path, caplog):
+    import logging
+
+    c, _ = _client({"k1": [(402, {})], "k2": [(200, OK)]}, keys=("k1", "k2"))
+    pieces = _pieces([(0.5, 2.0)], 0) + _pieces([(3.0, 4.5)], 1, 1)
+    with caplog.at_level(logging.INFO, logger="ytds"):
+        transcribe_pieces_el(pieces, _wav(tmp_path, 5), c, lambda d, n: None)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("ElevenLabs chunk")]
+    assert lines == ["ElevenLabs chunk 1/2 done (key 2 of 2)", "ElevenLabs chunk 2/2 done (key 2 of 2)"]
+    assert not any("k1" in r.getMessage() or "k2" in r.getMessage().split("(")[0] for r in caplog.records)

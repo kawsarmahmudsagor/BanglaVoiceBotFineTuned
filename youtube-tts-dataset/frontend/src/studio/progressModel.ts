@@ -13,7 +13,7 @@ export const PROGRESS_STEPS: { key: StepKey; label: string; stages: Stage[]; wei
   { key: "build", label: "Build clips", stages: ["group", "quality", "select", "punctuate"], weight: 15 },
 ];
 
-type Progressish = Pick<VideoState, "stages" | "progress">;
+type Progressish = Pick<VideoState, "stages" | "progress"> & Partial<Pick<VideoState, "stt">>;
 type Stateish = Pick<VideoState, "stages" | "progress" | "status" | "currentStage">;
 
 const stepOf = (key: StepKey) => PROGRESS_STEPS.find((s) => s.key === key)!;
@@ -26,9 +26,18 @@ export function stageFraction(v: Progressish, s: Stage): number {
   return Math.min(1, Math.max(0, p.done / p.total));
 }
 
-/** Mean of the step's stage fractions. */
-export function stepFraction(v: Progressish, key: StepKey): number {
+/** ElevenLabs alone (no local fallback): there is no model B, so transcribe_b is not shown or counted. */
+const scribeOnly = (v: Partial<Pick<VideoState, "stt">>) => Boolean(v.stt?.elevenlabs && !v.stt.fallback);
+
+/** The step's stages that the screen shows and counts. */
+export function visibleStages(v: Partial<Pick<VideoState, "stt">>, key: StepKey): Stage[] {
   const { stages } = stepOf(key);
+  return scribeOnly(v) ? stages.filter((s) => s !== "transcribe_b") : stages;
+}
+
+/** Mean of the step's (visible) stage fractions. */
+export function stepFraction(v: Progressish, key: StepKey): number {
+  const stages = visibleStages(v, key);
   return stages.reduce((sum, s) => sum + stageFraction(v, s), 0) / stages.length;
 }
 
@@ -66,8 +75,9 @@ const GPU_TENANT: Partial<Record<Stage, string>> = {
   punctuate: "LLM (gemma)",
 };
 
-/** What holds the GPU during a stage; null for CPU-only stages. */
-export function gpuTenant(stage: Stage | null): string | null {
+/** What holds the GPU during a stage; null for CPU-only stages. ElevenLabs runs in the cloud, not on the GPU. */
+export function gpuTenant(stage: Stage | null, v: Partial<Pick<VideoState, "stt">> = {}): string | null {
+  if (scribeOnly(v) && (stage === "transcribe_a" || stage === "transcribe_b")) return "ElevenLabs Scribe (cloud)";
   return (stage && GPU_TENANT[stage]) ?? null;
 }
 
@@ -103,6 +113,13 @@ export const SUB_LABEL: Record<Stage, string> = {
   punctuate: "Punctuate clips",
 };
 
+/** A sub-bar's label: ElevenLabs Scribe, or the local models marked as the fallback after it. */
+export function subLabel(v: Partial<Pick<VideoState, "stt">>, s: Stage): string {
+  if (s === "transcribe_a" && scribeOnly(v)) return "ElevenLabs Scribe";
+  if ((s === "transcribe_a" || s === "transcribe_b") && v.stt?.fallback) return `${SUB_LABEL[s]} (local fallback)`;
+  return SUB_LABEL[s];
+}
+
 /**
  * The VideoState the Prepare screen draws. Live progress comes from the job events when they have this video;
  * status, error and clip counts come from the Studio video (reloaded on every stage change), so the screen
@@ -130,5 +147,6 @@ export function prepareState(datasetId: string, video: StudioVideo, live: VideoS
     progress: live?.progress ?? {},
     currentStage: live?.currentStage ?? STAGES.find((s) => !stages[s]) ?? null,
     eta_s: live?.eta_s ?? null,
+    stt: live?.stt,
   };
 }

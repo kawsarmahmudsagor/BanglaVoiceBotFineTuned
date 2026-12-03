@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
-import { useJobEvents } from "../useJobEvents";
-import { STAGES, type DatasetDetail, type JobEvent } from "../types";
+import { applyEvent, toVideoState, useJobEvents } from "../useJobEvents";
+import { STAGES, type DatasetDetail, type JobEvent, type Stage, type VideoDetail } from "../types";
 
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
@@ -127,4 +127,23 @@ test("useJobEvents tracks export progress, completion and failure", async () => 
   // video events leave the export alone
   act(() => ws.send({ type: "stage_done", dataset_id: "ds1", video_id: "v1", stage: "download" }));
   expect(result.current.exportState.status).toBe("failed");
+});
+
+describe("STT source from progress events", () => {
+  const base = toVideoState({
+    dataset_id: "d", id: "v", url: "u", title: null, channel: null, upload_date: null, duration_s: 1,
+    license: null, status: "running", error: null, warning: null, kept: 0, dropped: 0,
+    stages: Object.fromEntries(STAGES.map((s) => [s, false])) as Record<Stage, boolean>,
+  } as VideoDetail);
+  const ev = (stage: Stage, source: "elevenlabs" | "local"): JobEvent =>
+    ({ type: "progress", dataset_id: "d", video_id: "v", stage, done: 1, total: 2, source });
+
+  test("ElevenLabs then local marks a fallback; local alone does not", () => {
+    let [v] = applyEvent([base], ev("transcribe_a", "elevenlabs"));
+    expect(v.stt).toEqual({ elevenlabs: true, fallback: false });
+    [v] = applyEvent([v], ev("transcribe_a", "local"));
+    expect(v.stt).toEqual({ elevenlabs: true, fallback: true });
+    const [l] = applyEvent([base], ev("transcribe_a", "local"));
+    expect(l.stt).toEqual({ elevenlabs: false, fallback: false });
+  });
 });

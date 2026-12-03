@@ -61,6 +61,12 @@ class ElevenLabsClient:
         return None
 
     @property
+    def key_number(self) -> int | None:
+        """1-based number of the key in use (the first usable one), for log lines; never the key itself."""
+        i = self._next_key()
+        return None if i is None else i + 1
+
+    @property
     def available(self) -> bool:
         return self._next_key() is not None
 
@@ -166,13 +172,17 @@ def transcribe_pieces_el(pieces: list[dict], vocals_wav: Path, client,
     out: list[str | None] = [None] * len(pieces)
     audio = load_16k(vocals_wav)
     done, exhausted = 0, False
-    for chunk in plan_chunks(pieces):
+    chunks = plan_chunks(pieces)
+    n_keys = getattr(client, "status", lambda: {})().get("keys")
+    for k, chunk in enumerate(chunks, 1):
         if not exhausted:
             start = max(chunk[0]["start_s"] - PAD_S, 0.0)
             try:
                 words = client.transcribe(_flac(audio, start, chunk[-1]["end_s"] + PAD_S))
                 for p, text in zip(chunk, assign_words(words, chunk, start)):
                     out[pos[id(p)]] = text
+                log.info("ElevenLabs chunk %d/%d done (key %s of %s)", k, len(chunks),
+                         getattr(client, "key_number", "?"), n_keys or "?")
             except ElevenLabsExhausted:
                 exhausted = True
             except ElevenLabsFailed as e:

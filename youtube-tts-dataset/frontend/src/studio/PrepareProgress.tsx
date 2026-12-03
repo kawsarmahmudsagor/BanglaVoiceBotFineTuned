@@ -4,8 +4,9 @@ import { formatDuration } from "../components/ProgressRow";
 import type { VideoState } from "../types";
 import {
   PROGRESS_STEPS,
-  SUB_LABEL,
   gpuTenant,
+  subLabel,
+  visibleStages,
   overallPercent,
   stageFraction,
   stageMeasure,
@@ -82,7 +83,7 @@ function Ring({ pct, tone }: { pct: number; tone: string }) {
 export function PrepareProgress({ video: v, onRetry, onStop, busy = false }: Props) {
   const pct = overallPercent(v);
   const live = v.status === "running" || v.status === "queued";
-  const tenant = v.status === "running" ? gpuTenant(v.currentStage) : null;
+  const tenant = v.status === "running" ? gpuTenant(v.currentStage, v) : null;
   const pieces = v.progress.transcribe_a?.total || v.progress.transcribe_b?.total || null;
   const eta = v.status === "running" && v.eta_s != null ? formatDuration(v.eta_s) : null;
   const tone =
@@ -162,17 +163,17 @@ export function PrepareProgress({ video: v, onRetry, onStop, busy = false }: Pro
                 </div>
                 {current && (
                   <div className="pipeline__subs">
-                    {st.stages.map((s) => {
+                    {visibleStages(v, st.key).map((s) => {
                       const sp = Math.round(stageFraction(v, s) * 100);
                       const model = s === "transcribe_a" ? "model-a" : s === "transcribe_b" ? "model-b" : null;
                       const measure = stageMeasure(v, s);
                       return (
                         <div key={s} className={model ? `sub sub--${model}` : "sub"}>
-                          <span className="sub__label">{SUB_LABEL[s]}</span>
+                          <span className="sub__label">{subLabel(v, s)}</span>
                           <div
                             className={`bar${model ? ` bar--${model}` : ""}${state === "failed" && !v.stages[s] ? " bar--failed" : !model && v.stages[s] ? " bar--ok" : ""}`}
                             role="progressbar"
-                            aria-label={SUB_LABEL[s]}
+                            aria-label={subLabel(v, s)}
                             aria-valuemin={0}
                             aria-valuemax={100}
                             aria-valuenow={sp}
