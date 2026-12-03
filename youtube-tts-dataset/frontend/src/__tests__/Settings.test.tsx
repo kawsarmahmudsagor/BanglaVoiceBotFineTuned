@@ -9,7 +9,7 @@ vi.mock("../api");
 const settings: AppSettings = {
   thresholds: {
     min_bn_ratio: 0.5, min_chars_per_s: 3, max_chars_per_s: 30, max_word_repeat: 6, dnsmos_min: 3,
-    speaker_sim_min: 0.6, clip_min_s: 15, clip_max_s: 25, piece_max_s: 10, piece_gap_s: 0.3, tail_min_s: 5,
+    speaker_sim_min: 0.6, clip_min_s: 15, clip_max_s: 25, piece_max_s: 10, piece_gap_s: 0.3, tail_min_s: 5, end_pause_s: 0.3,
     disagree_cer: 0.25, tie_margin: 0.05, demucs_segment_s: 7,
   },
   cookies_path: "",
@@ -71,4 +71,11 @@ test("LLM_GPU from .env makes host and model read-only and keeps them out of sav
   const body = vi.mocked(api.putSettings).mock.calls.at(-1)![0];
   expect(body).not.toHaveProperty("llm_host");
   expect(body).not.toHaveProperty("llm_model");
+});
+
+test("renders the pause field", async () => {
+  render(<Settings dataset={null} onDatasetChanged={() => {}} />);
+  const input = (await screen.findByLabelText(/Shortest pause that ends a sentence/)) as HTMLInputElement;
+  expect(input.value).toBe("0.3");
+  expect(screen.getByText("A clip ends only on a full stop followed by at least this much silence.")).toBeTruthy();
 });

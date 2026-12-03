@@ -22,6 +22,8 @@ const FIELDS: { key: keyof Thresholds; label: string; unit?: string; step: strin
   { key: "clip_max_s", label: "Longest clip", unit: "s", step: "0.1", hint: "" },
   { key: "piece_max_s", label: "Longest piece", unit: "s", step: "0.5", hint: "Audio is transcribed in pieces up to this long." },
   { key: "piece_gap_s", label: "Shortest pause that splits pieces", unit: "s", step: "0.05", hint: "" },
+  { key: "end_pause_s", label: "Shortest pause that ends a sentence", unit: "s", step: "0.05",
+    hint: "A clip ends only on a full stop followed by at least this much silence." },
   { key: "tail_min_s", label: "Shortest leftover clip", unit: "s", step: "0.5", hint: "Must not be longer than the shortest clip." },
   { key: "disagree_cer", label: "Model disagreement", step: "0.05",
     hint: "Models A and B differing by more than this flag the clip for review." },
