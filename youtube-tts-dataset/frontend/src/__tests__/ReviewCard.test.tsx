@@ -1,9 +1,18 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import * as api from "../api";
 import { ReviewCard, wordDiff } from "../components/ReviewCard";
+import { NO_TIMES_HINT } from "../components/trimModel";
 import type { ReviewClip } from "../types";
 
+vi.mock("../api", async (orig) => {
+  const real = await orig<typeof import("../api")>();
+  return { ...real, getClipWords: vi.fn().mockResolvedValue({ words: [] }), patchClip: vi.fn() };
+});
+
 // jsdom has no Web Audio or canvas: the waveform is drawn in the browser only.
-vi.mock("../components/Waveform", () => ({ Waveform: () => <div data-testid="waveform" /> }));
+vi.mock("../components/Waveform", () => ({
+  Waveform: ({ children }: { children?: React.ReactNode }) => <div data-testid="waveform">{children}</div>,
+}));
 
 const base: ReviewClip = {
   dataset_id: "ds1",
@@ -162,4 +171,88 @@ test("the title shows the original-video times when the clip has them", () => {
   setup({ ...base, orig_start_s: 100, orig_end_s: 105 });
   expect(screen.getByRole("heading", { level: 2 }).textContent).toContain("1:40");
   expect(screen.getByRole("heading", { level: 2 }).textContent).toContain("1:45");
+});
+
+
+// --- trimming (spec 2026-12-03-ytds-review-trim) ---
+
+const trimClip: ReviewClip = { ...base, start_s: 10, end_s: 20, text_final: "এক দুই তিন।" };
+const timed = [
+  { text: "এক", start: 10.2, end: 10.6 },
+  { text: "দুই", start: 11.0, end: 11.4 },
+  { text: "তিন।", start: 12.0, end: 12.5 },
+];
+const length = () => screen.getByText("Length").nextElementSibling!.textContent;
+
+async function cutAtWord(word: string, action: "End here" | "Start here") {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: word }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: action }));
+  });
+}
+
+test("arrow keys move the selected handle; Shift moves further; Esc deselects", async () => {
+  setup(trimClip);
+  expect(length()).toBe("10.0 s");
+  fireEvent.click(screen.getByRole("button", { name: "End handle" }));
+  for (let i = 0; i < 5; i++) await press(document.body, { key: "ArrowLeft" });
+  expect(length()).toBe("9.9 s");
+  await press(document.body, { key: "ArrowLeft", shiftKey: true });
+  expect(length()).toBe("9.8 s");
+  await press(document.body, { key: "Escape" });
+  await press(document.body, { key: "ArrowLeft" });
+  expect(length()).toBe("9.8 s");
+});
+
+test("End here with matching word times trims the text and moves the end handle", async () => {
+  vi.mocked(api.getClipWords).mockResolvedValueOnce({ words: timed });
+  setup(trimClip);
+  await waitFor(() => expect(api.getClipWords).toHaveBeenCalledWith("ds1", "v1_0003"));
+  await cutAtWord("দুই", "End here");
+  expect(screen.getByRole("textbox")).toHaveValue("এক দুই");
+  expect(length()).toBe("1.5 s");
+  expect(screen.queryByText(NO_TIMES_HINT)).toBeNull();
+});
+
+test("End here without matching word times trims only the text and shows the hint", async () => {
+  vi.mocked(api.getClipWords).mockResolvedValueOnce({ words: timed.slice(0, 2) });
+  setup(trimClip);
+  await waitFor(() => expect(api.getClipWords).toHaveBeenCalled());
+  await cutAtWord("দুই", "End here");
+  expect(screen.getByRole("textbox")).toHaveValue("এক দুই");
+  expect(length()).toBe("10.0 s");
+  expect(screen.getByText(NO_TIMES_HINT)).toBeInTheDocument();
+});
+
+test("Save cut sends the bounds and text in one PATCH; Reset sends reset", async () => {
+  vi.mocked(api.getClipWords).mockResolvedValueOnce({ words: timed });
+  vi.mocked(api.patchClip).mockImplementation(async (_d, _id, patch) =>
+    patch.reset
+      ? { ...trimClip }
+      : { ...trimClip, start_s: 10, end_s: 11.5, text_final: "এক দুই", cut_from_start_s: 10, cut_from_end_s: 20,
+          cut_from_text: "এক দুই তিন।" });
+  setup(trimClip);
+  await waitFor(() => expect(api.getClipWords).toHaveBeenCalled());
+  await cutAtWord("দুই", "End here");
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save cut" }));
+  });
+  expect(api.patchClip).toHaveBeenCalledWith("ds1", "v1_0003", { start_s: 10, end_s: 11.5, text_final: "এক দুই" });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+  });
+  expect(api.patchClip).toHaveBeenLastCalledWith("ds1", "v1_0003", { reset: true });
+  expect(screen.getByRole("textbox")).toHaveValue("এক দুই তিন।");
+  expect(length()).toBe("10.0 s");
+});
+
+test("Approve with an unsaved cut sends the bounds with the approval", async () => {
+  vi.mocked(api.getClipWords).mockResolvedValueOnce({ words: timed });
+  const p = setup(trimClip);
+  await waitFor(() => expect(api.getClipWords).toHaveBeenCalled());
+  await cutAtWord("দুই", "End here");
+  await press(document.body, { key: "Enter" });
+  expect(p.onApprove).toHaveBeenCalledWith("এক দুই", { start_s: 10, end_s: 11.5 });
 });

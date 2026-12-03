@@ -118,6 +118,10 @@ export interface Clip {
   text_pick: "a" | "b" | null;
   score_a: number | null;
   score_b: number | null;
+  /** Span and text before the first trim in review; null on untrimmed clips. */
+  cut_from_start_s?: number | null;
+  cut_from_end_s?: number | null;
+  cut_from_text?: string | null;
 }
 
 export interface ReviewClip extends Clip {
@@ -152,6 +156,11 @@ export interface ClipPatch {
   status?: "approved" | "rejected";
   /** Swap to this model text (text_final follows unless given). */
   text_pick?: "a" | "b";
+  /** Trim: new bounds inside the clip's original span. */
+  start_s?: number;
+  end_s?: number;
+  /** Undo the trim: original span and text back. */
+  reset?: boolean;
 }
 
 export interface SplitStats {

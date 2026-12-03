@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { getClipAudio } from "../api";
 
 const BAR_W = 2;
@@ -36,10 +36,14 @@ interface Props {
   /** The clip's <audio> element: drives the playhead and receives seeks. */
   audio: HTMLAudioElement | null;
   height?: number;
+  /** Load the clip's span before any trim (the review card trims inside it). */
+  orig?: boolean;
+  /** Drawn over the waveform (trim handles). */
+  children?: ReactNode;
 }
 
 /** Peaks of the decoded clip drawn on a canvas; the played part is filled with the accent colour. */
-export function Waveform({ datasetId, clipId, audio, height = 64 }: Props) {
+export function Waveform({ datasetId, clipId, audio, height = 64, orig = false, children }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [samples, setSamples] = useState<Float32Array | null>(null);
   const [failed, setFailed] = useState(false);
@@ -56,7 +60,7 @@ export function Waveform({ datasetId, clipId, audio, height = 64 }: Props) {
       return;
     }
     let cancelled = false;
-    getClipAudio(datasetId, clipId)
+    getClipAudio(datasetId, clipId, orig)
       .then(async (buf) => {
         const ctx = new Ctor();
         try {
@@ -74,7 +78,7 @@ export function Waveform({ datasetId, clipId, audio, height = 64 }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [datasetId, clipId]);
+  }, [datasetId, clipId, orig]);
 
   // width follows the container
   useEffect(() => {
@@ -159,6 +163,7 @@ export function Waveform({ datasetId, clipId, audio, height = 64 }: Props) {
       {!samples && (
         <span className="wave__note">{failed ? "Waveform unavailable" : "Loading waveform…"}</span>
       )}
+      {children}
     </div>
   );
 }
