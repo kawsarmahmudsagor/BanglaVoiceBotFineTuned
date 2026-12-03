@@ -90,3 +90,27 @@ test("the clip strip has one tick per clip, capped at 120", () => {
   expect(container.querySelectorAll(".clipstrip__tick").length).toBe(120);
   expect(container.querySelectorAll(".clipstrip__tick--kept").length).toBe(90);
 });
+
+test("ElevenLabs shows one Scribe bar, no Model B, and no local GPU tenant", () => {
+  const v = running({
+    progress: { transcribe_a: { done: 151, total: 1935 } }, currentStage: "transcribe_a",
+    stt: { elevenlabs: true, fallback: false },
+  });
+  render(<PrepareProgress video={v} onRetry={noop} onStop={noop} />);
+  expect(screen.getByRole("progressbar", { name: "ElevenLabs Scribe" })).toBeTruthy();
+  expect(screen.queryByRole("progressbar", { name: /Model B/ })).toBeNull();
+  expect(screen.getByText("151/1935 pieces")).toBeTruthy();
+  expect(screen.getByText("ElevenLabs Scribe (cloud)")).toBeTruthy();
+  const step = screen.getByText("Transcribe").closest("li")!;
+  expect(within(step).getByText("8%")).toBeTruthy(); // the step is Scribe's progress alone, not averaged with B
+});
+
+test("a fallback after ElevenLabs labels the local bars", () => {
+  const v = running({
+    progress: { transcribe_a: { done: 3, total: 40 } }, currentStage: "transcribe_a",
+    stt: { elevenlabs: true, fallback: true },
+  });
+  render(<PrepareProgress video={v} onRetry={noop} onStop={noop} />);
+  expect(screen.getByRole("progressbar", { name: "Model A (local fallback)" })).toBeTruthy();
+  expect(screen.getByRole("progressbar", { name: "Model B (local fallback)" })).toBeTruthy();
+});

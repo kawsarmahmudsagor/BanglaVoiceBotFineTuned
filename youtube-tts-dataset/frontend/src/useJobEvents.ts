@@ -11,6 +11,12 @@ export function toVideoState(v: VideoDetail): VideoState {
 
 const isStage = (s: unknown): s is Stage => STAGES.includes(s as Stage);
 
+/** ElevenLabs once seen stays seen; a local event after it means the local models took over. */
+function nextStt(prev: VideoState["stt"], source: "elevenlabs" | "local"): NonNullable<VideoState["stt"]> {
+  const elevenlabs = Boolean(prev?.elevenlabs) || source === "elevenlabs";
+  return { elevenlabs, fallback: Boolean(prev?.fallback) || (elevenlabs && source === "local") };
+}
+
 /** Applies one WebSocket event to the video list (pure). Events without a known video are ignored. */
 export function applyEvent(videos: VideoState[], e: JobEvent): VideoState[] {
   if (!e.video_id || !videos.some((v) => v.id === e.video_id)) return videos;
@@ -25,6 +31,7 @@ export function applyEvent(videos: VideoState[], e: JobEvent): VideoState[] {
           currentStage: e.stage,
           progress: { ...v.progress, [e.stage]: { done: e.done ?? 0, total: e.total ?? 0 } },
           eta_s: e.eta_s ?? null,
+          stt: e.source ? nextStt(v.stt, e.source) : v.stt,
         };
       case "stage_done": {
         if (!isStage(e.stage)) return v;

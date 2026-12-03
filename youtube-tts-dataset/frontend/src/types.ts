@@ -324,6 +324,8 @@ export interface JobEvent {
   done?: number;
   total?: number;
   eta_s?: number | null;
+  /** transcribe_a/b progress: which STT is working ("elevenlabs" or the "local" models). */
+  source?: "elevenlabs" | "local";
   message?: string | null;
   error?: string;
   summary?: Record<string, unknown>;
@@ -339,6 +341,8 @@ export interface VideoState extends VideoDetail {
   progress: Partial<Record<Stage, StageProgress>>;
   currentStage: Stage | null;
   eta_s: number | null;
+  /** From transcribe progress events: ElevenLabs ran, and the local models then took over (fallback). */
+  stt?: { elevenlabs: boolean; fallback: boolean };
 }
 
 /** A video in GET /api/datasets/{id}/studio/videos. */
