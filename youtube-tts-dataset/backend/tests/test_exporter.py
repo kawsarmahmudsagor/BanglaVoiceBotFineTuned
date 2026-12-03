@@ -180,3 +180,16 @@ def test_curation_models_lists_recorded_model_ids(env):
     assert models["model_a"] == [{"id": "whisper-bn-ft1", "source": "W1"}]
     assert models["model_b"] == [{"id": "qwen3-asr-bn-sayedshaun", "source": "SayedShaun/Qwen3-ASR-0.6B-Bengali"}]
     assert models["separation"] == "htdemucs" and models["vad"] == "silero-vad"
+
+
+def test_trimmed_clip_exports_only_its_span(env):
+    """A trim is mid-speech: the export must not pad past it into the cut-off audio (untrimmed clips keep the pad)."""
+    store, ds, _ = env
+    _add(store, ds, [("approved", "stt", "এক"), ("approved", "stt", "দুই")])
+    store.update_clip(ds, "vid1_0000", start_s=1.5, end_s=3.0, cut_from_start_s=1.0, cut_from_end_s=4.0,
+                      cut_from_text="এক দুই")
+    _, _, out = _run(env)
+    with open(out / "metadata.csv", encoding="utf-8", newline="") as fh:
+        files = {r["text"]: r["file"] for r in csv.DictReader(fh)}
+    assert sf.info(out / files["এক"]).duration == pytest.approx(1.5, abs=0.01)
+    assert sf.info(out / files["দুই"]).duration == pytest.approx(3.3, abs=0.01)

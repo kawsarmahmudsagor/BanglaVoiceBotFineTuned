@@ -256,3 +256,35 @@ test("Approve with an unsaved cut sends the bounds with the approval", async () 
   await press(document.body, { key: "Enter" });
   expect(p.onApprove).toHaveBeenCalledWith("এক দুই", { start_s: 10, end_s: 11.5 });
 });
+
+
+test("a word cut is not autosaved on its own: the original text must reach the server as cut_from_text", async () => {
+  vi.mocked(api.getClipWords).mockResolvedValueOnce({ words: timed.slice(0, 2) });
+  vi.mocked(api.patchClip).mockClear();
+  const p = setup(trimClip);
+  await waitFor(() => expect(api.getClipWords).toHaveBeenCalled());
+  await cutAtWord("দুই", "End here");
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 700));
+  });
+  expect(p.onEdit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "End handle" }));
+  await press(document.body, { key: "ArrowLeft", shiftKey: true });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save cut" }));
+  });
+  expect(api.patchClip).toHaveBeenCalledWith("ds1", "v1_0003", { start_s: 10, end_s: 19.9, text_final: "এক দুই" });
+});
+
+test("leaving the clip with an unsaved cut saves the cut", async () => {
+  vi.mocked(api.getClipWords).mockResolvedValueOnce({ words: timed });
+  vi.mocked(api.patchClip).mockReset().mockResolvedValue({ ...trimClip } as never);
+  const clip = { ...trimClip };
+  const props = { clip, onApprove: vi.fn(), onReject: vi.fn(), onNext: vi.fn(), onPrev: vi.fn(), onEdit: vi.fn() };
+  const { unmount } = render(<ReviewCard {...props} />);
+  await waitFor(() => expect(api.getClipWords).toHaveBeenCalled());
+  await cutAtWord("দুই", "End here");
+  unmount();
+  expect(api.patchClip).toHaveBeenCalledWith("ds1", "v1_0003", { start_s: 10, end_s: 11.5, text_final: "এক দুই" });
+  expect(props.onEdit).not.toHaveBeenCalled();
+});

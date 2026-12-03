@@ -716,3 +716,23 @@ def test_clip_audio_cache_follows_a_moved_span(env):
     _patch(client, ds, {"start_s": 12, "end_s": 19})
     b, _ = sf.read(io.BytesIO(client.get(url).content))
     assert len(a) == len(b) and b[0] > a[0] + 0.02
+
+
+def test_trim_reset_with_other_fields_is_422(env):
+    client, store, *_ = env
+    ds = _trim_clip(store)
+    _patch(client, ds, {"start_s": 11, "end_s": 18})
+    for body in ({"reset": True, "text_pick": "a"}, {"reset": True, "status": "approved"},
+                 {"reset": True, "text_final": "x"}):
+        assert _patch(client, ds, body).status_code == 422, body
+    assert store.get_clip(ds, "vid1_0000")["start_s"] == 11
+
+
+def test_trim_allows_a_millisecond_past_the_edges_and_clamps(env):
+    """The card rounds handle times to 1 ms: an edge at 72.9899375 arrives as 72.99."""
+    client, store, *_ = env
+    ds = _dataset_with_clips(store, [{"start_s": 60.0000625, "end_s": 72.9899375, "text_final": "ক"}])
+    assert _patch(client, ds, {"start_s": 60.0, "end_s": 72.99}).status_code == 200
+    c = store.get_clip(ds, "vid1_0000")
+    assert (c["start_s"], c["end_s"]) == (60.0000625, 72.9899375)
+    assert _patch(client, ds, {"end_s": 72.992}).status_code == 422

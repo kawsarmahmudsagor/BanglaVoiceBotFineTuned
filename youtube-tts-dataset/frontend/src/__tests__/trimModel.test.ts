@@ -41,3 +41,10 @@ test("wordsMatch needs equal, non-zero word counts", () => {
   expect(wordsMatch("এক দুই তিন চার", ws)).toBe(false);
   expect(wordsMatch("", [])).toBe(false);
 });
+
+test("handles never land outside an original edge that is not on a millisecond", () => {
+  const odd = { start: 60.0000625, end: 72.9899375 };
+  expect(nudge({ start: 60.0000625, end: 72.9 }, odd, "end", 0.1).end).toBeLessThanOrEqual(odd.end);
+  expect(nudge({ start: 60.05, end: 72.9899375 }, odd, "start", -0.1).start).toBeGreaterThanOrEqual(odd.start);
+  expect(snapTime([w("a", 72.5, 72.98)], 0, "end", odd)).toBeLessThanOrEqual(odd.end);
+});

@@ -23,8 +23,9 @@ const round = (v: number) => Math.round(v * 1000) / 1000;
 
 /** Move one handle by `delta`, kept inside `orig` and at least MIN_KEEP_S from the other handle. */
 export function nudge(span: Span, orig: Span, which: "start" | "end", delta: number): Span {
-  if (which === "start") return { ...span, start: round(clamp(span.start + delta, orig.start, span.end - MIN_KEEP_S)) };
-  return { ...span, end: round(clamp(span.end + delta, span.start + MIN_KEEP_S, orig.end)) };
+  // round to 1 ms first, then clamp: an original edge need not sit on a millisecond
+  if (which === "start") return { ...span, start: clamp(round(span.start + delta), orig.start, span.end - MIN_KEEP_S) };
+  return { ...span, end: clamp(round(span.end + delta), span.start + MIN_KEEP_S, orig.end) };
 }
 
 /** Place one handle at `t`, with the same limits as `nudge`. */
@@ -53,9 +54,9 @@ export function snapTime(words: TimedWord[], index: number, which: "start" | "en
   if (which === "end") {
     const next = words[index + 1];
     const t = Math.min(word.end + END_PAD_S, next ? Math.max(next.start, word.end) : Infinity);
-    return round(clamp(t, orig.start, orig.end));
+    return clamp(round(t), orig.start, orig.end);
   }
   const prev = words[index - 1];
   const t = Math.max(word.start - START_PAD_S, prev ? Math.min(prev.end, word.start) : -Infinity);
-  return round(clamp(t, orig.start, orig.end));
+  return clamp(round(t), orig.start, orig.end);
 }

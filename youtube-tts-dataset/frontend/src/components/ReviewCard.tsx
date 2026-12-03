@@ -135,6 +135,10 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
   props.current = { onApprove, onReject, onNext, onPrev, onEdit };
   const textRef = useRef(text);
   textRef.current = text;
+  const clipRef = useRef(clip);
+  clipRef.current = clip;
+  const swappedRef = useRef(onSwapped);
+  swappedRef.current = onSwapped;
 
   // trimming (spec 2026-12-03-ytds-review-trim): the waveform shows the original span, the handles the kept part
   const [orig, setOrig] = useState<Span>(() => origOf(clip));
@@ -161,15 +165,25 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
     };
   }, [clip.dataset_id, clip.id]);
 
-  function moveSpan(next: Span) {
-    setSpan(next);
+  /** From here until Save cut, the text is saved only together with the bounds (the server records the
+   * pre-trim text on the first bounds change, so the text must not reach it first). */
+  function markCut() {
+    cutRef.current = true;
     setCutDirty(true);
+    clearTimeout(timer.current);
+    unsaved.current = null;
+  }
+
+  function moveSpan(next: Span) {
+    markCut();
+    setSpan(next);
   }
 
   /** Cut at text word `i`: trims the text, and moves the handle when the text words line up with word times. */
   function cutAt(i: number, which: Handle) {
     const inSpan = words.filter((w) => w.start >= span.start - EPS && w.end <= span.end + EPS);
     const aligned = wordsMatch(text, inSpan);
+    markCut();
     change(cutText(text, i, which));
     setMenu(null);
     setHint(!aligned);
@@ -183,6 +197,7 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
     setOrig(origOf(res));
     setSpan({ start: res.start_s, end: res.end_s });
     setTrimmed(res.cut_from_start_s != null);
+    cutRef.current = false;
     setCutDirty(false);
     setHint(false);
     setSave("idle");
@@ -236,6 +251,7 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
     setText(value);
     setError(null);
     setSave("pending");
+    if (cutRef.current) return; // with an unsaved cut the text goes with Save cut, so the server keeps the original
     unsaved.current = value;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => saveNow(value), SAVE_DEBOUNCE_MS);
@@ -253,6 +269,7 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
         unsaved.current = null;
         const cut = cutRef.current ? { start_s: spanRef.current.start, end_s: spanRef.current.end } : undefined;
         await (cut ? props.current.onApprove(textRef.current, cut) : props.current.onApprove(textRef.current));
+        cutRef.current = false; // saved with the approval: unmount must not send it again
         if (mounted.current) setCutDirty(false);
       } else {
         flush();
@@ -319,7 +336,14 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
     mounted.current = true; // StrictMode runs effects twice
     return () => {
       mounted.current = false;
-      if (unsaved.current !== null) {
+      if (cutRef.current) {
+        // leaving the clip (J/K) with an unsaved cut: save it, text included
+        const body = { start_s: spanRef.current.start, end_s: spanRef.current.end, text_final: textRef.current };
+        void Promise.resolve(patchClip(clipRef.current.dataset_id, clipRef.current.id, body)).then(
+          (r) => r && swappedRef.current?.(r),
+          () => {},
+        );
+      } else if (unsaved.current !== null) {
         clearTimeout(timer.current);
         void Promise.resolve(props.current.onEdit(unsaved.current)).catch(() => {});
       }

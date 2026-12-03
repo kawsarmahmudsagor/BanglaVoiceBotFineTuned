@@ -32,6 +32,7 @@ class ClipPatch(BaseModel):
 
 MIN_KEEP_S = 1.0
 _EPS = 1e-6
+_EDGE_TOL_S = 1e-3  # the card rounds handle times to 1 ms: a handle at the edge may land just outside
 
 
 def original_span(clip: dict) -> tuple[float, float]:
@@ -56,8 +57,9 @@ def _trim_fields(clip: dict, fields: dict) -> dict:
     lo, hi = original_span(clip)
     start = fields.get("start_s", clip["start_s"])
     end = fields.get("end_s", clip["end_s"])
-    if not (lo - _EPS <= start < end <= hi + _EPS):
+    if not (lo - _EDGE_TOL_S <= start < end <= hi + _EDGE_TOL_S):
         raise HTTPException(422, "the cut must stay inside the clip")
+    start, end = max(start, lo), min(end, hi)
     if end - start < MIN_KEEP_S - _EPS:
         raise HTTPException(422, "a clip must keep at least 1 s")
     out = {"start_s": start, "end_s": end}
@@ -115,9 +117,9 @@ def review_queue(dataset_id: str, request: Request, reason: Reason | None = None
 def patch_clip(dataset_id: str, clip_id: str, body: ClipPatch, request: Request) -> dict:
     clip = _clip_or_404(request, dataset_id, clip_id)
     fields = body.model_dump(exclude_none=True)
-    trim = _trim_fields(clip, {k: fields.pop(k) for k in ("reset", "start_s", "end_s") if k in fields})
-    if "text_final" in trim and "text_final" in fields:
+    if fields.get("reset") and len(fields) > 1:
         raise HTTPException(422, "reset cannot be combined with other changes")
+    trim = _trim_fields(clip, {k: fields.pop(k) for k in ("reset", "start_s", "end_s") if k in fields})
     if "text_pick" in fields and "text_final" not in fields:
         fields["text_final"] = clip[f"text_{fields['text_pick']}"] or ""
     text = fields.get("text_final", clip["text_final"]) or ""
