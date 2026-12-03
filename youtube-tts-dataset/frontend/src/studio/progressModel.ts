@@ -59,8 +59,8 @@ export function stepState(v: Stateish, key: StepKey): StepState {
 
 const GPU_TENANT: Partial<Record<Stage, string>> = {
   separate: "Vocal separation model",
-  transcribe_a: "Model A (Qwen)",
-  transcribe_b: "Model B (Whisper)",
+  transcribe_a: "Model A (Whisper)",
+  transcribe_b: "Model B (Qwen)",
   quality: "Quality model",
   punctuate_pieces: "LLM (gemma)",
   punctuate: "LLM (gemma)",

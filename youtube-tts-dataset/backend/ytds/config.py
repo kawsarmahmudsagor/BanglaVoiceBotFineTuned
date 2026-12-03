@@ -28,8 +28,7 @@ class Thresholds(BaseModel):
     # clips ending on a full stop with a shorter pause as unfinished, and the next clip's start as abrupt
     end_pause_s: float = 0.3
     disagree_cer: float = 0.25       # A/B CER above this flags the clip
-    # model B is kept only if it scores more than this higher than A; otherwise A. 0.3: on 31 reviewed clips A was
-    # closer to the reviewed text in 30 (CER 4.2 % vs 12.4 %); at 0.05 a one-word repeat in A flipped a clip to the worse B
+    # model B (Qwen) is kept only if it scores more than this higher than model A (Whisper); otherwise A
     tie_margin: float = 0.3
     demucs_segment_s: float = 7.0
 
@@ -52,8 +51,10 @@ class Settings(BaseModel):
     export_dir: Path = REPO_ROOT / "var" / "import"
     port: int = 8765
     hf_token: str = ""
-    model_a_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors"
-    model_b_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1"
+    # model A: Whisper r-5af3e11f (CT2 export); model B: Qwen3-ASR; whisper_ft1_path: Whisper r-854260e0 (CT2 export)
+    model_a_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-2\modelswhisper-v3-bn-version2"
+    model_b_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors"
+    whisper_ft1_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1"
     elevenlabs_api_keys: str = ""  # ELEVENLABS_API_KEYS: comma-separated, used in turn (spec 2026-12-03 ElevenLabs)
     elevenlabs_model: str = "scribe_v3"  # the most accurate Scribe batch model
 
@@ -98,6 +99,7 @@ def load_settings(
         ("HF_TOKEN", "hf_token"),
         ("MODEL_A_PATH", "model_a_path"),
         ("MODEL_B_PATH", "model_b_path"),
+        ("WHISPER_FT1_PATH", "whisper_ft1_path"),
         ("OLLAMA_HOST_LOCAL", "ollama_host_local"),
         ("LLM_MODEL_LOCAL", "llm_model_local"),
         ("OLLAMA_HOST_VM", "ollama_host_vm"),

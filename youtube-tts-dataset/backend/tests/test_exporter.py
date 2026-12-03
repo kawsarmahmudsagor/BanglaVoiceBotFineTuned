@@ -171,12 +171,12 @@ def test_curation_models_lists_recorded_model_ids(env):
 
     store, ds, tmp = env
     _add(store, ds, [("auto", "stt", "এক")])
-    store.update_video(ds, "vid1", model_a="qwen3-asr-bn-sayedshaun", model_b="whisper-bn-ft1")
+    store.update_video(ds, "vid1", model_a="whisper-bn-ft1", model_b="qwen3-asr-bn-sayedshaun")
     store.add_video(ds, "vid2", "http://x/vid2")  # nothing exported from it
-    store.update_video(ds, "vid2", model_a="qwen3-asr-bn-ft1", model_b="whisper-bn-mozilla")
-    _, _, out = _run(env, settings=Settings(data_dir=tmp, model_b_path="B"))
+    store.update_video(ds, "vid2", model_a="whisper-bn-mozilla", model_b="qwen3-asr-bn-ft1")
+    _, _, out = _run(env, settings=Settings(data_dir=tmp, whisper_ft1_path="W1"))
     models = json.loads((out / "curation.json").read_text(encoding="utf-8"))["models"]
     assert "fallback" not in models
-    assert models["model_a"] == [{"id": "qwen3-asr-bn-sayedshaun", "source": "SayedShaun/Qwen3-ASR-0.6B-Bengali"}]
-    assert models["model_b"] == [{"id": "whisper-bn-ft1", "source": "B"}]
+    assert models["model_a"] == [{"id": "whisper-bn-ft1", "source": "W1"}]
+    assert models["model_b"] == [{"id": "qwen3-asr-bn-sayedshaun", "source": "SayedShaun/Qwen3-ASR-0.6B-Bengali"}]
     assert models["separation"] == "htdemucs" and models["vad"] == "silero-vad"

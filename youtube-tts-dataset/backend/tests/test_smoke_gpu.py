@@ -2,7 +2,7 @@
 - a dashboard video: the smoke URL (tests/data/smoke_url.txt), straight through to done, then exported;
 - a Studio video: a local mp4 made of bn_clip.wav copies, ingested, stopped at awaiting_cut, started with one range.
 
-Also prints (never asserts) the comparison check: per kept clip, model A on the whole clip vs the joined model A
+Also prints (never asserts) the comparison check: per kept clip, model B (Qwen) on the whole clip vs the joined model B
 piece texts, and how fast Ollama's VRAM is freed after the runner's unload call.
 
 Run on the RTX 4060 with: uv run pytest -m gpu -q -s tests/test_smoke_gpu.py
@@ -199,23 +199,23 @@ def test_smoke_dashboard_and_studio(tmp_path):
         for c in kept:
             assert (c["text_final"] or "").strip().endswith(TERMINATORS) or c["flag"] or c["no_punct"], c
 
-    # --- comparison check (report only): model A on the whole clip vs the joined model A piece texts
+    # --- comparison check (report only): model B (Qwen) on the whole clip vs the joined model B piece texts
     from ytds.pipeline.select import _norm, ab_cer
 
     torch.cuda.reset_peak_memory_stats()
     t2 = time.monotonic()
-    model_a = runner.gpu.use("model_a")
+    model_b = runner.gpu.use("model_b")
     rows = []
     for name, ds in (("dashboard", dash), ("studio", studio)):
         for c in stats[name][1]:
             y = load_16k(vocals_path(settings.data_dir, ds, c["video_id"]))
-            whole = model_a([y[int(c["start_s"] * SR):int(c["end_s"] * SR)]])[0]
-            joined = c["text_a"] or ""
+            whole = model_b([y[int(c["start_s"] * SR):int(c["end_s"] * SR)]])[0]
+            joined = c["text_b"] or ""
             rows.append((c["id"], ab_cer(joined, whole), len(_norm(whole)), len(_norm(joined)), whole, joined))
     runner.gpu.release()
     compare_s = time.monotonic() - t2
     compare_torch = torch.cuda.max_memory_allocated()
-    _say("\ncomparison check (CER of joined pieces vs whole clip, model A):")
+    _say("\ncomparison check (CER of joined pieces vs whole clip, model B):")
     for cid, cer, lw, lj, whole, joined in rows:
         _say(f"  {cid} CER {cer:.3f} chars whole {lw} joined {lj}\n    whole:  {whole}\n    joined: {joined}")
     longer = [r[0] for r in rows if r[2] > 1.10 * r[3]]

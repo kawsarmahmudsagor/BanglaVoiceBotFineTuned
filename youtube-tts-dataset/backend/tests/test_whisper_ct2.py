@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
-from ytds.pipeline import whisper_b as wb
+from ytds.pipeline import whisper_ct2 as wb
 
 SR = 16000
 
