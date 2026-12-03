@@ -174,7 +174,7 @@ class StageFns:
     llm_unload: Callable[[Any], None] = field(default=_llm_unload)  # (llm): free the LLM's VRAM
     ingest: Callable[..., dict] = field(default=_ingest_local)  # (src, out_dir, on_progress) -> metadata
     transliterate: Callable[..., list] = field(default=_transliterate)  # (texts, llm, on_progress) -> [(text, failed)]
-    transcribe_el: Callable[..., list] = field(default=_transcribe_el)  # (pieces, vocals_wav, client, on_progress) -> [text|None]
+    transcribe_el: Callable[..., list] = field(default=_transcribe_el)  # (pieces, vocals_wav, client, on_progress) -> [{text, words}|None]
 
     @classmethod
     def default(cls) -> StageFns:

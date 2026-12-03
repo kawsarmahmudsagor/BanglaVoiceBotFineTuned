@@ -1375,3 +1375,49 @@ def test_elevenlabs_short_inner_pause_not_split(env):
     fakes.el_words = lambda vid, p, t: _even_words(vid, p, t, inner_gap=0.1)
     _run(_el_runner(make, store, fakes, text), ds)
     assert len(store.pieces(ds, "v1")) == 12
+
+
+def _inner_end_text(vid, i):
+    return f"{vid} {EL_WORD} শেষ। {BN}" if i % 3 == 1 else f"{vid} {EL_WORD} {BN}"
+
+
+def _check_order(pieces):
+    assert [p["idx"] for p in pieces] == list(range(len(pieces)))
+    assert all(a["end_s"] <= b["start_s"] for a, b in zip(pieces, pieces[1:]))
+
+
+def test_split_mixed_video_interleaves_local_and_scribe_pieces(env):
+    """Credits run out midway: split Scribe parts and local pieces are numbered in time order; model A gets only
+    the local pieces."""
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    fakes.el_words = lambda vid, p, t: _even_words(vid, p, t, inner_gap=0.5)
+    _run(_el_runner(make, store, fakes, lambda vid, i: _inner_end_text(vid, i) if i < 6 else None), ds)
+    pieces = store.pieces(ds, "v1")
+    _check_order(pieces)
+    assert [p["stt_source"] for p in pieces] == ["elevenlabs"] * 8 + [None] * 6  # pieces 1 and 4 were split
+    assert len(fakes.seen["transcribe_a"]) == 6
+
+
+def test_split_pieces_kept_on_retry(env):
+    """transcribe_a fails after the Scribe parts were saved: the retry keeps them as they are."""
+    store, bus, settings, make = env
+    fakes = Fakes(fail={("transcribe_a", "v1"): RuntimeError("model A folder is wrong")})
+    ds = _dataset(store, "v1")
+    sent = []
+    fakes.el_words = lambda vid, p, t: _even_words(vid, p, t, inner_gap=0.5)
+    el = lambda vid, i: (sent.append(i), _inner_end_text(vid, i) if i < 6 else None)[1]  # noqa: E731
+    r = _el_runner(make, store, fakes, el)
+    _run(r, ds)
+    first = [(p["start_s"], p["end_s"], p["text_a"]) for p in store.pieces(ds, "v1") if p["stt_source"]]
+    assert len(first) == 8
+    sent.clear()
+    fakes.fail.clear()
+    r.eleven.available = True
+    r.retry(ds, "v1")
+    assert r.wait_idle(IDLE_S)
+    pieces = store.pieces(ds, "v1")
+    _check_order(pieces)
+    assert [(p["start_s"], p["end_s"], p["text_a"]) for p in pieces if p["stt_source"]] == first
+    assert len(sent) == 6 and _video(store, ds, "v1")["status"] == "done"
