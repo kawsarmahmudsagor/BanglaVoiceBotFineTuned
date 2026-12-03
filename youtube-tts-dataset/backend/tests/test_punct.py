@@ -132,3 +132,57 @@ def test_progress_reaches_total():
     seen = []
     punctuate_in_context([f"শব্দ{i}" for i in range(9)], SentenceLlm(set()), lambda d, t: seen.append((d, t)))
     assert seen[-1] == (9, 9)
+
+
+# --- pause markers (spec 2026-12-03)
+from ytds.pipeline.punct import PAUSE_MARK, strip_pauses
+
+
+def test_guard_ignores_pause_mark():
+    assert words_unchanged("আমি যাই ‖ তুমি", "আমি যাই। ‖ তুমি,")
+
+
+def test_strip_pauses():
+    assert PAUSE_MARK == "‖"
+    assert strip_pauses("আমি যাই। ‖ তুমি ‖") == "আমি যাই। তুমি"
+    assert strip_pauses("যাই।‖তুমি") == "যাই। তুমি"
+
+
+def test_punctuate_strips_marks():
+    out = punctuate("আমি যাই ‖ তুমি এসো ‖", Llm("আমি যাই। ‖ তুমি এসো। ‖"))
+    assert out == ("আমি যাই। তুমি এসো।", False)
+
+
+class Rec:
+    def __init__(self, reply=None):
+        self.seen, self.reply = [], reply
+
+    def __call__(self, text):
+        self.seen.append(text)
+        return (self.reply if self.reply is not None else text), False
+
+
+TEXTS = ["আমি যাই", "তুমি এসো", "সে বসে"]
+
+
+def test_in_context_inserts_marks_after_paused_pieces():
+    rec = Rec()
+    out = punctuate_in_context(TEXTS, rec, pauses=[True, False, True])
+    assert rec.seen == ["আমি যাই ‖ তুমি এসো সে বসে ‖"]
+    assert [t for t, _ in out] == TEXTS
+
+
+def test_in_context_mark_glued_to_word():
+    rec = Rec("আমি যাই।‖ তুমি এসো সে বসে।‖")
+    out = punctuate_in_context(TEXTS, rec, pauses=[True, False, True])
+    assert out == [("আমি যাই।", False), ("তুমি এসো", False), ("সে বসে।", False)]
+
+
+def test_in_context_without_pauses_unchanged():
+    rec = Rec()
+    punctuate_in_context(TEXTS, rec)
+    assert rec.seen == ["আমি যাই তুমি এসো সে বসে"]
+
+
+def test_strip_pauses_keeps_mark_after_removed_pause():
+    assert strip_pauses("আমি যাই ‖ । তুমি , এসো") == "আমি যাই। তুমি, এসো"

@@ -218,3 +218,11 @@ def test_local_only_for_this_machine():
     assert OllamaClient("http://localhost:11434", "gemma4:e4b", None).local
     assert not OllamaClient("http://localhost:11434", "gemma4:31b-cloud", None).local
     assert not OllamaClient("http://10.112.145.130:11434", "gemma4:e4b", None).local
+
+
+def test_punct_prompt_explains_pause_marks():
+    from ytds.llm import PUNCT_SYSTEM
+
+    assert "‖" in PUNCT_SYSTEM
+    assert "..." in PUNCT_SYSTEM and "…" in PUNCT_SYSTEM  # told never to write them
+    assert "same words" in PUNCT_SYSTEM

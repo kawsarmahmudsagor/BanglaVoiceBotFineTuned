@@ -7,7 +7,15 @@ from app.core.text import bn_normalize
 
 from ..llm import PUNCT_SYSTEM, LlmUnavailable
 
-_PUNCT = re.compile(r"[।?!,;:\"'“”‘’()\-—.]")
+PAUSE_MARK = "‖"  # put where the speaker paused (spec 2026-12-03); never stored
+_PUNCT = re.compile(r"[।?!,;:\"'“”‘’()\-—.‖]")
+_SPACE_BEFORE_MARK = re.compile(r"\s+([।?!,;:])")
+
+
+def strip_pauses(text: str) -> str:
+    """The text without pause marks, spaces collapsed and none left before a punctuation mark."""
+    t = " ".join(text.replace(PAUSE_MARK, " ").split())
+    return _SPACE_BEFORE_MARK.sub(r"\1", t)
 
 
 def _words(text: str) -> list[str]:
@@ -29,7 +37,7 @@ def punctuate(text: str, llm) -> tuple[str, bool]:
         return text, True
     if not out or not words_unchanged(text, out):
         return text, True
-    return out, False
+    return strip_pauses(out), False
 
 
 CONTEXT_WINDOW = 5  # pieces punctuated together, so the LLM sees whether a sentence goes on into the next piece
@@ -76,25 +84,33 @@ def _windows(n: int, size: int, edge: int) -> list[tuple[int, int, int, int]]:
 
 
 def punctuate_in_context(texts: list[str], punct, on_progress=None,
-                         size: int = CONTEXT_WINDOW, edge: int = CONTEXT_EDGE) -> list[tuple[str, bool]]:
+                         size: int = CONTEXT_WINDOW, edge: int = CONTEXT_EDGE,
+                         pauses: list[bool] | None = None) -> list[tuple[str, bool]]:
     """Punctuate the consecutive pieces of one recording. `punct(text) -> (text, no_punct)` runs on windows of
     joined pieces, not on each piece alone: a piece is a VAD fragment, and punctuated alone the LLM ends nearly
     every one with a full stop, so mid-sentence piece ends looked like sentence ends to the grouping.
     A rejected window is retried piece by piece, with one context piece on either side, then with only the next
     piece (what decides whether the piece ends a sentence); a piece that still fails keeps its unpunctuated text
-    with no_punct=True, so it never ends a sentence. Returns (text, no_punct) per piece."""
+    with no_punct=True, so it never ends a sentence. `pauses[k]` True puts a pause mark after piece k in the text
+    the LLM sees; returned texts never contain one. Returns (text, no_punct) per piece."""
     out: list[tuple[str, bool] | None] = [None] * len(texts)
     counts = [len(_words(t)) for t in texts]
 
     def attempt(s: int, e: int, own: range) -> bool:
-        joined = " ".join(t.strip() for t in texts[s:e] if t.strip())
-        if not joined:
+        toks: list[str] = []
+        for k in range(s, e):
+            if texts[k].strip():
+                toks.append(texts[k].strip())
+            if pauses and pauses[k] and toks:
+                toks.append(PAUSE_MARK)
+        if not any(counts[s:e]):
             parts = list(texts[s:e])
         else:
-            text, no_punct = punct(joined)
-            parts = None if no_punct else _split_back(text, counts[s:e])
+            text, no_punct = punct(" ".join(toks))
+            parts = None if no_punct else _split_back(text.replace(PAUSE_MARK, f" {PAUSE_MARK} "), counts[s:e])
             if parts is None:
                 return False
+            parts = [strip_pauses(p) for p in parts]
         for k in own:
             out[k] = (parts[k - s] if counts[k] else texts[k], False)
         return True
