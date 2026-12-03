@@ -9,10 +9,11 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from .. import models as model_registry
-from ..config import Settings, Thresholds, llm_target
+from ..config import Settings, Thresholds, elevenlabs_keys, llm_target
 from .. import sysload
 from ..llm import OllamaClient
-from ..store import Store
+from ..pipeline.elevenlabs import ElevenLabsClient
+from ..store import STT_PROVIDERS, Store
 
 router = APIRouter(prefix="/api")
 
@@ -27,6 +28,7 @@ class SettingsUpdate(BaseModel):
     llm_model: str | None = None
     model_a: str | None = None  # transcription option ids (spec 2.2)
     model_b: str | None = None
+    stt_provider: str | None = None  # "local" or "elevenlabs" (spec 2026-12-03 ElevenLabs)
 
 
 def llm_config(store: Store, settings: Settings) -> tuple[str, str]:
@@ -44,7 +46,14 @@ def make_llm(store: Store, settings: Settings, timeout: float = 120.0) -> Ollama
     return OllamaClient(host, model, settings.ollama_api_key or None, timeout=timeout)
 
 
-def stage_models(llm_model: str, store: Store) -> dict:
+def stt_status(request: Request) -> dict:
+    """Provider and ElevenLabs key counts (never the keys): the runner's client, which knows which keys ran out."""
+    runner, settings = request.app.state.runner, request.app.state.settings
+    client = getattr(runner, "eleven", None) or ElevenLabsClient(elevenlabs_keys(settings), settings.elevenlabs_model)
+    return {"provider": request.app.state.store.stt_provider(), **client.status()}
+
+
+def stage_models(llm_model: str, store: Store, stt: dict | None = None) -> dict:
     """Read-only list of the model behind each stage (spec section 4.4); model A/B are the current choices."""
     from dataprep.steps.speakers import MODEL as SPEAKER_MODEL
 
@@ -53,8 +62,14 @@ def stage_models(llm_model: str, store: Store) -> dict:
     ids = _model_ids()
     label = {o.id: o.label for o in model_registry.OPTIONS}
     return {"separate": ids["separation"], "vad": ids["vad"], "dnsmos": DNSMOS_MODEL, "speaker": SPEAKER_MODEL,
-            "model_a": label[model_registry.current(store, "a")],
+            "model_a": _model_a_label(label[model_registry.current(store, "a")], stt),
             "model_b": label[model_registry.current(store, "b")], "llm": llm_model}
+
+
+def _model_a_label(local: str, stt: dict | None) -> str:
+    if stt and stt["provider"] == "elevenlabs":
+        return f"ElevenLabs {stt['model']} (fallback: {local})"
+    return local
 
 
 def transcription_choices(store: Store, settings: Settings) -> dict:
@@ -82,9 +97,10 @@ def _check_model(slot: str, option_id: str, store: Store, settings: Settings) ->
 def _settings_body(request: Request) -> dict:
     store, settings = request.app.state.store, request.app.state.settings
     host, model = llm_config(store, settings)
+    stt = stt_status(request)
     return {"thresholds": store.get_thresholds().model_dump(), "cookies_path": store.get_setting("cookies_path") or "",
-            "llm_host": host, "llm_model": model, "llm_gpu": settings.llm_gpu, "models": stage_models(model, store),
-            "transcription": transcription_choices(store, settings)}
+            "llm_host": host, "llm_model": model, "llm_gpu": settings.llm_gpu, "models": stage_models(model, store, stt),
+            "transcription": transcription_choices(store, settings), "stt": stt}
 
 
 @router.get("/settings")
@@ -102,6 +118,11 @@ def put_settings(body: SettingsUpdate, request: Request) -> dict:
         value = getattr(body, f"model_{slot}")
         if value is not None:
             _check_model(slot, value, store, settings)
+    if body.stt_provider is not None:
+        if body.stt_provider not in STT_PROVIDERS:
+            raise HTTPException(422, f"unknown STT provider: {body.stt_provider}")
+        if body.stt_provider == "elevenlabs" and not elevenlabs_keys(settings):
+            raise HTTPException(422, "no ElevenLabs keys: set ELEVENLABS_API_KEYS in .env and restart")
     if body.thresholds is not None:
         store.set_thresholds(body.thresholds)
     if body.cookies_path is not None:
@@ -122,6 +143,8 @@ def put_settings(body: SettingsUpdate, request: Request) -> dict:
         gpu = getattr(runner, "gpu", None)
         if gpu is not None:  # the next transcribe stage loads the new choice
             gpu.unload(f"model_{slot}")
+    if body.stt_provider is not None:
+        store.set_setting("stt_provider", body.stt_provider)
     return _settings_body(request)
 
 

@@ -36,14 +36,14 @@ def test_max_length_880_lifts_the_224_token_cap(tmp_path):
     from faster_whisper import BatchedInferencePipeline, WhisperModel
 
     from ytds.pipeline.download import download, expand_urls
-    from ytds.pipeline.whisper_b import Window, _decode
+    from ytds.pipeline.whisper_ct2 import Window, _decode
 
     [(vid, url)] = expand_urls(SMOKE_URL)
     download(vid, url, tmp_path, lambda done, total: None)
     audio = load_16k(tmp_path / "audio.wav")[int(WINDOW[0] * SR):int(WINDOW[1] * SR)]
     assert len(audio) == 18 * SR
 
-    path = load_settings().model_b_path
+    path = load_settings().model_a_path
     baseline = _gpu_used_mib()
     t0 = time.monotonic()
     model = WhisperModel(path, device="cuda", compute_type="float16")
@@ -58,7 +58,7 @@ def test_max_length_880_lifts_the_224_token_cap(tmp_path):
         used_880 = _gpu_used_mib()
     finally:
         del pipeline, model
-    print(f"\nmodel B: {path}")
+    print(f"\nmodel A: {path}")
     print(f"max_length 448: {short.tokens} tokens, compression {short.compression:.2f}: {short.text}")
     print(f"max_length 880: {long.tokens} tokens, compression {long.compression:.2f}: {long.text}")
     print(f"load + 2 decodes: {time.monotonic() - t0:.1f} s; nvidia-smi baseline {baseline} MiB, "

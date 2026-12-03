@@ -27,12 +27,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from .config import elevenlabs_keys
 from .gpu import run_with_oom_retry
 from .pipeline import STAGES
+from .pipeline.elevenlabs import ElevenLabsClient
 from .pipeline.group import gaps_after, group_pieces
 from .pipeline.punct import PAUSE_MARK, punctuate_in_context, strip_pauses
 from .pipeline.routing import route
-from .pipeline.select import pick, score, select_clip
+from .pipeline.select import b_side, pick, score, select_clip
 
 GPU_STAGES = ("separate", "transcribe_a", "transcribe_b", "punctuate_pieces", "quality", "punctuate")
 LLM_STAGES = ("punctuate_pieces", "punctuate")  # GPU-thread stages whose GPU tenant is the Ollama model
@@ -49,10 +51,13 @@ log = logging.getLogger(__name__)
 
 _ACTIVE = ("fetching", "queued", "running")  # `fetching` only while download is not done
 _QUALITY_FIELDS = ("dnsmos", "speaker_sim", "drop_reason", "status")
-_PIECE_KEYS = ("idx", "range_idx", "start_s", "end_s", "text_a", "text_b", "b_tokens", "b_compression",
-               "b_retry_failed", "text", "broken", "no_punct")
+_PIECE_KEYS = ("idx", "range_idx", "start_s", "end_s", "stt_source", "text_a", "text_b", "a_tokens", "a_compression",
+               "a_retry_failed", "text", "broken", "no_punct")
 _SELECT_FIELDS = ("text_a", "text_b", "score_a", "score_b", "text_pick", "cer", "flag", "status", "drop_reason")
 _PUNCT_STATUSES = ["auto", "flagged", "needs_review"]
+EL = "elevenlabs"  # pieces.stt_source of a Scribe transcript
+EL_EXHAUSTED = "ElevenLabs credits exhausted: using the local models"
+EL_FAILED = "ElevenLabs failed for part of {video}: using the local models"
 
 
 def kept_text(c: dict) -> str:
@@ -60,20 +65,25 @@ def kept_text(c: dict) -> str:
     return (c["text_b"] if c.get("text_pick") == "b" else c["text_a"]) or ""
 
 
+def _clip_rows(clip: dict, pieces: list[dict]) -> list[dict]:
+    """The clip's unbroken pieces: same range, midpoint inside the clip (as in the select stage)."""
+    return [p for p in pieces if not p["broken"] and p["range_idx"] == clip["range_idx"]
+            and clip["start_s"] <= (p["start_s"] + p["end_s"]) / 2 <= clip["end_s"]]
+
+
 def marked_clip_text(clip: dict, pieces: list[dict], end_pause_s: float) -> str:
     """The clip's machine text as the LLM sees it: its unbroken pieces (same range, midpoint inside the clip, as in
     the select stage), each with the picked model's text, and a pause mark after each piece followed by at least
     end_pause_s of silence. Without pieces (legacy clips): kept_text plus a final mark."""
     gaps = gaps_after(pieces)
-    rows = [p for p in pieces if not p["broken"] and p["range_idx"] == clip["range_idx"]
-            and clip["start_s"] <= (p["start_s"] + p["end_s"]) / 2 <= clip["end_s"]]
+    rows = _clip_rows(clip, pieces)
     if not rows:  # legacy clip: it ends on a pause, so the LLM may still end it with a full stop
         return f"{kept_text(clip)} {PAUSE_MARK}" if kept_text(clip).strip() else kept_text(clip)
-    key = "text_b" if clip.get("text_pick") == "b" else "text_a"
+    text_of = b_side if clip.get("text_pick") == "b" else (lambda p: p["text_a"])
     toks: list[str] = []
     for p in sorted(rows, key=lambda p: p["start_s"]):
-        if (p[key] or "").strip():
-            toks.append(p[key].strip())
+        if (text_of(p) or "").strip():
+            toks.append(text_of(p).strip())
         if toks and gaps[p["idx"]] >= end_pause_s:
             toks.append(PAUSE_MARK)
     return " ".join(toks)
@@ -100,8 +110,9 @@ def vocals_path(data_dir: Path, dataset_id: str, video_id: str) -> Path:
     return video_dir(data_dir, dataset_id, video_id) / "separate" / "vocals.wav"
 
 
-def _transcribe_b(pieces: list[dict], vocals_wav: Path, model, on_progress: Callable[[int, int], None]) -> list[dict]:
-    """Default transcribe_b: the vocals at 16 kHz through the loaded model B (one batched decode of all pieces)."""
+def _transcribe_whisper(pieces: list[dict], vocals_wav: Path, model,
+                        on_progress: Callable[[int, int], None]) -> list[dict]:
+    """Default transcribe_a: the vocals at 16 kHz through the loaded Whisper model A (one batched decode of all pieces)."""
     if not pieces:
         return []
     from .pipeline.audio16k import load_16k
@@ -109,6 +120,14 @@ def _transcribe_b(pieces: list[dict], vocals_wav: Path, model, on_progress: Call
     out = model(load_16k(vocals_wav), pieces)
     on_progress(len(pieces), len(pieces))
     return out
+
+
+def _transcribe_el(pieces: list[dict], vocals_wav: Path, client,
+                   on_progress: Callable[[int, int], None]) -> list[str | None]:
+    """Default transcribe_el: ElevenLabs Scribe over ~5 min chunks; None for pieces it did not transcribe."""
+    from .pipeline.elevenlabs import transcribe_pieces_el
+
+    return transcribe_pieces_el(pieces, vocals_wav, client, on_progress)
 
 
 def _ingest_local(src: Path, out_dir: Path, on_progress: Callable[[int, int], None]) -> dict:
@@ -139,12 +158,13 @@ class StageFns:
     cut: Callable[..., list]            # (audio_wav, out_dir, cuts) -> time map
     separate: Callable[..., None]       # (audio_wav, out_wav, model, segment_s, on_progress)
     pieces: Callable[..., list]         # (vocals_wav, cmap, th) -> [{idx, range_idx, start_s, end_s}]
-    transcribe_a: Callable[..., list]   # (pieces, vocals_wav, model, on_progress) -> [text]
-    transcribe_b: Callable[..., list]   # (pieces, vocals_wav, model, on_progress) -> [{text, tokens, compression, retry_failed}]
+    transcribe_a: Callable[..., list]   # Whisper: (pieces, vocals_wav, model, on_progress) -> [{text, tokens, compression, retry_failed}]
+    transcribe_b: Callable[..., list]   # Qwen: (pieces, vocals_wav, model, on_progress) -> [text]
     quality: Callable[..., list]        # (vocals_wav, clips, th, embedder=) -> clips
     punctuate: Callable[..., tuple]     # (text, llm) -> (text, no_punct)
     llm_unload: Callable[[Any], None] = field(default=_llm_unload)  # (llm): free the LLM's VRAM
     ingest: Callable[..., dict] = field(default=_ingest_local)  # (src, out_dir, on_progress) -> metadata
+    transcribe_el: Callable[..., list] = field(default=_transcribe_el)  # (pieces, vocals_wav, client, on_progress) -> [text|None]
 
     @classmethod
     def default(cls) -> StageFns:
@@ -154,10 +174,10 @@ class StageFns:
         from .pipeline.punct import punctuate
         from .pipeline.quality import quality
         from .pipeline.separate import separate
-        from .pipeline.transcribe import transcribe_pieces_a
+        from .pipeline.transcribe import transcribe_pieces_qwen
 
         return cls(download=download, cut=cut_audio, separate=separate, pieces=pieces,
-                   transcribe_a=transcribe_pieces_a, transcribe_b=_transcribe_b, quality=quality,
+                   transcribe_a=_transcribe_whisper, transcribe_b=transcribe_pieces_qwen, quality=quality,
                    punctuate=punctuate, llm_unload=_llm_unload, ingest=_ingest_local)
 
 
@@ -169,6 +189,8 @@ class JobRunner:
     def __init__(self, store, bus, gpu, llm, settings, stages: StageFns | None = None):
         self.store, self.bus, self.gpu, self.llm, self.settings = store, bus, gpu, llm, settings
         self.stages = stages or StageFns.default()
+        # ElevenLabs Scribe (provider "elevenlabs"): its key state lives here until the app restarts
+        self.eleven = ElevenLabsClient(elevenlabs_keys(settings), settings.elevenlabs_model)
         self._lock = threading.Lock()
         self._cv = threading.Condition(self._lock)
         self._stop = threading.Event()
@@ -557,28 +579,63 @@ class JobRunner:
         self._write_pieces(ds, vid, ps)
 
     def _stage_transcribe_a(self, ds: str, vid: str) -> None:
+        """Slot A. Provider ElevenLabs with a usable key: Scribe text per piece. The pieces it did not transcribe
+        (credits ran out, a chunk failed), or every piece otherwise, go through model A (Whisper): text plus its
+        token count, compression ratio and retry flag."""
         pieces = self.store.pieces(ds, vid)
         if not pieces:
             return  # no speech: do not load model A for nothing
-        model = self.gpu.use("model_a")  # once per stage run: a Settings change mid-stage does not affect it
-        texts = self.stages.transcribe_a(pieces, self._vocals(ds, vid), model, self._progress(ds, vid, "transcribe_a"))
-        if len(texts) != len(pieces):
-            raise RuntimeError(f"model A returned {len(texts)} texts for {len(pieces)} pieces")
-        self._write_pieces(ds, vid, [{**p, "text_a": t} for p, t in zip(pieces, texts)])
-        self.store.update_video(ds, vid, model_a=getattr(model, "option_id", None))
+        provider_el = self.store.stt_provider() == EL
+        # Scribe text from an earlier, failed run of this stage is paid for: kept while the provider is
+        # ElevenLabs (the pieces stage rewrites every piece with stt_source NULL, so a re-segmentation starts clean)
+        rows = [p if provider_el and p["stt_source"] == EL else
+                {**p, "stt_source": None, "text_a": None, "a_tokens": None, "a_compression": None,
+                 "a_retry_failed": 0} for p in pieces]
+        cb = self._progress(ds, vid, "transcribe_a")
+        todo = [r for r in rows if r["stt_source"] != EL]
+        el_used = provider_el and bool(todo) and self.eleven.available
+        if el_used:
+            texts = self.stages.transcribe_el(todo, self._vocals(ds, vid), self.eleven, cb)
+            if len(texts) != len(todo):
+                raise RuntimeError(f"ElevenLabs returned {len(texts)} results for {len(todo)} pieces")
+            for r, t in zip(todo, texts):
+                if t is not None:
+                    r.update(text_a=t, stt_source=EL)
+            self._write_pieces(ds, vid, rows)  # persist the Scribe text before model A can fail
+        local = [r for r in rows if r["stt_source"] != EL]
+        option = None
+        if local:
+            if el_used:
+                msg = EL_EXHAUSTED if not self.eleven.available else EL_FAILED.format(video=vid)
+                self._publish(type="log", dataset_id=ds, video_id=vid, stage="transcribe_a", message=msg)
+            model = self.gpu.use("model_a")  # once per stage run: a Settings change mid-stage does not affect it
+            outs = self.stages.transcribe_a(local, self._vocals(ds, vid), model, cb)
+            if len(outs) != len(local):
+                raise RuntimeError(f"model A returned {len(outs)} results for {len(local)} pieces")
+            for r, o in zip(local, outs):
+                r.update(text_a=o["text"], a_tokens=o["tokens"], a_compression=o["compression"],
+                         a_retry_failed=int(bool(o["retry_failed"])))
+            option = getattr(model, "option_id", None)
+        self._write_pieces(ds, vid, rows)
+        el_id = f"{EL}:{self.eleven.model_id}"
+        model_a = option if len(local) == len(rows) else f"{el_id}+{option}" if local else el_id
+        self.store.update_video(ds, vid, model_a=model_a)
 
     def _stage_transcribe_b(self, ds: str, vid: str) -> None:
+        """Model B (Qwen): text per piece, for the pieces model A transcribed (ElevenLabs pieces have no B)."""
         pieces = self.store.pieces(ds, vid)
-        if not pieces:
-            return
+        local = [p for p in pieces if p["stt_source"] != EL]
+        if not local:
+            if pieces:
+                self._write_pieces(ds, vid, [{**p, "text_b": None} for p in pieces])
+                self.store.update_video(ds, vid, model_b=None)
+            return  # no speech, or all ElevenLabs: do not load model B for nothing
         model = self.gpu.use("model_b")
-        outs = self.stages.transcribe_b(pieces, self._vocals(ds, vid), model, self._progress(ds, vid, "transcribe_b"))
-        if len(outs) != len(pieces):
-            raise RuntimeError(f"model B returned {len(outs)} results for {len(pieces)} pieces")
-        self._write_pieces(ds, vid, [
-            {**p, "text_b": o["text"], "b_tokens": o["tokens"], "b_compression": o["compression"],
-             "b_retry_failed": int(bool(o["retry_failed"]))} for p, o in zip(pieces, outs)
-        ])
+        texts = self.stages.transcribe_b(local, self._vocals(ds, vid), model, self._progress(ds, vid, "transcribe_b"))
+        if len(texts) != len(local):
+            raise RuntimeError(f"model B returned {len(texts)} texts for {len(local)} pieces")
+        by_idx = {p["idx"]: t for p, t in zip(local, texts)}
+        self._write_pieces(ds, vid, [{**p, "text_b": by_idx.get(p["idx"])} for p in pieces])
         self.store.update_video(ds, vid, model_b=getattr(model, "option_id", None))
 
     def _stage_punctuate_pieces(self, ds: str, vid: str) -> None:
@@ -591,15 +648,18 @@ class JobRunner:
         for p in pieces:
             dur = p["end_s"] - p["start_s"]
             a, b = p["text_a"] or "", p["text_b"] or ""
-            b_stats = {"max_compression": p["b_compression"] or 0.0, "retry_failed": bool(p["b_retry_failed"])}
-            kept = a if pick(score(a, dur, th), score(b, dur, th, b_stats), th) == "a" else b
+            if p["stt_source"] == EL:  # Scribe text: one transcript, already punctuated, no LLM
+                out.append({**p, "text": a, "broken": int(route(a, dur, th) == "broken"), "no_punct": 0})
+                continue
+            a_stats = {"max_compression": p["a_compression"] or 0.0, "retry_failed": bool(p["a_retry_failed"])}
+            kept = a if pick(score(a, dur, th, a_stats), score(b, dur, th), th) == "a" else b
             broken = route(a, dur, th) == "broken" and route(b, dur, th) == "broken"
             out.append({**p, "text": kept, "broken": int(broken), "no_punct": 0})
         # Pieces are punctuated in context (runs of consecutive unbroken pieces of one range), so that a
         # full stop marks a real sentence end and not just the end of a VAD fragment.
         runs: list[list[dict]] = []
-        for p in out:
-            if p["broken"]:
+        for p in out:  # an ElevenLabs piece (no LLM) breaks a run like a broken one
+            if p["broken"] or p["stt_source"] == EL:
                 continue
             if runs and runs[-1][-1]["range_idx"] == p["range_idx"] and runs[-1][-1]["idx"] + 1 == p["idx"]:
                 runs[-1].append(p)
@@ -686,9 +746,13 @@ class JobRunner:
         th = self.store.get_thresholds()
         pieces = self.store.pieces(ds, vid)
         for i, c in enumerate(clips, 1):
-            text, no_punct = self.stages.punctuate(marked_clip_text(c, pieces, th.end_pause_s), self.llm)
-            # no punctuation: keep the exact machine text, so _machine_text (Retry LLM, reviews) still matches
-            text = kept_text(c) if no_punct else strip_pauses(text)
+            rows = _clip_rows(c, pieces)
+            if rows and all(p["stt_source"] == EL for p in rows):
+                text, no_punct = kept_text(c), False  # Scribe punctuation: no LLM
+            else:
+                text, no_punct = self.stages.punctuate(marked_clip_text(c, pieces, th.end_pause_s), self.llm)
+                # no punctuation: keep the exact machine text, so _machine_text (Retry LLM, reviews) still matches
+                text = kept_text(c) if no_punct else strip_pauses(text)
             extra = {}
             if text.rstrip().endswith(("...", "…")) and not c["flag"]:
                 extra["flag"] = "incomplete_sentence"  # the LLM heard no end: the text trails off

@@ -42,8 +42,11 @@ Open a new terminal after installing so PATH is refreshed. Optional settings go 
 | `YTDS_EXPORT_DIR` | `<repo>/var/import` | Default export root. |
 | `YTDS_PORT` | `8765` | Backend port. |
 | `HF_TOKEN` | empty | Only if a Hugging Face download needs it. |
-| `MODEL_A_PATH` | `C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors` | Model A: Qwen3-ASR 0.6B Bengali.AI 200h fine-tune (HF safetensors folder, or an HF repo id). |
-| `MODEL_B_PATH` | `C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1` | Model B: Whisper large-v3-turbo-bn fine-tune `r-854260e0`, CTranslate2 export (`model.bin`, `config.json`, `tokenizer.json`, `vocabulary.json`, `preprocessor_config.json`), or an HF repo id. |
+| `MODEL_A_PATH` | `C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-2\modelswhisper-v3-bn-version2` | Model A (preferred): Whisper large-v3-turbo-bn fine-tune `r-5af3e11f` (OpenSLR 53, continued from `r-854260e0`), CTranslate2 export (`model.bin`, `config.json`, `tokenizer.json`, `vocabulary.json`, `preprocessor_config.json`), or an HF repo id. |
+| `MODEL_B_PATH` | `C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors` | Model B: Qwen3-ASR 0.6B Bengali.AI 200h fine-tune (HF safetensors folder, or an HF repo id). |
+| `WHISPER_FT1_PATH` | `C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1` | The earlier Whisper fine-tune `r-854260e0` (CT2 export), a model A option on the Settings page. |
+| `ELEVENLABS_API_KEYS` | empty | Comma-separated ElevenLabs API keys for the ElevenLabs STT provider, used in turn. Never commit them. |
+| `ELEVENLABS_MODEL` | `scribe_v3` | The ElevenLabs batch speech-to-text model. |
 
 The LLM host and model can also be changed on the Settings page ("Test connection" checks them).
 
@@ -53,15 +56,35 @@ The Settings page has a **Transcription models** section with two dropdowns:
 
 | Dropdown | Option | Source |
 |---|---|---|
-| Model A | Qwen3-ASR 0.6B — Bengali.AI 200h fine-tune (default) | `MODEL_A_PATH` |
-| Model A | Qwen3-ASR 0.6B Bengali (SayedShaun, the earlier model) | HF `SayedShaun/Qwen3-ASR-0.6B-Bengali` |
-| Model B | Whisper large-v3-turbo-bn — Bengali.AI 200h fine-tune (default) | `MODEL_B_PATH` |
-| Model B | Whisper large-v3-turbo-bn (mozilla-ai, the earlier model B) | HF `mozilla-ai/whisper-large-v3-turbo-bn`, converted to CT2 float16 once into `<data_dir>/models/` |
+| Model A | Whisper large-v3-turbo-bn — OpenSLR 53 fine-tune `r-5af3e11f` (default) | `MODEL_A_PATH` |
+| Model A | Whisper large-v3-turbo-bn — Bengali.AI 200h fine-tune `r-854260e0` | `WHISPER_FT1_PATH` |
+| Model A | Whisper large-v3-turbo-bn (mozilla-ai) | HF `mozilla-ai/whisper-large-v3-turbo-bn`, converted to CT2 float16 once into `<data_dir>/models/` |
+| Model B | Qwen3-ASR 0.6B — Bengali.AI 200h fine-tune (default) | `MODEL_B_PATH` |
+| Model B | Qwen3-ASR 0.6B Bengali (SayedShaun) | HF `SayedShaun/Qwen3-ASR-0.6B-Bengali` |
+
+Model A is preferred: model B's text is kept only when it scores more than `tie_margin` higher. Until
+2026-12-01 model A was Qwen and model B Whisper; the first start after that change swaps the stored A/B texts,
+scores, picks and model ids of existing videos (legacy clips without a pick keep `text_a`).
 
 A local option whose folder is missing is shown disabled with the path it expected, and **Start processing**
 refuses with that path. A change takes effect from the next `transcribe_a` / `transcribe_b` run; a stage
 already running finishes with the model it started with. Each video records the option ids that transcribed
 it, and `curation.json` lists them.
+
+### STT model provider (Settings page)
+
+Above the model dropdowns, **STT model provider** picks **Local models** (model A + model B, as above) or
+**ElevenLabs** (disabled when `ELEVENLABS_API_KEYS` is empty).
+
+With ElevenLabs, `transcribe_a` sends the vocals to Scribe in ~5 min chunks cut at pauses and maps the words
+back to pieces by timestamp. Each piece gets one transcript, stored as text A with `pieces.stt_source=elevenlabs`.
+There is no model B, no A/B comparison and no `disagree` flag. Scribe's punctuation is kept, so the LLM steps
+skip those pieces and clips. The pause rule (`end_pause_s`) still decides clip ends.
+
+A key that runs out of credits is skipped, and the next key retries the same chunk. When every key is out, or a
+chunk fails after retries, the remaining pieces go through the local models A and B as usual. The run then logs
+"ElevenLabs credits exhausted: using the local models". Key state is kept until restart. The hint under the
+dropdown shows the key count and how many are out of credits; the keys themselves are never shown or logged.
 
 ### When the LLM is down
 
@@ -161,8 +184,8 @@ outputs are written, so a restart resumes where it stopped.
 | 2 | cut | Drops the Studio's deleted ranges and joins the rest with no gap (whole file for dashboard videos); writes the time map | CPU |
 | 3 | separate | Demucs `htdemucs` vocals stem, 7 s segments (halved on OOM) | GPU |
 | 4 | pieces | Silero VAD into speech pieces ≤ `piece_max_s` (10 s), split at pauses ≥ `piece_gap_s`, or at the quietest 20 ms frame | CPU |
-| 5 | transcribe_a | Model A (Qwen3-ASR, bf16) on every piece, batched | GPU |
-| 6 | transcribe_b | Model B (Whisper turbo-bn, CT2 float16) on every piece: `max_length=880`, batched decode, ≤5 s retry of windows that look cut | GPU |
+| 5 | transcribe_a | Model A (Whisper turbo-bn, CT2 float16) on every piece: `max_length=880`, batched decode, ≤5 s retry of windows that look cut | GPU |
+| 6 | transcribe_b | Model B (Qwen3-ASR, bf16) on every piece, batched | GPU |
 | 7 | punctuate_pieces | Per piece keep the better of the A/B texts; LLM punctuation in context (5 consecutive pieces per call, so a full stop only lands where a sentence really ends, not at every VAD fragment end), rejected if any word changes | GPU thread + LLM |
 | 8 | group | Builds 15–25 s clips that end on a sentence (rules below) | CPU |
 | 9 | quality | DNSMOS P.835 OVRL (drop < 3.0); ECAPA speaker similarity to the video centroid (drop < 0.60) | CPU / GPU |
@@ -199,7 +222,7 @@ A transcript is **broken** when any check fails; its score is 0:
 | loop | one word repeated `max_word_repeat` times in a row |
 
 Otherwise the score starts at 1.0 and loses the non-Bangla share, 0.1 per word repeat above 2, up to 0.3 for a
-speaking rate outside 8–20 chars/s, and (model B) 0.3 for a compression ratio > 2.4 or 0.2 for a failed retry.
+speaking rate outside 8–20 chars/s, and (model A, Whisper) 0.3 for a compression ratio > 2.4 or 0.2 for a failed retry.
 
 **Translation is removed.** The English STT + LLM translation fallback and its `whisper_translate` model are
 gone: a clip whose two transcripts are both broken is dropped with `drop_reason=bad_stt` (still playable
@@ -270,7 +293,7 @@ that allows commercial use, so YouTube-derived data can be filtered out of anyth
 cd youtube-tts-dataset\backend
 uv run pytest                                          # unit + API tests (gpu/network skipped)
 $env:PYTHONUTF8 = "1"                                  # Bangla in the -s output
-uv run pytest -m gpu -q -s tests/test_whisper_gpu.py   # model B token cap (P1), ~10 s
+uv run pytest -m gpu -q -s tests/test_whisper_gpu.py   # model A token cap (P1), ~10 s
 uv run pytest -m gpu -q -s tests/test_smoke_gpu.py     # whole pipeline on the GPU, ~5.5 min
 cd ..\frontend
 npm test
@@ -279,7 +302,7 @@ npm run typecheck
 
 Run the GPU tests one at a time. Both need network (YouTube) and the local Ollama with `gemma4:e4b`.
 
-- `test_whisper_gpu.py` decodes an 18 s window of the smoke video (100–118 s) with model B: 224 tokens (the
+- `test_whisper_gpu.py` decodes an 18 s window of the smoke video (100–118 s) with model A (Whisper): 224 tokens (the
   cap) with `max_length=448`, more than 224 and under 440 with 880. (Copies of `bn_clip.wav` cannot be used:
   the fine-tune ends the decode after one sentence, 121 tokens however many copies.)
 - `test_smoke_gpu.py` runs the real runner on two videos at once: the 123 s video in
@@ -287,9 +310,9 @@ Run the GPU tests one at a time. Both need network (YouTube) and the local Ollam
   Studio upload, started with one keep range (2–64 s). It checks the clip rules (every kept clip 5–25 s, at least
   half 15–25 s, each ends on a sentence or carries a flag or `no_punct`), exports the dashboard dataset
   (`metadata.csv`, `validate_audio`) and peak VRAM. It also prints, without asserting, the comparison check
-  (model A on each whole clip vs its joined piece texts) and how fast Ollama frees its VRAM after the unload.
+  (model B, Qwen, on each whole clip vs its joined piece texts) and how fast Ollama frees its VRAM after the unload.
 
-### GPU test results (RTX 4060 8 GB, 2026-11-27)
+### GPU test results (RTX 4060 8 GB, 2026-11-27; then model A was Qwen and model B Whisper)
 
 | Measure | Value |
 |---|---|

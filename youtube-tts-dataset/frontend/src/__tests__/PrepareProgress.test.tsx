@@ -46,7 +46,7 @@ test("stats show pieces, kept, dropped, GPU tenant and ETA", () => {
   expect(within(stats).getByText("184")).toBeTruthy();
   expect(within(stats).getByText("31")).toBeTruthy();
   expect(within(stats).getByText("4")).toBeTruthy();
-  expect(screen.getByText("Model B (Whisper)")).toBeTruthy();
+  expect(screen.getByText("Model B (Qwen)")).toBeTruthy();
   expect(screen.getByText("6:40")).toBeTruthy();
 });
 

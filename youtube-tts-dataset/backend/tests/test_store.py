@@ -296,3 +296,67 @@ def test_threshold_migration_v2_runs_once(tmp_path):
     s.set_thresholds(Thresholds(clip_min_s=15.0, clip_max_s=25.0))
     t = Store(path).get_thresholds()
     assert (t.clip_min_s, t.clip_max_s) == (15.0, 25.0)
+
+
+def test_pieces_gain_stt_source(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "p.db"
+    db = sqlite3.connect(str(path))
+    db.execute("CREATE TABLE pieces(dataset_id TEXT, video_id TEXT, idx INTEGER, range_idx INTEGER, start_s REAL, "
+               "end_s REAL, text_a TEXT, text_b TEXT, a_tokens INTEGER, a_compression REAL, "
+               "a_retry_failed INTEGER DEFAULT 0, text TEXT, broken INTEGER DEFAULT 0, no_punct INTEGER DEFAULT 0, "
+               "PRIMARY KEY(dataset_id, video_id, idx))")
+    db.commit()
+    db.close()
+    s = Store(path)
+    ds = s.create_dataset("d", "spk")
+    s.add_video(ds, "v1", "u")
+    s.replace_pieces(ds, "v1", [{"idx": 0, "range_idx": 0, "start_s": 0.0, "end_s": 1.0}])
+    s.update_piece(ds, "v1", 0, stt_source="elevenlabs")
+    assert s.pieces(ds, "v1")[0]["stt_source"] == "elevenlabs"
+
+
+def test_stt_provider_default_and_unknown(store):
+    assert store.stt_provider() == "local"
+    store.set_setting("stt_provider", "elevenlabs")
+    assert store.stt_provider() == "elevenlabs"
+    store.set_setting("stt_provider", "bogus")
+    assert store.stt_provider() == "local"
+
+
+def test_old_ab_layout_is_swapped_once(tmp_path):
+    """Model A was Qwen and B Whisper (b_* stats); now A is Whisper and B Qwen. The data is swapped on first open."""
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    Store(path)._db.close()
+    db = sqlite3.connect(path)
+    for col in ("tokens", "compression", "retry_failed"):
+        db.execute(f"ALTER TABLE pieces RENAME COLUMN a_{col} TO b_{col}")
+    db.execute("INSERT INTO pieces(dataset_id, video_id, idx, text_a, text_b, b_tokens, b_compression, b_retry_failed) "
+               "VALUES ('d', 'v', 0, 'qwen', 'whisper', 7, 2.5, 1)")
+    db.execute("INSERT INTO clips(dataset_id, id, text_a, text_b, score_a, score_b, text_pick) "
+               "VALUES ('d', 'c1', 'qwen', 'whisper', 0.9, 0.4, 'a')")
+    db.execute("INSERT INTO clips(dataset_id, id, text_a, text_b, text_pick) VALUES ('d', 'legacy', 'only', NULL, NULL)")
+    db.execute("INSERT INTO videos(dataset_id, id, model_a, model_b) VALUES ('d', 'v', 'qwen3-asr-bn-ft1', 'whisper-bn-ft1')")
+    db.execute("INSERT INTO stages VALUES ('d', 'v', 'transcribe_a', 1, 0), ('d', 'v', 'transcribe_b', 0, 0)")
+    db.execute("INSERT INTO settings VALUES ('model_a', 'qwen3-asr-bn-sayedshaun'), ('model_b', 'whisper-bn-mozilla')")
+    db.commit()
+    db.close()
+
+    for _ in range(2):  # the second open must not swap back
+        s = Store(path)
+        p = s.pieces("d", "v")[0]
+        assert (p["text_a"], p["text_b"], p["a_tokens"], p["a_compression"], p["a_retry_failed"]) == \
+            ("whisper", "qwen", 7, 2.5, 1)
+        clips = {c["id"]: c for c in s.clips("d")}
+        c1 = clips["c1"]
+        assert (c1["text_a"], c1["text_b"], c1["score_a"], c1["score_b"], c1["text_pick"]) == \
+            ("whisper", "qwen", 0.4, 0.9, "b")
+        assert (clips["legacy"]["text_a"], clips["legacy"]["text_pick"]) == ("only", None)
+        v = s.list_videos("d")[0]
+        assert (v["model_a"], v["model_b"]) == ("whisper-bn-ft1", "qwen3-asr-bn-ft1")
+        assert (s.stage_done("d", "v", "transcribe_a"), s.stage_done("d", "v", "transcribe_b")) == (False, True)
+        assert (s.get_setting("model_a"), s.get_setting("model_b")) == ("whisper-bn-mozilla", "qwen3-asr-bn-sayedshaun")
+        s._db.close()

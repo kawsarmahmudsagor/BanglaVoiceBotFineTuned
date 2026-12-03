@@ -27,17 +27,20 @@ class ModelOption:
     repo: str | None = None     # fixed HF repo id
 
 
+# Model A is Whisper (CT2, with compression / retry stats), model B is Qwen3-ASR. A is preferred: B's text is
+# kept only when it scores more than tie_margin higher.
 OPTIONS: list[ModelOption] = [
-    ModelOption("qwen3-asr-bn-ft1", "a", "Qwen3-ASR 0.6B — Bengali.AI 200h fine-tune", setting="model_a_path"),
-    ModelOption("qwen3-asr-bn-sayedshaun", "a", "Qwen3-ASR 0.6B Bengali (SayedShaun, current model)",
-                repo=SAYEDSHAUN_REPO),
-    ModelOption("whisper-bn-ft1", "b", "Whisper large-v3-turbo-bn — Bengali.AI 200h fine-tune (r-854260e0)",
-                setting="model_b_path"),
-    ModelOption("whisper-bn-mozilla", "b", "Whisper large-v3-turbo-bn (mozilla-ai, the earlier model B)",
-                repo=MOZILLA_REPO),
+    ModelOption("whisper-bn-ft2", "a",
+                "Whisper large-v3-turbo-bn — OpenSLR 53 fine-tune, continued from r-854260e0 (r-5af3e11f)",
+                setting="model_a_path"),
+    ModelOption("whisper-bn-ft1", "a", "Whisper large-v3-turbo-bn — Bengali.AI 200h fine-tune (r-854260e0)",
+                setting="whisper_ft1_path"),
+    ModelOption("whisper-bn-mozilla", "a", "Whisper large-v3-turbo-bn (mozilla-ai)", repo=MOZILLA_REPO),
+    ModelOption("qwen3-asr-bn-ft1", "b", "Qwen3-ASR 0.6B — Bengali.AI 200h fine-tune", setting="model_b_path"),
+    ModelOption("qwen3-asr-bn-sayedshaun", "b", "Qwen3-ASR 0.6B Bengali (SayedShaun)", repo=SAYEDSHAUN_REPO),
 ]
 BY_ID = {o.id: o for o in OPTIONS}
-DEFAULTS: dict[str, str] = {"a": "qwen3-asr-bn-ft1", "b": "whisper-bn-ft1"}
+DEFAULTS: dict[str, str] = {"a": "whisper-bn-ft2", "b": "qwen3-asr-bn-ft1"}
 
 
 def options(slot: Slot) -> list[ModelOption]:
@@ -95,8 +98,8 @@ def current(store, slot: Slot) -> str:
     return o.id if o and o.slot == slot else DEFAULTS[slot]
 
 
-class WhisperB:
-    """The cached model B object: `__call__(audio16k, pieces) -> [{text, tokens, compression, retry_failed}]`."""
+class LoadedWhisper:
+    """The cached model A object: `__call__(audio16k, pieces) -> [{text, tokens, compression, retry_failed}]`."""
 
     def __init__(self, decode: Callable, option_id: str):
         self._decode, self.option_id = decode, option_id
@@ -113,13 +116,13 @@ def loader(slot: Slot, store, settings: Settings) -> Callable[[], Any]:
         option_id = current(store, slot)
         path = resolve(option_id, settings)
         if slot == "a":
-            from .pipeline import transcribe
+            from .pipeline import whisper_ct2
 
-            model = transcribe.load_model_a(path)
-            model.option_id = option_id
-            return model
-        from .pipeline import whisper_b
+            return LoadedWhisper(whisper_ct2.load_whisper(path), option_id)
+        from .pipeline import transcribe
 
-        return WhisperB(whisper_b.load_whisper(path), option_id)
+        model = transcribe.load_qwen(path)
+        model.option_id = option_id
+        return model
 
     return load

@@ -255,6 +255,18 @@ export interface AppSettings {
   llm_gpu: string;
   models: StageModels;
   transcription: { a: ModelSlotInfo; b: ModelSlotInfo };
+  stt: SttStatus;
+}
+
+export type SttProvider = "local" | "elevenlabs";
+
+/** STT provider and ElevenLabs key counts (the keys themselves never leave the server). */
+export interface SttStatus {
+  provider: SttProvider;
+  keys: number;
+  exhausted: number;
+  dead: number;
+  model: string;
 }
 
 export interface SettingsUpdate {
@@ -265,6 +277,7 @@ export interface SettingsUpdate {
   llm_model?: string;
   model_a?: string;
   model_b?: string;
+  stt_provider?: SttProvider;
 }
 
 export interface LlmTestResult {

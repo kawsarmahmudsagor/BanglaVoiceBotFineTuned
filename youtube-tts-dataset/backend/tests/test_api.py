@@ -462,29 +462,29 @@ def test_settings_lists_stage_models(env):
     assert set(models) == {"separate", "vad", "dnsmos", "speaker", "model_a", "model_b", "llm"}
     assert "translate" not in models
     assert models["separate"] == "htdemucs" and models["llm"] == "m3"
-    assert models["model_a"].startswith("Qwen3-ASR 0.6B") and models["model_b"].startswith("Whisper")
+    assert models["model_a"].startswith("Whisper") and models["model_b"].startswith("Qwen3-ASR 0.6B")
 
 
 def test_settings_transcription_choices(env, tmp_path):
     client, store, _, runner, _ = env
     body = client.get("/api/settings").json()
     tr = body["transcription"]
-    assert tr["a"]["current"] == "qwen3-asr-bn-ft1" and tr["b"]["current"] == "whisper-bn-ft1"
+    assert tr["a"]["current"] == "whisper-bn-ft2" and tr["b"]["current"] == "qwen3-asr-bn-ft1"
     opts = tr["a"]["options"] + tr["b"]["options"]
-    assert len(opts) == 4
+    assert len(opts) == 5
     assert all(set(o) == {"id", "label", "available", "expected"} for o in opts)
     moz = next(o for o in opts if o["id"] == "whisper-bn-mozilla")
     assert moz["available"] is True and moz["expected"] == "mozilla-ai/whisper-large-v3-turbo-bn"
 
-    r = client.put("/api/settings", json={"model_b": "whisper-bn-mozilla"})
+    r = client.put("/api/settings", json={"model_a": "whisper-bn-mozilla"})
     assert r.status_code == 200
-    assert r.json()["transcription"]["b"]["current"] == "whisper-bn-mozilla"
-    assert store.get_setting("model_b") == "whisper-bn-mozilla"
-    assert runner.gpu.unloaded == ["model_b"]
+    assert r.json()["transcription"]["a"]["current"] == "whisper-bn-mozilla"
+    assert store.get_setting("model_a") == "whisper-bn-mozilla"
+    assert runner.gpu.unloaded == ["model_a"]
 
-    assert client.put("/api/settings", json={"model_a": "whisper-bn-ft1"}).status_code == 422
-    assert client.put("/api/settings", json={"model_b": "nope"}).status_code == 422
-    assert store.get_setting("model_a") is None and runner.gpu.unloaded == ["model_b"]
+    assert client.put("/api/settings", json={"model_b": "whisper-bn-ft1"}).status_code == 422
+    assert client.put("/api/settings", json={"model_a": "nope"}).status_code == 422
+    assert store.get_setting("model_b") is None and runner.gpu.unloaded == ["model_a"]
 
 
 def test_settings_rejects_unavailable_local_model(tmp_path, monkeypatch):
@@ -495,9 +495,9 @@ def test_settings_rejects_unavailable_local_model(tmp_path, monkeypatch):
     app = create_app(settings, runner=runner, store=Store(tmp_path / "ytds.db"), bus=EventBus())
     with TestClient(app) as client:
         a = client.get("/api/settings").json()["transcription"]["a"]["options"][0]
-        assert a == {"id": "qwen3-asr-bn-ft1", "label": a["label"], "available": False, "expected": missing}
-        client.put("/api/settings", json={"model_a": "qwen3-asr-bn-sayedshaun"})
-        r = client.put("/api/settings", json={"model_a": "qwen3-asr-bn-ft1"})
+        assert a == {"id": "whisper-bn-ft2", "label": a["label"], "available": False, "expected": missing}
+        client.put("/api/settings", json={"model_a": "whisper-bn-mozilla"})
+        r = client.put("/api/settings", json={"model_a": "whisper-bn-ft2"})
         assert r.status_code == 422 and missing in r.json()["detail"]
         assert runner.gpu.unloaded == ["model_a"]
 
@@ -548,11 +548,11 @@ def test_settings_resending_current_unavailable_model_is_accepted(tmp_path, monk
     with TestClient(app) as client:
         body = client.get("/api/settings").json()
         body["thresholds"]["clip_min_s"] = 14.0
-        r = client.put("/api/settings", json={"thresholds": body["thresholds"], "model_a": "qwen3-asr-bn-ft1"})
+        r = client.put("/api/settings", json={"thresholds": body["thresholds"], "model_a": "whisper-bn-ft2"})
         assert r.status_code == 200
         assert store.get_thresholds().clip_min_s == 14.0
         assert runner.gpu.unloaded == []
-        assert client.put("/api/settings", json={"model_a": "whisper-bn-ft1"}).status_code == 422
+        assert client.put("/api/settings", json={"model_a": "qwen3-asr-bn-ft1"}).status_code == 422
 
 
 def test_create_empty_dataset_needs_allow_empty(env):
@@ -565,3 +565,48 @@ def test_create_empty_dataset_needs_allow_empty(env):
     assert store.get_dataset(body["dataset_id"])["name"] == "spk"
     assert store.list_videos(body["dataset_id"]) == []
     assert ("enqueue", body["dataset_id"]) not in runner.calls
+
+
+# STT provider (spec 2026-12-03 ElevenLabs §6)
+KEYS = "sk_alpha111,sk_beta222,sk_gamma333"
+
+
+def _keyed_client(tmp_path, monkeypatch, keys=KEYS):
+    monkeypatch.setattr("ytds.api.settings.OllamaClient", FakeLlm)
+    settings = Settings(data_dir=tmp_path / "var", elevenlabs_api_keys=keys)
+    store = Store(tmp_path / "ytds.db")
+    return TestClient(create_app(settings, runner=FakeRunner(), store=store, bus=EventBus())), store
+
+
+def test_settings_stt_block(tmp_path, monkeypatch):
+    client, _ = _keyed_client(tmp_path, monkeypatch)
+    with client:
+        r = client.get("/api/settings")
+        assert r.json()["stt"] == {"provider": "local", "keys": 3, "exhausted": 0, "dead": 0, "model": "scribe_v3"}
+        assert not any(k in r.text for k in KEYS.split(","))
+
+
+def test_put_stt_provider_requires_keys(env, tmp_path, monkeypatch):
+    client, store = env[0], env[1]
+    assert client.put("/api/settings", json={"stt_provider": "elevenlabs"}).status_code == 422
+    assert store.stt_provider() == "local"
+    keyed, kstore = _keyed_client(tmp_path / "k", monkeypatch)
+    with keyed:
+        r = keyed.put("/api/settings", json={"stt_provider": "elevenlabs"})
+        assert r.status_code == 200 and r.json()["stt"]["provider"] == "elevenlabs"
+        assert kstore.stt_provider() == "elevenlabs"
+        assert not any(k in r.text for k in KEYS.split(","))
+
+
+def test_put_stt_provider_rejects_unknown(env):
+    client, store = env[0], env[1]
+    assert client.put("/api/settings", json={"stt_provider": "openai"}).status_code == 422
+    assert store.get_setting("stt_provider") is None
+
+
+def test_stage_models_elevenlabs_label(tmp_path, monkeypatch):
+    client, _ = _keyed_client(tmp_path, monkeypatch)
+    with client:
+        client.put("/api/settings", json={"stt_provider": "elevenlabs"})
+        a = client.get("/api/settings").json()["models"]["model_a"]
+        assert a.startswith("ElevenLabs scribe_v3 (fallback: Whisper")

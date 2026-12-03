@@ -33,9 +33,10 @@ CLIP_COLS = (
     "flag", "text_pick", "score_a", "score_b", "range_idx",
 )
 PIECE_COLS = (
-    "range_idx", "start_s", "end_s", "text_a", "text_b", "b_tokens", "b_compression", "b_retry_failed",
-    "text", "broken", "no_punct",
+    "range_idx", "start_s", "end_s", "text_a", "text_b", "a_tokens", "a_compression", "a_retry_failed",
+    "text", "broken", "no_punct", "stt_source",
 )
+STT_PROVIDERS = ("local", "elevenlabs")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS datasets(
@@ -57,8 +58,8 @@ CREATE TABLE IF NOT EXISTS clips(
   PRIMARY KEY(dataset_id, id));
 CREATE TABLE IF NOT EXISTS pieces(
   dataset_id TEXT, video_id TEXT, idx INTEGER, range_idx INTEGER, start_s REAL, end_s REAL,
-  text_a TEXT, text_b TEXT, b_tokens INTEGER, b_compression REAL, b_retry_failed INTEGER DEFAULT 0,
-  text TEXT, broken INTEGER DEFAULT 0, no_punct INTEGER DEFAULT 0,
+  text_a TEXT, text_b TEXT, a_tokens INTEGER, a_compression REAL, a_retry_failed INTEGER DEFAULT 0,
+  text TEXT, broken INTEGER DEFAULT 0, no_punct INTEGER DEFAULT 0, stt_source TEXT,
   PRIMARY KEY(dataset_id, video_id, idx));
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
@@ -68,6 +69,7 @@ _NEW_VIDEO_COLS = (
     ("origin", "TEXT"), ("source", "TEXT"), ("cuts", "TEXT"), ("media", "TEXT"),
     ("model_a", "TEXT"), ("model_b", "TEXT"), ("removed", "TEXT"),
 )
+_NEW_PIECE_COLS = (("stt_source", "TEXT"),)  # "elevenlabs", or NULL for the local models
 _NEW_CLIP_COLS = (
     ("flag", "TEXT"), ("text_pick", "TEXT"), ("score_a", "REAL"), ("score_b", "REAL"), ("range_idx", "INTEGER"),
 )
@@ -93,7 +95,8 @@ class Store:
 
     def _migrate(self) -> None:
         """Bring a database from an older schema up to date. Caller holds the lock and a transaction."""
-        for table, cols in (("videos", _NEW_VIDEO_COLS), ("clips", _NEW_CLIP_COLS)):
+        self._swap_models()
+        for table, cols in (("videos", _NEW_VIDEO_COLS), ("clips", _NEW_CLIP_COLS), ("pieces", _NEW_PIECE_COLS)):
             have = {r["name"] for r in self._db.execute(f"PRAGMA table_info({table})")}
             for name, decl in cols:
                 if name not in have:
@@ -142,6 +145,27 @@ class Store:
                 changed = True
         if changed:
             self._db.execute("UPDATE settings SET value=? WHERE key='thresholds'", (json.dumps(data),))
+
+    def _swap_models(self) -> None:
+        """Model A used to be Qwen and model B Whisper; now A is Whisper and B is Qwen. A database whose pieces still
+        have the b_* Whisper columns is converted once: A/B texts, scores, picks, provenance, stage marks and model
+        choices swap, and the Whisper stats columns are renamed to a_*. Legacy clips (no text_pick) keep text_a:
+        it is their only transcript. The data is updated before the rename, so it all commits together."""
+        have = {r["name"] for r in self._db.execute("PRAGMA table_info(pieces)")}
+        if "b_tokens" not in have:
+            return
+        db = self._db
+        db.execute("UPDATE pieces SET text_a=text_b, text_b=text_a")
+        db.execute("UPDATE clips SET text_a=text_b, text_b=text_a, score_a=score_b, score_b=score_a, "
+                   "text_pick=CASE text_pick WHEN 'a' THEN 'b' ELSE 'a' END WHERE text_pick IS NOT NULL")
+        db.execute("UPDATE videos SET model_a=model_b, model_b=model_a")
+        for old, new in (("transcribe_a", "transcribe_tmp"), ("transcribe_b", "transcribe_a"),
+                         ("transcribe_tmp", "transcribe_b")):
+            db.execute("UPDATE stages SET stage=? WHERE stage=?", (new, old))
+        for old, new in (("model_a", "model_tmp"), ("model_b", "model_a"), ("model_tmp", "model_b")):
+            db.execute("UPDATE settings SET key=? WHERE key=?", (new, old))
+        for col in ("tokens", "compression", "retry_failed"):
+            db.execute(f"ALTER TABLE pieces RENAME COLUMN b_{col} TO a_{col}")
 
     def _write(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
         with self._lock, self._db:
@@ -313,6 +337,11 @@ class Store:
 
     def set_setting(self, key: str, value: str) -> None:
         self._write("INSERT OR REPLACE INTO settings(key, value) VALUES (?,?)", (key, value))
+
+    def stt_provider(self) -> str:
+        """The STT model provider chosen on the Settings page: "local" (default) or "elevenlabs"."""
+        value = self.get_setting("stt_provider")
+        return value if value in STT_PROVIDERS else "local"
 
     def get_thresholds(self) -> Thresholds:
         raw = self.get_setting("thresholds")

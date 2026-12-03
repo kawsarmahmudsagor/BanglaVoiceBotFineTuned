@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { getSettings, putSettings, testLlm, updateDataset } from "../api";
 import { CardHead } from "../components/CardHead";
 import { Icon } from "../components/Icon";
-import type { AppSettings, DatasetSummary, ModelSlotInfo, StageModels, Thresholds } from "../types";
+import type { AppSettings, DatasetSummary, ModelSlotInfo, StageModels, SttProvider, SttStatus, Thresholds } from "../types";
 
 type Draft = Record<keyof Thresholds, string>;
 
@@ -145,6 +145,45 @@ function ModelSelect({ slot, label, info, onSaved, onError }: {
   );
 }
 
+function sttHint(stt: SttStatus): string {
+  const rejected = stt.dead ? `, ${stt.dead} rejected` : "";
+  return `Scribe ${stt.model} · ${stt.keys} ${stt.keys === 1 ? "key" : "keys"}, ${stt.exhausted} out of credits` +
+    `${rejected}. When all are out, the local models take over.`;
+}
+
+function ProviderSelect({ stt, onSaved, onError }: {
+  stt: SttStatus;
+  onSaved: (s: AppSettings) => void;
+  onError: (text: string) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  async function change(value: SttProvider) {
+    setSaving(true);
+    try {
+      onSaved(await putSettings({ stt_provider: value }));
+    } catch (err) {
+      onError(message(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <>
+      <label className="field">
+        STT model provider
+        <select className="select" value={stt.provider} disabled={saving}
+          onChange={(e) => void change(e.target.value as SttProvider)}>
+          <option value="local">Local models</option>
+          <option value="elevenlabs" disabled={stt.keys === 0}>
+            {stt.keys === 0 ? "ElevenLabs (no keys in .env)" : "ElevenLabs"}
+          </option>
+        </select>
+      </label>
+      {stt.provider === "elevenlabs" && <p className="field__hint settings-hint">{sttHint(stt)}</p>}
+    </>
+  );
+}
+
 interface Props {
   dataset: DatasetSummary | null;
   onDatasetChanged: () => void;
@@ -277,6 +316,7 @@ export function Settings({ dataset, onDatasetChanged }: Props) {
 
         <section className="panel" aria-labelledby="tm-title">
           <CardHead icon="cpu" id="tm-title">Transcription models</CardHead>
+          <ProviderSelect stt={loaded.stt} onSaved={setLoaded} onError={(text) => setSaveStatus({ text, error: true })} />
           <div className="settings-pair">
             <ModelSelect slot="model_a" label="Model A" info={loaded.transcription.a} onSaved={setLoaded}
               onError={(text) => setSaveStatus({ text, error: true })} />
