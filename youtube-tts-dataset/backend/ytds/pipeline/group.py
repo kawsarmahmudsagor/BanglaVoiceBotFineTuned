@@ -1,12 +1,32 @@
-"""Group VAD pieces into 15-25 s clips that end on complete sentences."""
+"""Group VAD pieces into clips (clip_min_s..clip_max_s) that end on complete sentences: a sentence end in the
+text followed by at least end_pause_s of silence."""
 from __future__ import annotations
+
+import math
 
 PAD_S = 0.1
 _TERMINATORS = ("।", "?", "!", ".")
+_ELLIPSES = ("...", "…")
 
 
 def ends_sentence(text: str) -> bool:
-    return (text or "").strip().endswith(_TERMINATORS)
+    """The text ends on a sentence end mark. An ellipsis is a trailing-off, not an end."""
+    t = (text or "").strip()
+    return t.endswith(_TERMINATORS) and not t.endswith(_ELLIPSES)
+
+
+def gaps_after(pieces: list[dict]) -> dict[int, float]:
+    """Silence after each piece (by idx): the next piece of the same range (broken ones too) starts this much
+    later. The last piece of a range gets inf: the audio ends or a splice follows."""
+    out: dict[int, float] = {}
+    by_range: dict[int, list[dict]] = {}
+    for p in pieces:
+        by_range.setdefault(p["range_idx"], []).append(p)
+    for rp in by_range.values():
+        rp = sorted(rp, key=lambda p: p["start_s"])
+        for k, p in enumerate(rp):
+            out[p["idx"]] = rp[k + 1]["start_s"] - p["end_s"] if k + 1 < len(rp) else math.inf
+    return out
 
 
 def _span(seg: list[dict], i: int, k: int) -> float:
@@ -28,6 +48,9 @@ def _group_segment(seg: list[dict], th, punctuated: bool) -> list[dict]:
     """seg: consecutive pieces of one range, none broken. Returns raw clips."""
     out: list[dict] = []
 
+    def is_end(k: int) -> bool:
+        return ends_sentence(seg[k]["text"]) and seg[k]["gap_after"] >= th.end_pause_s
+
     def emit(i, k, flag=None, dropped=False):
         out.append({"range_idx": seg[i]["range_idx"],
                     "start_s": seg[i]["start_s"], "end_s": seg[k]["end_s"],
@@ -41,8 +64,7 @@ def _group_segment(seg: list[dict], th, punctuated: bool) -> list[dict]:
         if _span(seg, i, j) > th.clip_max_s and j > i:
             last = j - 1
             ends = [k for k in range(i, last + 1)
-                    if punctuated and ends_sentence(seg[k]["text"])
-                    and _span(seg, i, k) >= th.tail_min_s]
+                    if punctuated and is_end(k) and _span(seg, i, k) >= th.tail_min_s]
             if ends:
                 k, flag = ends[-1], None
             else:
@@ -51,8 +73,7 @@ def _group_segment(seg: list[dict], th, punctuated: bool) -> list[dict]:
             emit(i, k, flag)
             i = j = k + 1
             continue
-        if (punctuated and ends_sentence(seg[j]["text"])
-                and _span(seg, i, j) >= th.clip_min_s):
+        if punctuated and is_end(j) and _span(seg, i, j) >= th.clip_min_s:
             emit(i, j)
             i = j = j + 1
             continue
@@ -61,12 +82,11 @@ def _group_segment(seg: list[dict], th, punctuated: bool) -> list[dict]:
         last = len(seg) - 1
         span = _span(seg, i, last)
         if punctuated:
-            keep = span >= th.tail_min_s and ends_sentence(seg[last]["text"])
+            keep = span >= th.tail_min_s and is_end(last)
             flag = None
             if not keep:
                 ends = [k for k in range(i, last)
-                        if ends_sentence(seg[k]["text"])
-                        and _span(seg, i, k) >= th.tail_min_s]
+                        if is_end(k) and _span(seg, i, k) >= th.tail_min_s]
                 if ends:
                     emit(i, ends[-1])
                     i = ends[-1] + 1
@@ -78,6 +98,8 @@ def _group_segment(seg: list[dict], th, punctuated: bool) -> list[dict]:
 
 
 def group_pieces(pieces: list[dict], th, punctuated: bool) -> list[dict]:
+    gaps = gaps_after(pieces)
+    pieces = [{**p, "gap_after": gaps[p["idx"]]} for p in pieces]
     clips: list[dict] = []
     seg: list[dict] = []
 

@@ -1,3 +1,4 @@
+import pytest
 from ytds.config import Thresholds
 from ytds.pipeline.group import PAD_S, ends_sentence, group_pieces
 
@@ -29,7 +30,7 @@ def test_ends_sentence():
 
 
 def test_sentence_end_at_16s_closes_there():
-    ps = [P(0, 0, 8, MID), P(1, 8, 16, END), P(2, 16, 24, MID), P(3, 24, 32, END)]
+    ps = [P(0, 0, 8, MID), P(1, 8, 16, END), P(2, 16.4, 24, MID), P(3, 24.4, 32, END)]  # paused ends
     clips = group_pieces(ps, TH, True)
     assert clips[0]["piece_idxs"] == [0, 1]
     assert clips[0]["flag"] is None
@@ -39,7 +40,7 @@ def test_sentence_end_at_16s_closes_there():
 
 def test_early_sentence_end_used_when_cap_hit():
     # end at 15 s (clip 5-15 s of the span 5..), then next would pass 25 s
-    ps = [P(0, 5, 9, MID), P(1, 9, 15, END), P(2, 15, 22, MID), P(3, 22, 31, MID)]
+    ps = [P(0, 5, 9, MID), P(1, 9, 15, END), P(2, 15.4, 22, MID), P(3, 22, 31, MID)]
     clips = group_pieces(ps, TH, True)
     assert clips[0]["piece_idxs"] == [0, 1]
     assert clips[0]["flag"] is None
@@ -144,7 +145,7 @@ def test_no_terminators_80s_gives_flagged_clips():
 
 
 def test_tail_closes_at_last_sentence_end_then_drops_rest():
-    ps = [P(0, 0, 8, MID), P(1, 8, 12, END), P(2, 12, 20, MID)]
+    ps = [P(0, 0, 8, MID), P(1, 8, 12, END), P(2, 12.4, 20, MID)]
     clips = group_pieces(ps, TH, True)
     assert clips[0]["piece_idxs"] == [0, 1] and clips[0]["status"] is None
     assert clips[0]["flag"] is None
@@ -153,7 +154,7 @@ def test_tail_closes_at_last_sentence_end_then_drops_rest():
 
 
 def test_tail_split_before_broken_piece():
-    ps = [P(0, 0, 8, MID), P(1, 8, 12, END), P(2, 12, 20, MID),
+    ps = [P(0, 0, 8, MID), P(1, 8, 12, END), P(2, 12.4, 20, MID),
           P(3, 20, 21, MID, broken=1), P(4, 21, 41, END)]
     clips = group_pieces(ps, TH, True)
     assert clips[0]["piece_idxs"] == [0, 1] and clips[0]["status"] is None
@@ -172,3 +173,46 @@ def test_clip_spans_a_splice():
     cs = group_pieces(ps, TH, punctuated=True)
     assert len(cs) == 1 and cs[0]["range_idx"] == 0
     assert cs[0]["start_s"] < 10.0 < cs[0]["end_s"]
+
+
+# --- pause rule (spec 2026-12-03): a sentence end needs end_pause_s of silence after it
+import math
+
+from ytds.pipeline.group import gaps_after
+
+TH_NEW = Thresholds()  # 8-30 s, end_pause_s 0.3
+
+
+def test_ellipsis_is_not_sentence_end():
+    assert not ends_sentence("আমি যাই...")
+    assert not ends_sentence("আমি যাই…")
+    assert ends_sentence("আমি যাই.")
+
+
+def test_gaps_after_same_range_and_last():
+    ps = [P(0, 0, 5, MID), P(1, 5.2, 9, MID, broken=1), P(2, 9.5, 12, MID), P(3, 0, 4, MID, rng=1)]
+    g = gaps_after(ps)
+    assert g[0] == pytest.approx(0.2)
+    assert g[1] == pytest.approx(0.5)
+    assert g[2] == math.inf and g[3] == math.inf
+
+
+def test_sentence_end_without_pause_does_not_close():
+    ps = [P(0, 0, 8, MID), P(1, 8, 16, END), P(2, 16, 24, MID), P(3, 24.4, 32, END)]
+    clips = group_pieces(ps, TH_NEW, True)
+    assert clips[0]["piece_idxs"] == [0, 1, 2]  # piece 1 touches piece 2: no end there; closes at the 0.4 s pause
+    assert clips[0]["flag"] == "incomplete_sentence"
+
+
+def test_sentence_end_with_pause_closes():
+    ps = [P(0, 0, 8, MID), P(1, 8, 16, END), P(2, 16.4, 24, MID), P(3, 24.4, 32, END)]
+    clips = group_pieces(ps, TH_NEW, True)
+    assert clips[0]["piece_idxs"] == [0, 1]
+    assert clips[0]["flag"] is None
+    assert clips[1]["piece_idxs"][0] == 2
+
+
+def test_end_pause_zero_restores_text_rule():
+    ps = [P(0, 0, 8, MID), P(1, 8, 16, END), P(2, 16, 24, MID), P(3, 24.4, 32, END)]
+    clips = group_pieces(ps, TH_NEW.model_copy(update={"end_pause_s": 0.0}), True)
+    assert clips[0]["piece_idxs"] == [0, 1]
