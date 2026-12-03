@@ -1036,3 +1036,98 @@ def test_local_download_without_upload_fails(env):
     v = _video(store, ds, "local_abc")
     assert v["status"] == "failed" and "upload" in v["error"]
     assert fakes.ingested == {}
+
+
+# --- pause markers (spec 2026-12-03)
+def _uneven_pieces(fakes):
+    """Pieces 0-4, 4.5-8.5 (0.5 s pause before), 8.5-12.5 (touching): a pause after piece 0 only, and the range end."""
+    def pieces(vocals_wav, cmap, th):
+        fakes._rec("pieces", _vid(vocals_wav))
+        return [{"idx": 0, "range_idx": 0, "start_s": 0.0, "end_s": 4.0},
+                {"idx": 1, "range_idx": 0, "start_s": 4.5, "end_s": 8.5},
+                {"idx": 2, "range_idx": 0, "start_s": 8.5, "end_s": 12.5}]
+    fakes.pieces = pieces
+
+
+def _recording(fakes, store, ds):
+    seen = {"pieces": [], "clips": []}
+    orig = fakes.punctuate
+
+    def punctuate(text, llm):
+        seen["clips" if store.stage_done(ds, "v1", "punctuate_pieces") else "pieces"].append(text)
+        return orig(text, llm)
+    fakes.punctuate = punctuate
+    return seen
+
+
+def test_piece_punctuation_gets_pause_marks(env):
+    store, bus, settings, make = env
+    fakes = Fakes()
+    _uneven_pieces(fakes)
+    ds = _dataset(store, "v1")
+    seen = _recording(fakes, store, ds)
+    _run(make(fakes), ds)
+    t = [fakes.texts("v1", i)[0] for i in range(3)]
+    assert seen["pieces"][0] == f"{t[0]} ‖ {t[1]} {t[2]} ‖"
+    assert all("‖" not in (p["text"] or "") for p in store.pieces(ds, "v1"))
+
+
+def test_clip_punctuation_marks_and_strips(env):
+    store, bus, settings, make = env
+    fakes = Fakes()
+    _uneven_pieces(fakes)
+    ds = _dataset(store, "v1")
+    seen = _recording(fakes, store, ds)
+    _run(make(fakes), ds)
+    assert seen["clips"] and all(t.endswith(" ‖") for t in seen["clips"])
+    live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
+    assert live and all("‖" not in c["text_final"] for c in live)
+
+
+def _ellipsis_at_clip_stage(fakes, store, ds):
+    orig = fakes.punctuate
+
+    def punctuate(text, llm):
+        out, no_punct = orig(text, llm)
+        if store.stage_done(ds, "v1", "punctuate_pieces"):
+            out = out.rstrip("‖ ").rstrip("।") + "..."
+        return out, no_punct
+    fakes.punctuate = punctuate
+
+
+def test_clip_trailing_ellipsis_flags_incomplete(env):
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    _ellipsis_at_clip_stage(fakes, store, ds)
+    _run(make(fakes), ds)
+    live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
+    assert live and all(c["flag"] == "incomplete_sentence" for c in live)
+
+
+def test_clip_trailing_ellipsis_keeps_disagree(env):
+    store, bus, settings, make = env
+    fakes = Fakes(texts=lambda vid, i: (f"{vid} আমি যাই end", f"{vid} সে বসে আছে অনেক দূরে end"))
+    ds = _dataset(store, "v1")
+    _ellipsis_at_clip_stage(fakes, store, ds)
+    _run(make(fakes), ds)
+    live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
+    assert live and all(c["flag"] == "disagree" for c in live)
+
+
+def test_marked_clip_text_legacy_without_pieces():
+    from ytds.runner import kept_text, marked_clip_text
+
+    c = {"range_idx": 0, "start_s": 0.0, "end_s": 10.0, "text_a": "আমি যাই", "text_b": "x", "text_pick": None}
+    assert marked_clip_text(c, [], 0.3) == kept_text(c)
+
+
+def test_clip_llm_down_stores_exact_kept_text(env):
+    """No punctuation: text_final stays exactly the kept STT text, so Retry LLM still sees machine text."""
+    store, bus, settings, make = env
+    fakes = Fakes(texts=lambda vid, i: (f"{vid}  {BN}" + ("  end" if i % 3 == 2 else ""),) * 2)  # double spaces
+    ds = _dataset(store, "v1")
+    fakes.llm_down_if = lambda text: store.stage_done(ds, "v1", "punctuate_pieces")
+    _run(make(fakes), ds)
+    live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
+    assert live and all(c["no_punct"] == 1 and c["text_final"] == _kept(c) for c in live)
