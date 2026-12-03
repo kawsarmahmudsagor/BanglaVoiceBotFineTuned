@@ -45,6 +45,8 @@ Open a new terminal after installing so PATH is refreshed. Optional settings go 
 | `MODEL_A_PATH` | `C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-2\modelswhisper-v3-bn-version2` | Model A (preferred): Whisper large-v3-turbo-bn fine-tune `r-5af3e11f` (OpenSLR 53, continued from `r-854260e0`), CTranslate2 export (`model.bin`, `config.json`, `tokenizer.json`, `vocabulary.json`, `preprocessor_config.json`), or an HF repo id. |
 | `MODEL_B_PATH` | `C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors` | Model B: Qwen3-ASR 0.6B Bengali.AI 200h fine-tune (HF safetensors folder, or an HF repo id). |
 | `WHISPER_FT1_PATH` | `C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1` | The earlier Whisper fine-tune `r-854260e0` (CT2 export), a model A option on the Settings page. |
+| `ELEVENLABS_API_KEYS` | empty | Comma-separated ElevenLabs API keys for the ElevenLabs STT provider, used in turn. Never commit them. |
+| `ELEVENLABS_MODEL` | `scribe_v3` | The ElevenLabs batch speech-to-text model. |
 
 The LLM host and model can also be changed on the Settings page ("Test connection" checks them).
 
@@ -68,6 +70,21 @@ A local option whose folder is missing is shown disabled with the path it expect
 refuses with that path. A change takes effect from the next `transcribe_a` / `transcribe_b` run; a stage
 already running finishes with the model it started with. Each video records the option ids that transcribed
 it, and `curation.json` lists them.
+
+### STT model provider (Settings page)
+
+Above the model dropdowns, **STT model provider** picks **Local models** (model A + model B, as above) or
+**ElevenLabs** (disabled when `ELEVENLABS_API_KEYS` is empty).
+
+With ElevenLabs, `transcribe_a` sends the vocals to Scribe in ~5 min chunks cut at pauses and maps the words
+back to pieces by timestamp. Each piece gets one transcript, stored as text A with `pieces.stt_source=elevenlabs`.
+There is no model B, no A/B comparison and no `disagree` flag. Scribe's punctuation is kept, so the LLM steps
+skip those pieces and clips. The pause rule (`end_pause_s`) still decides clip ends.
+
+A key that runs out of credits is skipped, and the next key retries the same chunk. When every key is out, or a
+chunk fails after retries, the remaining pieces go through the local models A and B as usual. The run then logs
+"ElevenLabs credits exhausted: using the local models". Key state is kept until restart. The hint under the
+dropdown shows the key count and how many are out of credits; the keys themselves are never shown or logged.
 
 ### When the LLM is down
 
