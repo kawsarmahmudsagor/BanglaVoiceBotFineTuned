@@ -63,12 +63,12 @@ def kept_text(c: dict) -> str:
 def marked_clip_text(clip: dict, pieces: list[dict], end_pause_s: float) -> str:
     """The clip's machine text as the LLM sees it: its unbroken pieces (same range, midpoint inside the clip, as in
     the select stage), each with the picked model's text, and a pause mark after each piece followed by at least
-    end_pause_s of silence. Without pieces (legacy clips): kept_text."""
+    end_pause_s of silence. Without pieces (legacy clips): kept_text plus a final mark."""
     gaps = gaps_after(pieces)
     rows = [p for p in pieces if not p["broken"] and p["range_idx"] == clip["range_idx"]
             and clip["start_s"] <= (p["start_s"] + p["end_s"]) / 2 <= clip["end_s"]]
-    if not rows:
-        return kept_text(clip)
+    if not rows:  # legacy clip: it ends on a pause, so the LLM may still end it with a full stop
+        return f"{kept_text(clip)} {PAUSE_MARK}" if kept_text(clip).strip() else kept_text(clip)
     key = "text_b" if clip.get("text_pick") == "b" else "text_a"
     toks: list[str] = []
     for p in sorted(rows, key=lambda p: p["start_s"]):

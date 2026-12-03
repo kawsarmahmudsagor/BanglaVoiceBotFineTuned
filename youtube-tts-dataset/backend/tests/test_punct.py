@@ -186,3 +186,8 @@ def test_in_context_without_pauses_unchanged():
 
 def test_strip_pauses_keeps_mark_after_removed_pause():
     assert strip_pauses("আমি যাই ‖ । তুমি , এসো") == "আমি যাই। তুমি, এসো"
+
+
+def test_punctuate_accepts_mark_glued_both_sides():
+    out = punctuate("আমি যাই ‖ তুমি এসো ‖", Llm("আমি যাই।‖তুমি এসো।‖"))
+    assert out == ("আমি যাই। তুমি এসো।", False)

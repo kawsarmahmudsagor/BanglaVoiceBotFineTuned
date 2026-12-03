@@ -1119,7 +1119,7 @@ def test_marked_clip_text_legacy_without_pieces():
     from ytds.runner import kept_text, marked_clip_text
 
     c = {"range_idx": 0, "start_s": 0.0, "end_s": 10.0, "text_a": "আমি যাই", "text_b": "x", "text_pick": None}
-    assert marked_clip_text(c, [], 0.3) == kept_text(c)
+    assert marked_clip_text(c, [], 0.3) == kept_text(c) + " ‖"  # legacy clips end on a pause: may end in ।
 
 
 def test_clip_llm_down_stores_exact_kept_text(env):

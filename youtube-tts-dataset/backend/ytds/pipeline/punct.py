@@ -19,7 +19,7 @@ def strip_pauses(text: str) -> str:
 
 
 def _words(text: str) -> list[str]:
-    return bn_normalize(_PUNCT.sub("", text), mode="asr").split()
+    return bn_normalize(_PUNCT.sub("", text.replace(PAUSE_MARK, " ")), mode="asr").split()  # a glued mark splits words
 
 
 def words_unchanged(original: str, punctuated: str) -> bool:
