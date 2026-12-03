@@ -251,9 +251,18 @@ tempo, loudness and recording quality.
 - **One speaker, clean audio, 6 to 12 s.** The reference is part of every generation, so a longer clip costs
   compute on every sentence.
 - **The transcript must match the audio exactly.** The speaking rate in T5's length estimate comes from it.
-- **End on a finished sentence and at least 0.3 s of silence.** This is not met yet: the current `refs/Farhan.wav`
-  (10.5 s, the median-duration training clip, chosen by `pick_reference`) ends with only 40 ms of silence after
-  `…রাখার জন্য।`. Pick a better clip by hand. A reference that ends tight teaches the same tight ending as T5.
+- **End on a finished sentence and at least 0.3 s of silence.** A reference that ends tight teaches the same tight
+  ending as T5.
+- **Never over 12 s.** F5's `preprocess_ref_audio_text` cuts a longer clip to 12 s (at a silence if it finds one,
+  else hard) but keeps the whole transcript. The text then describes audio that is not there, and every generation
+  is garbled. Seen on `r-8561459d` (training-12, `tts-farhan-dataset@v5`): its export shipped an 18.35 s reference
+  and sounded far worse than `r-75b415a9`. With `r-75b415a9`'s 8.3 s reference the same weights sounded fine, so the
+  export's `refs/Farhan.*` was replaced by that clip (the 18 s one is kept in `r-8561459d/refs.orig-18s/`).
+- **How exports pick it** (`backend/app/core/tts_refs.py` `pick_reference`, F5 prepare spec version 3): per speaker,
+  the training clips of 6-12 s whose text ends in `।?!.`, closest to 9 s first; the first of those with at least
+  0.3 s of trailing silence (35 dB under the clip peak) wins. With none, a warning and the best by length. Before
+  this, the median-duration clip was taken, which v4/v5's 15-30 s clips turned into an 18 s reference.
+- The playground shows each dataset voice's length and warns for an F5 reference over 12 s.
 - **Normalize the transcript with `f5_text`** like any other text. `preprocess_ref_audio_text` adds `. ` at the end.
 
 ## T8. Training data: the root cause of T5 and of the early garble
