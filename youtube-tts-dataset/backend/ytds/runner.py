@@ -513,7 +513,7 @@ class JobRunner:
         except Exception:
             pass  # a closed event loop must not fail a stage
 
-    def _progress(self, ds: str, vid: str, stage: str) -> Callable[[int, int], None]:
+    def _progress(self, ds: str, vid: str, stage: str, **extra: Any) -> Callable[[int, int], None]:
         def cb(done: int, total: int) -> None:
             if self._cancelled(ds, vid):
                 raise StageCancelled()
@@ -522,7 +522,7 @@ class JobRunner:
             if t0 is not None and done > 0 and total > done:
                 eta = (time.monotonic() - t0) / done * (total - done)
             self._publish(type="progress", dataset_id=ds, video_id=vid, stage=stage,
-                          done=done, total=total, eta_s=eta)
+                          done=done, total=total, eta_s=eta, **extra)
         return cb
 
     def _vocals(self, ds: str, vid: str) -> Path:
@@ -591,11 +591,13 @@ class JobRunner:
         rows = [p if provider_el and p["stt_source"] == EL else
                 {**p, "stt_source": None, "text_a": None, "a_tokens": None, "a_compression": None,
                  "a_retry_failed": 0} for p in pieces]
-        cb = self._progress(ds, vid, "transcribe_a")
+        cb = self._progress(ds, vid, "transcribe_a", source="local")  # the screen labels the bar by source
         todo = [r for r in rows if r["stt_source"] != EL]
         el_used = provider_el and bool(todo) and self.eleven.available
         if el_used:
-            texts = self.stages.transcribe_el(todo, self._vocals(ds, vid), self.eleven, cb)
+            el_cb = self._progress(ds, vid, "transcribe_a", source=EL)
+            el_cb(0, len(todo))  # the first chunk takes minutes: say at once that ElevenLabs is working
+            texts = self.stages.transcribe_el(todo, self._vocals(ds, vid), self.eleven, el_cb)
             if len(texts) != len(todo):
                 raise RuntimeError(f"ElevenLabs returned {len(texts)} results for {len(todo)} pieces")
             for r, t in zip(todo, texts):
@@ -631,7 +633,8 @@ class JobRunner:
                 self.store.update_video(ds, vid, model_b=None)
             return  # no speech, or all ElevenLabs: do not load model B for nothing
         model = self.gpu.use("model_b")
-        texts = self.stages.transcribe_b(local, self._vocals(ds, vid), model, self._progress(ds, vid, "transcribe_b"))
+        texts = self.stages.transcribe_b(local, self._vocals(ds, vid), model,
+                                         self._progress(ds, vid, "transcribe_b", source="local"))
         if len(texts) != len(local):
             raise RuntimeError(f"model B returned {len(texts)} texts for {len(local)} pieces")
         by_idx = {p["idx"]: t for p, t in zip(local, texts)}

@@ -1271,3 +1271,26 @@ def test_elevenlabs_text_kept_when_model_a_fails(env):
     assert _video(store, ds, "v1")["status"] == "done"
     assert sent == list(range(6, 12))
     assert [p["stt_source"] for p in store.pieces(ds, "v1")] == ["elevenlabs"] * 6 + [None] * 6
+
+
+def _sources(bus, stage):
+    return [e.get("source") for e in bus.of("progress") if e["stage"] == stage]
+
+
+def test_progress_events_name_the_stt_source(env):
+    """The Prepare screen labels the transcribe bars from `source` (ElevenLabs vs the local models)."""
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    _run(_el_runner(make, store, fakes, lambda vid, i: _el_text(vid, i) if i < 6 else None), ds)
+    a = [e for e in bus.of("progress") if e["stage"] == "transcribe_a"]
+    assert (a[0]["source"], a[0]["done"], a[0]["total"]) == ("elevenlabs", 0, 12)  # shown before the first chunk
+    assert _sources(bus, "transcribe_a")[-1] == "local"  # the fallback for the 6 pieces ElevenLabs left
+    assert set(_sources(bus, "transcribe_b")) == {"local"}
+
+
+def test_progress_source_local_provider(env):
+    store, bus, settings, make = env
+    ds = _dataset(store, "v1")
+    _run(make(Fakes()), ds)
+    assert set(_sources(bus, "transcribe_a")) == {"local"}
