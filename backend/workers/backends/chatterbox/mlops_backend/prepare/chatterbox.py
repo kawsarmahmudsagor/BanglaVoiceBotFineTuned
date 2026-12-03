@@ -110,9 +110,12 @@ def _check(row: dict, seconds: float, vocab: frozenset[str],
 
 
 def _write_refs(out: Path, recs: list[dict], load: Callable) -> None:
-    from app.core.backend_kit.audio import write_wav
+    from app.core.backend_kit.audio import trailing_silence_s, write_wav
 
-    for spk, r in pick_reference(recs).items():
+    def tail(r: dict) -> float:
+        return trailing_silence_s(load(r["audio_path"], REF_SAMPLE_RATE), REF_SAMPLE_RATE)
+
+    for spk, r in pick_reference(recs, tail_s=tail).items():
         if r["duration_s"] < REF_MIN_SECONDS:
             print(f"warning: reference clip for speaker {spk} is {r['duration_s']:.1f} s (< {REF_MIN_SECONDS:.0f} s)",
                   file=sys.stderr)

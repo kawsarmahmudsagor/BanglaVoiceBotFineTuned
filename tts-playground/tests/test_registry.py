@@ -185,3 +185,30 @@ def test_run_label_names_base_model_and_recipe(runs):
 def test_model_name_unknown_base():
     assert reg.model_name("org/other", "f5") == "org/other"
     assert reg.model_name(None, "f5") == "f5"
+
+
+def _wav(path, seconds, sr=24000):
+    import numpy as np
+    import soundfile as sf
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(path), np.zeros(int(seconds * sr), dtype="float32"), sr)
+    return path
+
+
+def test_dataset_voice_label_shows_clip_length(runs):
+    refs = runs / "r-1" / "export" / "f5-ckpt" / "refs"
+    _wav(refs / "default.wav", 18.35)
+    entry = next(e for e in registry(runs) if e.run == "r-1")
+    assert refs_for(entry, [])[0].label == "Dataset voice · default (farhan, 18.4 s)"
+
+
+def test_f5_reference_over_12_s_warns(tmp_path):
+    long, short = _wav(tmp_path / "long.wav", 12.5), _wav(tmp_path / "short.wav", 8.3)
+    msg = reg.ref_warning("f5", Ref("x", long, "t"))
+    assert msg and "12.5 s" in msg and "12 s" in msg
+    assert reg.ref_warning("f5", Ref("x", short, "t")) is None
+    assert reg.ref_warning("chatterbox", Ref("x", long, "t")) is None  # only F5 cuts the clip
+    assert reg.ref_warning("f5", None) is None
+    assert reg.ref_warning("f5", BUILTIN_REF) is None
+    assert reg.ref_warning("f5", Ref("x", tmp_path / "missing.wav", "t")) is None

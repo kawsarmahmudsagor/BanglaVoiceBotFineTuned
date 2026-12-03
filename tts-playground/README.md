@@ -30,15 +30,19 @@ r-9672ca6a · f5-ckpt export, eval CER 4.1%`. "Rescan runs" picks up new runs.
 | Label | What |
 |---|---|
 | `Model voice · Chatterbox Bangla built-in (conds.pt)` | Chatterbox only: the checkpoint's own voice, no clip |
-| `Dataset voice · <speaker> (<dataset>)` | a run's clips (`*.wav` with a `.txt` transcript, from the export's `refs/` or the prepared train dataset's `refs/`), first for that run |
+| `Dataset voice · <speaker> (<dataset>, <length> s)` | a run's clips (`*.wav` with a `.txt` transcript, from the export's `refs/` or the prepared train dataset's `refs/`), first for that run |
 | `Docs voice · Bangla news reader (Chatterbox Bangla card)` | every model: `audios/refs/005.wav` of the chatterbox-bangla card (Bangla, 4.4 s); the card has no transcript, ours is Whisper turbo-bn's |
 | `Docs voice · Punjabi speaker (IndicF5 card)` | F5 models: the IndicF5 card's example prompt (gated repo: accept its terms, `hf auth login`) |
 | `Docs voice · Mandarin speaker (CosyVoice examples)` | CosyVoice models: upstream `asset/zero_shot_prompt.wav` |
-| `Dataset voice · <speaker> (<dataset>, run <run>)` | base models: every run's clips |
+| `Dataset voice · <speaker> (<dataset>, run <run>, <length> s)` | base models: every run's clips |
 | `Upload…` | a clip of your own and its transcript |
 
 Docs voices are downloaded at a pinned revision the first time they are used (HF cache, or `TTS_REF_CACHE` for the
 GitHub one); a failed download refuses the Speak with the reason. Speak is refused without a reference.
+
+For F5 models a reference longer than 12 s shows a warning under the dropdown (uploads too) and above that Speak's
+metrics: F5's `preprocess_ref_audio_text` cuts the clip to 12 s but keeps the whole transcript, and the speech comes
+out garbled. It is a warning, not a refusal. Use a 6-12 s clip (`indicf5-specs.md` T7).
 
     ./run.sh                                  # http://localhost:7862
     PORT=7863 ./run.sh

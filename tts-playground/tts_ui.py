@@ -15,7 +15,7 @@ from pathlib import Path
 
 import gradio as gr
 
-from registry import UPLOAD, Entry, Ref, refs_for, registry
+from registry import UPLOAD, Entry, Ref, ref_warning, refs_for, registry
 from runlog import LOG_PATH
 from slots import (HISTORY_HEADERS, SENTENCE_HEADERS, NotReady, Slot, history_row, metrics_md, resolve_ref,
                    sentence_rows)
@@ -84,6 +84,18 @@ def pick_ref(choice):
     return gr.update(visible=up), gr.update(visible=up)
 
 
+def ref_note(label, choice, upload) -> str:
+    """The F5 long-reference warning for the model and reference picked in a slot's dropdowns ("" when fine)."""
+    entry = _entry(label)
+    if entry is None:
+        return ""
+    if choice == UPLOAD:
+        ref = Ref("upload", Path(upload), "") if upload else None
+    else:
+        ref = next((r for r in _refs(entry) if r.label == choice), None)
+    return ref_warning(entry.family, ref) or ""
+
+
 def load(name, label, choice, upload, upload_text, *ref_values):
     """Outputs: the three ref dropdowns, then _view(). The slot's ref dropdowns get the loaded model's clips."""
     skip = (gr.skip(),) * len(VIEW_SLOTS)
@@ -118,7 +130,10 @@ def _run(name, ctl, text, seed, steps, ab_id=None):
 
 def _finish(name, res, ref, label, history):
     history = history + [history_row(name, label, ref, res)]
-    return metrics_md(res), str(res.wav_path) if res.wav_path else None, sentence_rows(res), history
+    entry = SLOTS[name].entry
+    warn = ref_warning(entry.family if entry else None, ref)
+    md = f"**{warn}**\n\n{metrics_md(res)}" if warn else metrics_md(res)
+    return md, str(res.wav_path) if res.wav_path else None, sentence_rows(res), history
 
 
 def speak_one(choice, upload, upload_text, text, seed, steps, history):
@@ -191,9 +206,12 @@ def _slot_controls(name: str):
         ref = gr.Dropdown([UPLOAD], value=UPLOAD, label="Reference voice")
         upload = gr.Audio(sources=["upload"], type="filepath", label="Reference clip", visible=False)
         upload_text = gr.Textbox(label="Its transcript", visible=False)
+        note = gr.Markdown("")
     rescan_btn.click(rescan, None, model)
     model.change(pick_model, model, ref)
     ref.change(pick_ref, ref, [upload, upload_text])
+    for comp in (model, ref, upload):
+        comp.change(ref_note, [model, ref, upload], note)
     return model, ref, upload, upload_text, load_btn, status
 
 
