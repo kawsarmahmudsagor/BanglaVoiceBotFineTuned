@@ -29,8 +29,8 @@ from typing import Any, Callable
 
 from .gpu import run_with_oom_retry
 from .pipeline import STAGES
-from .pipeline.group import group_pieces
-from .pipeline.punct import punctuate_in_context
+from .pipeline.group import gaps_after, group_pieces
+from .pipeline.punct import PAUSE_MARK, punctuate_in_context, strip_pauses
 from .pipeline.routing import route
 from .pipeline.select import pick, score, select_clip
 
@@ -58,6 +58,25 @@ _PUNCT_STATUSES = ["auto", "flagged", "needs_review"]
 def kept_text(c: dict) -> str:
     """The clip's machine text: the model `text_pick` names (legacy clips without a pick: model A)."""
     return (c["text_b"] if c.get("text_pick") == "b" else c["text_a"]) or ""
+
+
+def marked_clip_text(clip: dict, pieces: list[dict], end_pause_s: float) -> str:
+    """The clip's machine text as the LLM sees it: its unbroken pieces (same range, midpoint inside the clip, as in
+    the select stage), each with the picked model's text, and a pause mark after each piece followed by at least
+    end_pause_s of silence. Without pieces (legacy clips): kept_text plus a final mark."""
+    gaps = gaps_after(pieces)
+    rows = [p for p in pieces if not p["broken"] and p["range_idx"] == clip["range_idx"]
+            and clip["start_s"] <= (p["start_s"] + p["end_s"]) / 2 <= clip["end_s"]]
+    if not rows:  # legacy clip: it ends on a pause, so the LLM may still end it with a full stop
+        return f"{kept_text(clip)} {PAUSE_MARK}" if kept_text(clip).strip() else kept_text(clip)
+    key = "text_b" if clip.get("text_pick") == "b" else "text_a"
+    toks: list[str] = []
+    for p in sorted(rows, key=lambda p: p["start_s"]):
+        if (p[key] or "").strip():
+            toks.append(p[key].strip())
+        if toks and gaps[p["idx"]] >= end_pause_s:
+            toks.append(PAUSE_MARK)
+    return " ".join(toks)
 
 
 def _machine_text(c: dict) -> bool:
@@ -586,10 +605,12 @@ class JobRunner:
                 runs[-1].append(p)
             else:
                 runs.append([p])
+        gaps = gaps_after(out)
         done, total = 0, sum(len(r) for r in runs)
         for run in runs:
             res = punctuate_in_context([p["text"] for p in run], lambda t: self.stages.punctuate(t, self.llm),
-                                       lambda d, _n, base=done: cb(base + d, total))
+                                       lambda d, _n, base=done: cb(base + d, total),
+                                       pauses=[gaps[p["idx"]] >= th.end_pause_s for p in run])
             for p, (text, no_punct) in zip(run, res):
                 p.update(text=text, no_punct=int(no_punct))
             done += len(run)
@@ -662,10 +683,17 @@ class JobRunner:
         if only_no_punct:
             clips = [c for c in clips if c["no_punct"]]
         cb = self._progress(ds, vid, "punctuate")
+        th = self.store.get_thresholds()
+        pieces = self.store.pieces(ds, vid)
         for i, c in enumerate(clips, 1):
-            text, no_punct = self.stages.punctuate(kept_text(c), self.llm)
+            text, no_punct = self.stages.punctuate(marked_clip_text(c, pieces, th.end_pause_s), self.llm)
+            # no punctuation: keep the exact machine text, so _machine_text (Retry LLM, reviews) still matches
+            text = kept_text(c) if no_punct else strip_pauses(text)
+            extra = {}
+            if text.rstrip().endswith(("...", "…")) and not c["flag"]:
+                extra["flag"] = "incomplete_sentence"  # the LLM heard no end: the text trails off
             self.store.update_clip_if(ds, c["id"], {"status": c["status"], "text_final": c["text_final"]},
-                                      text_final=text, no_punct=int(no_punct))
+                                      text_final=text, no_punct=int(no_punct), **extra)
             cb(i, len(clips))
 
     def _finalize(self, ds: str, vid: str) -> None:

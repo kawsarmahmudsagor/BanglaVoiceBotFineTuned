@@ -10,9 +10,12 @@ import httpx
 from urllib.parse import urlsplit
 
 PUNCT_SYSTEM = (
-    "You add punctuation to Bangla transcripts. Return the same words in the same order. "
+    "You add punctuation to Bangla transcripts of speech. Return the same words in the same order. "
     "Only add or change punctuation marks (। ? , ! and quotes). Do not fix spelling, do not translate, "
-    "do not add or remove words. Output only the text."
+    "do not add or remove words. "
+    "The text may contain the mark ‖ where the speaker paused. Put a sentence end (। ? !) only directly "
+    "before a ‖. Where there is no ‖ the speaker did not stop: use a comma or no mark. "
+    "Never write ... or …. Keep every ‖ where it is. Output only the text."
 )
 
 UNLOAD_TIMEOUT_S = 5.0

@@ -19,11 +19,14 @@ class Thresholds(BaseModel):
     max_word_repeat: int = 6         # one word this many times in a row is a hallucination loop
     dnsmos_min: float = 3.0
     speaker_sim_min: float = 0.60
-    clip_min_s: float = 15.0
-    clip_max_s: float = 25.0
+    clip_min_s: float = 8.0          # 8-30 s: wide bounds give the pause rule (end_pause_s) more places to end a clip;
+    clip_max_s: float = 30.0         # Chatterbox accepts 3-30 s
     piece_max_s: float = 10.0
     piece_gap_s: float = 0.3         # minimum pause that may split pieces
     tail_min_s: float = 5.0
+    # a sentence end counts only with at least this much silence after it: listening tests (2026-12-03) heard
+    # clips ending on a full stop with a shorter pause as unfinished, and the next clip's start as abrupt
+    end_pause_s: float = 0.3
     disagree_cer: float = 0.25       # A/B CER above this flags the clip
     # model B is kept only if it scores more than this higher than A; otherwise A. 0.3: on 31 reviewed clips A was
     # closer to the reviewed text in 30 (CER 4.2 % vs 12.4 %); at 0.05 a one-word repeat in A flipped a clip to the worse B

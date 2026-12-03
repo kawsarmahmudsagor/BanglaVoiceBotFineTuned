@@ -41,7 +41,7 @@ def test_defaults(tmp_path):
     assert (t.min_chars_per_s, t.max_chars_per_s, t.max_word_repeat) == (3.0, 30.0, 6)
     assert t.dnsmos_min == 3.0
     assert t.speaker_sim_min == 0.60
-    assert (t.clip_min_s, t.clip_max_s, t.demucs_segment_s) == (15.0, 25.0, 7.0)
+    assert (t.clip_min_s, t.clip_max_s, t.demucs_segment_s) == (8.0, 30.0, 7.0)
     assert (t.piece_max_s, t.piece_gap_s, t.tail_min_s, t.disagree_cer, t.tie_margin) == (10.0, 0.3, 5.0, 0.25, 0.3)
     assert not hasattr(t, "merge_gap_s")
 
@@ -100,3 +100,9 @@ def test_llm_gpu_rejects_unknown_value(tmp_path):
     none = tmp_path / "none.env"
     with pytest.raises(ValueError, match="LLM_GPU"):
         load_settings({"LLM_GPU": "cloud"}, sub_env=none, root_env=none)
+
+
+def test_threshold_defaults_pause_rule():
+    t = Thresholds()
+    assert t.end_pause_s == 0.3
+    assert (t.clip_min_s, t.clip_max_s) == (8.0, 30.0)

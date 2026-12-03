@@ -203,11 +203,11 @@ def test_threshold_migration_keeps_user_values(tmp_path):
     path = tmp_path / "old.db"
     _old_db(path, '{"clip_min_s": 2.0, "clip_max_s": 15.0, "dnsmos_min": 3.4, "merge_gap_s": 0.3}')
     t = Store(path).get_thresholds()
-    assert (t.clip_min_s, t.clip_max_s, t.dnsmos_min) == (15.0, 25.0, 3.4)
+    assert (t.clip_min_s, t.clip_max_s, t.dnsmos_min) == (8.0, 30.0, 3.4)  # v1 then v2
     path2 = tmp_path / "old2.db"
     _old_db(path2, '{"clip_min_s": 2.0, "clip_max_s": 20.0}')
     t2 = Store(path2).get_thresholds()
-    assert (t2.clip_min_s, t2.clip_max_s) == (15.0, 20.0)
+    assert (t2.clip_min_s, t2.clip_max_s) == (8.0, 20.0)
 
 
 def test_pieces_roundtrip_and_delete(store):
@@ -239,7 +239,7 @@ def test_threshold_migration_runs_once(tmp_path):
     path = tmp_path / "old.db"
     _old_db(path, '{"clip_min_s": 2.0, "clip_max_s": 15.0}')
     s = Store(path)
-    assert s.get_thresholds().clip_max_s == 25.0
+    assert s.get_thresholds().clip_max_s == 30.0
     s.set_thresholds(Thresholds(clip_min_s=2.0, clip_max_s=15.0))
     t = Store(path).get_thresholds()
     assert (t.clip_min_s, t.clip_max_s) == (2.0, 15.0)
@@ -263,3 +263,36 @@ def test_segment_without_transcribe_does_not_imply_new_marks(tmp_path):
     s = Store(path)
     for st in ("cut", "pieces", "transcribe_a", "transcribe_b", "punctuate_pieces", "group", "select"):
         assert not s.stage_done("ds", "v1", st)
+
+
+def _v1_done_db(path, thresholds):
+    _old_db(path, thresholds)
+    import sqlite3
+
+    db = sqlite3.connect(str(path))
+    db.execute("INSERT INTO settings VALUES ('thresholds_migrated', '1')")
+    db.commit()
+    db.close()
+
+
+def test_threshold_migration_v2_moves_old_defaults(tmp_path):
+    path = tmp_path / "v1.db"
+    _v1_done_db(path, '{"clip_min_s": 15.0, "clip_max_s": 25.0}')
+    t = Store(path).get_thresholds()
+    assert (t.clip_min_s, t.clip_max_s, t.end_pause_s) == (8.0, 30.0, 0.3)
+
+
+def test_threshold_migration_v2_keeps_user_values(tmp_path):
+    path = tmp_path / "v1.db"
+    _v1_done_db(path, '{"clip_min_s": 12.0, "clip_max_s": 20.0}')
+    t = Store(path).get_thresholds()
+    assert (t.clip_min_s, t.clip_max_s) == (12.0, 20.0)
+
+
+def test_threshold_migration_v2_runs_once(tmp_path):
+    path = tmp_path / "v1.db"
+    _v1_done_db(path, '{"clip_min_s": 15.0, "clip_max_s": 25.0}')
+    s = Store(path)
+    s.set_thresholds(Thresholds(clip_min_s=15.0, clip_max_s=25.0))
+    t = Store(path).get_thresholds()
+    assert (t.clip_min_s, t.clip_max_s) == (15.0, 25.0)

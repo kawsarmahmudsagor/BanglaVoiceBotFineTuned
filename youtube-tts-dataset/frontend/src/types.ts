@@ -218,6 +218,7 @@ export interface Thresholds {
   piece_max_s: number;
   piece_gap_s: number;
   tail_min_s: number;
+  end_pause_s: number;
   disagree_cer: number;
   tie_margin: number;
   demucs_segment_s: number;
