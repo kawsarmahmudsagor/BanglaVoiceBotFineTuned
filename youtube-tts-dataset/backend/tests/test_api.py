@@ -565,3 +565,48 @@ def test_create_empty_dataset_needs_allow_empty(env):
     assert store.get_dataset(body["dataset_id"])["name"] == "spk"
     assert store.list_videos(body["dataset_id"]) == []
     assert ("enqueue", body["dataset_id"]) not in runner.calls
+
+
+# STT provider (spec 2026-12-03 ElevenLabs §6)
+KEYS = "sk_alpha111,sk_beta222,sk_gamma333"
+
+
+def _keyed_client(tmp_path, monkeypatch, keys=KEYS):
+    monkeypatch.setattr("ytds.api.settings.OllamaClient", FakeLlm)
+    settings = Settings(data_dir=tmp_path / "var", elevenlabs_api_keys=keys)
+    store = Store(tmp_path / "ytds.db")
+    return TestClient(create_app(settings, runner=FakeRunner(), store=store, bus=EventBus())), store
+
+
+def test_settings_stt_block(tmp_path, monkeypatch):
+    client, _ = _keyed_client(tmp_path, monkeypatch)
+    with client:
+        r = client.get("/api/settings")
+        assert r.json()["stt"] == {"provider": "local", "keys": 3, "exhausted": 0, "dead": 0, "model": "scribe_v3"}
+        assert not any(k in r.text for k in KEYS.split(","))
+
+
+def test_put_stt_provider_requires_keys(env, tmp_path, monkeypatch):
+    client, store = env[0], env[1]
+    assert client.put("/api/settings", json={"stt_provider": "elevenlabs"}).status_code == 422
+    assert store.stt_provider() == "local"
+    keyed, kstore = _keyed_client(tmp_path / "k", monkeypatch)
+    with keyed:
+        r = keyed.put("/api/settings", json={"stt_provider": "elevenlabs"})
+        assert r.status_code == 200 and r.json()["stt"]["provider"] == "elevenlabs"
+        assert kstore.stt_provider() == "elevenlabs"
+        assert not any(k in r.text for k in KEYS.split(","))
+
+
+def test_put_stt_provider_rejects_unknown(env):
+    client, store = env[0], env[1]
+    assert client.put("/api/settings", json={"stt_provider": "openai"}).status_code == 422
+    assert store.get_setting("stt_provider") is None
+
+
+def test_stage_models_elevenlabs_label(tmp_path, monkeypatch):
+    client, _ = _keyed_client(tmp_path, monkeypatch)
+    with client:
+        client.put("/api/settings", json={"stt_provider": "elevenlabs"})
+        a = client.get("/api/settings").json()["models"]["model_a"]
+        assert a.startswith("ElevenLabs scribe_v3 (fallback: Whisper")
