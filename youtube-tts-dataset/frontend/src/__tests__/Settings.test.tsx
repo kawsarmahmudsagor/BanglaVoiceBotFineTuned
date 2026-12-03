@@ -27,6 +27,7 @@ const settings: AppSettings = {
       ],
     },
   },
+  stt: { provider: "local", keys: 3, exhausted: 1, dead: 0, model: "scribe_v3" },
 };
 
 beforeEach(() => {
@@ -78,4 +79,24 @@ test("renders the pause field", async () => {
   const input = (await screen.findByLabelText(/Shortest pause that ends a sentence/)) as HTMLInputElement;
   expect(input.value).toBe("0.3");
   expect(screen.getByText("A clip ends only on a full stop followed by at least this much silence.")).toBeTruthy();
+});
+
+test("provider dropdown shows ElevenLabs with key status", async () => {
+  vi.mocked(api.putSettings).mockResolvedValue({ ...settings, stt: { ...settings.stt, provider: "elevenlabs" } });
+  render(<Settings dataset={null} onDatasetChanged={() => {}} />);
+  const p = (await screen.findByLabelText("STT model provider")) as HTMLSelectElement;
+  expect(p.value).toBe("local");
+  expect(screen.getByRole("option", { name: "Local models" })).toBeTruthy();
+  fireEvent.change(p, { target: { value: "elevenlabs" } });
+  await waitFor(() => expect(api.putSettings).toHaveBeenCalledWith({ stt_provider: "elevenlabs" }));
+  expect(await screen.findByText(
+    "Scribe scribe_v3 · 3 keys, 1 out of credits. When all are out, the local models take over.")).toBeTruthy();
+});
+
+test("ElevenLabs disabled without keys", async () => {
+  vi.mocked(api.getSettings).mockResolvedValue({ ...settings, stt: { ...settings.stt, keys: 0, exhausted: 0 } });
+  render(<Settings dataset={null} onDatasetChanged={() => {}} />);
+  await screen.findByLabelText("STT model provider");
+  const el = screen.getByRole("option", { name: /ElevenLabs/ }) as HTMLOptionElement;
+  expect(el.disabled).toBe(true);
 });
