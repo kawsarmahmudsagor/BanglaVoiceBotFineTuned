@@ -48,6 +48,11 @@ def ab_cer(text_a: str, text_b: str) -> float:
     return float(char_error_rate(preds=a, target=b))
 
 
+def b_side(p: dict) -> str | None:
+    """A piece's text on the B side: model B's, or for an ElevenLabs piece (no model B) its Scribe text."""
+    return p.get("text_a") if p.get("stt_source") == "elevenlabs" else p.get("text_b")
+
+
 def select_clip(piece_rows: list[dict], duration_s: float, th: Thresholds) -> dict:
     """Nothing is auto-accepted: every clip that is not dropped goes to review (`needs_review`), and only a
     reviewer's approval exports it. A CER above `disagree_cer` sets `flag=disagree`."""
@@ -55,12 +60,14 @@ def select_clip(piece_rows: list[dict], duration_s: float, th: Thresholds) -> di
     if piece_rows and all(p.get("stt_source") == "elevenlabs" for p in piece_rows):
         # one transcript (ElevenLabs Scribe): nothing to compare, so no CER, no B score and no disagree flag
         sa = score(text_a, duration_s, th)
-        out = {"text_a": text_a, "text_b": "", "score_a": sa, "score_b": None, "text_pick": "a", "cer": None,
+        out = {"text_a": text_a, "text_b": None, "score_a": sa, "score_b": None, "text_pick": "a", "cer": None,
                "flag": None, "status": "needs_review", "drop_reason": None}
         if sa == 0.0:
             out.update(status="dropped", drop_reason="bad_stt")
         return out
-    text_b = " ".join(t for t in ((p.get("text_b") or "").strip() for p in piece_rows) if t)
+    # A mixed clip (credits ran out inside it): the Scribe pieces have no B text, so B carries their A text and
+    # picking B never drops speech; the comparison then covers only the local pieces
+    text_b = " ".join(t for t in ((b_side(p) or "").strip() for p in piece_rows) if t)
     comps = [p["a_compression"] for p in piece_rows if p.get("a_compression") is not None]
     a_stats = {"max_compression": max(comps) if comps else 0.0,
                "retry_failed": any(p.get("a_retry_failed") for p in piece_rows)}

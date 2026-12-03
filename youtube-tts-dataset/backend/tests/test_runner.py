@@ -1239,3 +1239,35 @@ def test_elevenlabs_provider_without_keys_runs_local(env):
     v = _video(store, ds, "v1")
     assert (v["model_a"], v["model_b"]) == ("fake-a", "fake-b")
     assert all(p["stt_source"] is None for p in store.pieces(ds, "v1"))
+
+
+def test_marked_clip_text_b_pick_keeps_scribe_pieces():
+    from ytds.runner import marked_clip_text
+
+    pieces = [{"idx": 0, "range_idx": 0, "start_s": 0.0, "end_s": 2.0, "broken": 0, "stt_source": "elevenlabs",
+               "text_a": "স্ক্রাইব লেখা।", "text_b": None},
+              {"idx": 1, "range_idx": 0, "start_s": 2.1, "end_s": 4.0, "broken": 0, "stt_source": None,
+               "text_a": "হুইস্পার", "text_b": "কোয়েন"}]
+    clip = {"range_idx": 0, "start_s": 0.0, "end_s": 4.0, "text_pick": "b", "text_a": "", "text_b": ""}
+    assert marked_clip_text(clip, pieces, 0.3).startswith("স্ক্রাইব লেখা। কোয়েন")
+
+
+def test_elevenlabs_text_kept_when_model_a_fails(env):
+    """Scribe text is paid for: when the local half of transcribe_a fails, a retry does not send it again."""
+    store, bus, settings, make = env
+    fakes = Fakes(fail={("transcribe_a", "v1"): RuntimeError("model A folder is wrong")})
+    ds = _dataset(store, "v1")
+    sent = []
+    el = lambda vid, i: (sent.append(i), _el_text(vid, i) if i < 6 else None)[1]  # noqa: E731
+    r = _el_runner(make, store, fakes, el)
+    _run(r, ds)
+    assert _video(store, ds, "v1")["status"] == "failed"
+    assert [p["stt_source"] for p in store.pieces(ds, "v1")] == ["elevenlabs"] * 6 + [None] * 6
+    sent.clear()
+    fakes.fail.clear()
+    r.eleven.available = True  # e.g. a chunk failed; keys are still usable
+    r.retry(ds, "v1")
+    assert r.wait_idle(IDLE_S)
+    assert _video(store, ds, "v1")["status"] == "done"
+    assert sent == list(range(6, 12))
+    assert [p["stt_source"] for p in store.pieces(ds, "v1")] == ["elevenlabs"] * 6 + [None] * 6

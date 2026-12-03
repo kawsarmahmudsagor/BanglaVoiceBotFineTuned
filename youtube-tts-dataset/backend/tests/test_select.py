@@ -88,7 +88,16 @@ def test_all_elevenlabs_rows_no_compare():
     rows = [{"text_a": GOOD, "text_b": None, "stt_source": "elevenlabs"},
             {"text_a": OTHER, "text_b": None, "stt_source": "elevenlabs"}]
     r = select_clip(rows, 6.0, TH)
-    assert (r["cer"], r["score_b"], r["text_b"], r["text_pick"], r["flag"]) == (None, None, "", "a", None)
+    assert (r["cer"], r["score_b"], r["text_b"], r["text_pick"], r["flag"]) == (None, None, None, "a", None)
     assert r["text_a"] == GOOD + " " + OTHER and r["score_a"] > 0 and r["status"] == "needs_review"
     bad = select_clip([{"text_a": "", "text_b": None, "stt_source": "elevenlabs"}], 3.0, TH)
     assert (bad["status"], bad["drop_reason"]) == ("dropped", "bad_stt")
+
+
+def test_mixed_clip_b_side_keeps_scribe_text():
+    """B wins in a clip that mixes ElevenLabs and local pieces: the Scribe text must stay in text_b."""
+    rows = [{"text_a": GOOD, "text_b": None, "stt_source": "elevenlabs"},
+            {"text_a": "না " * 12, "text_b": OTHER, "stt_source": None, "a_compression": 3.0, "a_retry_failed": 1}]
+    r = select_clip(rows, 6.0, TH)
+    assert r["text_b"] == GOOD + " " + OTHER
+    assert r["text_pick"] == "b"

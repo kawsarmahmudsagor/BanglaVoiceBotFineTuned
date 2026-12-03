@@ -34,7 +34,7 @@ from .pipeline.elevenlabs import ElevenLabsClient
 from .pipeline.group import gaps_after, group_pieces
 from .pipeline.punct import PAUSE_MARK, punctuate_in_context, strip_pauses
 from .pipeline.routing import route
-from .pipeline.select import pick, score, select_clip
+from .pipeline.select import b_side, pick, score, select_clip
 
 GPU_STAGES = ("separate", "transcribe_a", "transcribe_b", "punctuate_pieces", "quality", "punctuate")
 LLM_STAGES = ("punctuate_pieces", "punctuate")  # GPU-thread stages whose GPU tenant is the Ollama model
@@ -79,11 +79,11 @@ def marked_clip_text(clip: dict, pieces: list[dict], end_pause_s: float) -> str:
     rows = _clip_rows(clip, pieces)
     if not rows:  # legacy clip: it ends on a pause, so the LLM may still end it with a full stop
         return f"{kept_text(clip)} {PAUSE_MARK}" if kept_text(clip).strip() else kept_text(clip)
-    key = "text_b" if clip.get("text_pick") == "b" else "text_a"
+    text_of = b_side if clip.get("text_pick") == "b" else (lambda p: p["text_a"])
     toks: list[str] = []
     for p in sorted(rows, key=lambda p: p["start_s"]):
-        if (p[key] or "").strip():
-            toks.append(p[key].strip())
+        if (text_of(p) or "").strip():
+            toks.append(text_of(p).strip())
         if toks and gaps[p["idx"]] >= end_pause_s:
             toks.append(PAUSE_MARK)
     return " ".join(toks)
@@ -585,17 +585,23 @@ class JobRunner:
         pieces = self.store.pieces(ds, vid)
         if not pieces:
             return  # no speech: do not load model A for nothing
-        rows = [{**p, "stt_source": None, "text_a": None, "a_tokens": None, "a_compression": None,
+        provider_el = self.store.stt_provider() == EL
+        # Scribe text from an earlier, failed run of this stage is paid for: kept while the provider is
+        # ElevenLabs (the pieces stage rewrites every piece with stt_source NULL, so a re-segmentation starts clean)
+        rows = [p if provider_el and p["stt_source"] == EL else
+                {**p, "stt_source": None, "text_a": None, "a_tokens": None, "a_compression": None,
                  "a_retry_failed": 0} for p in pieces]
         cb = self._progress(ds, vid, "transcribe_a")
-        el_used = self.store.stt_provider() == EL and self.eleven.available
+        todo = [r for r in rows if r["stt_source"] != EL]
+        el_used = provider_el and bool(todo) and self.eleven.available
         if el_used:
-            texts = self.stages.transcribe_el(pieces, self._vocals(ds, vid), self.eleven, cb)
-            if len(texts) != len(pieces):
-                raise RuntimeError(f"ElevenLabs returned {len(texts)} results for {len(pieces)} pieces")
-            for r, t in zip(rows, texts):
+            texts = self.stages.transcribe_el(todo, self._vocals(ds, vid), self.eleven, cb)
+            if len(texts) != len(todo):
+                raise RuntimeError(f"ElevenLabs returned {len(texts)} results for {len(todo)} pieces")
+            for r, t in zip(todo, texts):
                 if t is not None:
                     r.update(text_a=t, stt_source=EL)
+            self._write_pieces(ds, vid, rows)  # persist the Scribe text before model A can fail
         local = [r for r in rows if r["stt_source"] != EL]
         option = None
         if local:
