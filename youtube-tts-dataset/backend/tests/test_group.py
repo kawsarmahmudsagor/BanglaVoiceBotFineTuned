@@ -1,7 +1,7 @@
 from ytds.config import Thresholds
 from ytds.pipeline.group import PAD_S, ends_sentence, group_pieces
 
-TH = Thresholds()
+TH = Thresholds(clip_min_s=15.0, clip_max_s=25.0)  # these tests use the 15-25 s numbers
 END = "আমি যাই।"
 MID = "আমি যাই"
 

@@ -117,27 +117,31 @@ class Store:
         # new-pipeline clips (text_pick set) are never auto-accepted: ones made before that rule go to review
         self._db.execute("UPDATE clips SET status='needs_review' "
                          "WHERE text_pick IS NOT NULL AND status IN ('auto', 'flagged')")
-        # thresholds: values still at the old defaults move to the new ones
-        # (once only: a persisted marker stops a later user-saved 2.0/15.0 being rewritten on restart)
-        done = self._db.execute("SELECT 1 FROM settings WHERE key='thresholds_migrated'").fetchone()
-        row = None if done else self._db.execute("SELECT value FROM settings WHERE key='thresholds'").fetchone()
-        if not done:
-            self._db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('thresholds_migrated', '1')")
-        if row:
-            try:
-                data = json.loads(row["value"])
-            except ValueError:
-                data = None
-            if isinstance(data, dict):
-                changed = False
-                for key, old, new in (("clip_min_s", 2.0, 15.0), ("clip_max_s", 15.0, 25.0)):
-                    if key in data and data[key] == old:
-                        data[key] = new
-                        changed = True
-                if changed:
-                    self._db.execute(
-                        "UPDATE settings SET value=? WHERE key='thresholds'", (json.dumps(data),)
-                    )
+        # thresholds: values still at the old defaults move to the new ones, each step once only (a persisted
+        # marker stops a later user-saved old value being rewritten on restart). v2 (2026-12-03): 8-30 s clips.
+        self._migrate_thresholds("thresholds_migrated", (("clip_min_s", 2.0, 15.0), ("clip_max_s", 15.0, 25.0)))
+        self._migrate_thresholds("thresholds_migrated_v2", (("clip_min_s", 15.0, 8.0), ("clip_max_s", 25.0, 30.0)))
+
+    def _migrate_thresholds(self, marker: str, moves: tuple[tuple[str, float, float], ...]) -> None:
+        if self._db.execute("SELECT 1 FROM settings WHERE key=?", (marker,)).fetchone():
+            return
+        self._db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?, '1')", (marker,))
+        row = self._db.execute("SELECT value FROM settings WHERE key='thresholds'").fetchone()
+        if not row:
+            return
+        try:
+            data = json.loads(row["value"])
+        except ValueError:
+            return
+        if not isinstance(data, dict):
+            return
+        changed = False
+        for key, old, new in moves:
+            if key in data and data[key] == old:
+                data[key] = new
+                changed = True
+        if changed:
+            self._db.execute("UPDATE settings SET value=? WHERE key='thresholds'", (json.dumps(data),))
 
     def _write(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
         with self._lock, self._db:
