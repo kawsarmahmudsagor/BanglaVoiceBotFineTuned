@@ -128,6 +128,15 @@ per-stage progress. **Review** — `Space` play/pause, `Enter` approve, `R` reje
 save automatically; a `disagree` clip shows both transcripts with **Use model A text** / **Use model B text**. Clips of
 the current pipeline are never auto-accepted: every one waits in the queue (reason "Needs review" or "Models
 disagree") until you approve it.
+
+**Trimming a clip** (both review pages): when a clip holds an incomplete sentence, keep only the complete part.
+The waveform shows the whole clip with a start and an end handle; the greyed parts are cut off. Drag a handle,
+or click it and press `←` / `→` (20 ms; `Shift` 100 ms; `Esc` deselects). Or click a word under the text and
+choose **Start here** / **End here**: the text is cut at that word, and on ElevenLabs clips whose words line up
+with the Scribe word times the handle snaps to the word (end + 0.1 s, start − 0.05 s); otherwise set the handle
+by ear. **Save cut** stores the new span and text (**Approve** also saves an unsaved cut); **Reset** brings the
+original span and text back. A clip keeps at least 1 s and never grows past its original span. Export uses the
+trimmed span. Re-running a video's pipeline rebuilds its clips and loses its trims.
 **Dataset** — kept/dropped hours, split preview, Export. **Settings** — thresholds, LLM, transcription models,
 cookies file for age-gated videos, read-only model list.
 
