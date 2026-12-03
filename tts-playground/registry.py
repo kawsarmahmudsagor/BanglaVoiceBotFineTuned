@@ -23,6 +23,8 @@ RUNS_ROOT = Path(os.environ.get("TTS_RUNS_ROOT", "/srv/mlops/runs"))
 UPLOAD = "Upload…"
 _BACKENDS = ("f5", "cosyvoice", "chatterbox")
 REF_CACHE = Path(os.environ.get("TTS_REF_CACHE", Path.home() / ".cache" / "tts-playground" / "refs"))
+# F5's preprocess_ref_audio_text cuts a longer reference to 12 s but keeps the whole transcript: garbled speech.
+F5_REF_MAX_S = 12.0
 
 
 @dataclass(frozen=True)
@@ -170,8 +172,33 @@ def _clips(entry: Entry, own: bool) -> list[Ref]:
         if txt.is_file():
             text = txt.read_text(encoding="utf-8").strip()
             if text:
-                out.append(Ref(f"Dataset voice · {wav.stem} ({where})", wav, text))
+                secs = clip_seconds(wav)
+                length = f", {secs:.1f} s" if secs else ""
+                out.append(Ref(f"Dataset voice · {wav.stem} ({where}{length})", wav, text))
     return out
+
+
+def clip_seconds(path: Path | str | None) -> float | None:
+    """Length of an audio file from its header; None when it cannot be read."""
+    if not path:
+        return None
+    try:
+        import soundfile as sf
+
+        return float(sf.info(str(path)).duration)
+    except Exception:  # noqa: BLE001 - missing or unreadable: no length to show
+        return None
+
+
+def ref_warning(family: str | None, ref: Ref | None) -> str | None:
+    """A warning for an F5 reference longer than F5_REF_MAX_S, else None."""
+    if family != "f5" or ref is None or ref.builtin:
+        return None
+    secs = clip_seconds(ref.wav)
+    if secs is None or secs <= F5_REF_MAX_S:
+        return None
+    return (f"⚠ The reference is {secs:.1f} s. F5 cuts references to {F5_REF_MAX_S:g} s but keeps the whole "
+            f"transcript, so the speech comes out garbled. Use a 6-12 s clip.")
 
 
 def doc_refs(family: str) -> list[Ref]:
