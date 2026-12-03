@@ -98,6 +98,9 @@ class Fakes:
         self.cuts_seen = {}
         self.download_kw, self.ingested = {}, {}
         self.order = []  # shared with the FakeGpu: use / release / llm / llm_unload in call order
+        self.el = None  # (vid, piece idx) -> Scribe text or None; set with an ElevenLabs stub on the runner
+        self.seen = {}  # stage -> piece idxs it was given (transcribe_a/b)
+        self.llm_texts = []  # every LLM input, in order
 
     def _rec(self, stage, vid):
         with self._lock:
@@ -150,6 +153,7 @@ class Fakes:
     def transcribe_a(self, pieces, vocals_wav, model, on_progress):  # Whisper: text + stats
         vid = _vid(vocals_wav)
         self._rec("transcribe_a", vid)
+        self.seen.setdefault("transcribe_a", []).extend(p["idx"] for p in pieces)
         on_progress(len(pieces), len(pieces))
         return [{"text": self.texts(vid, p["idx"])[0], "tokens": 10, "compression": 1.2, "retry_failed": False}
                 for p in pieces]
@@ -157,6 +161,7 @@ class Fakes:
     def transcribe_b(self, pieces, vocals_wav, model, on_progress):  # Qwen: text
         vid = _vid(vocals_wav)
         self._rec("transcribe_b", vid)
+        self.seen.setdefault("transcribe_b", []).extend(p["idx"] for p in pieces)
         on_progress(len(pieces), len(pieces))
         return [self.texts(vid, p["idx"])[1] for p in pieces]
 
@@ -169,10 +174,20 @@ class Fakes:
 
     def punctuate(self, text, llm):
         self._rec("punctuate", text.split()[0] if text.split() else "")
+        self.llm_texts.append(text)
         self.order.append(("llm",))
         if not self.llm_up or (self.llm_down_if and self.llm_down_if(text)):
             return text, True
         return _fake_punct(text), False
+
+    def transcribe_el(self, pieces, vocals_wav, client, on_progress):
+        vid = _vid(vocals_wav)
+        self._rec("transcribe_el", vid)
+        on_progress(len(pieces), len(pieces))
+        out = [self.el(vid, p["idx"]) for p in pieces]
+        if any(t is None for t in out):
+            client.available = False  # the fake ran out of credits
+        return out
 
     def llm_unload(self, llm):
         self.order.append(("llm_unload",))
@@ -180,7 +195,8 @@ class Fakes:
     def stage_fns(self):
         return StageFns(download=self.download, cut=self.cut, separate=self.separate, pieces=self.pieces,
                         transcribe_a=self.transcribe_a, transcribe_b=self.transcribe_b, quality=self.quality,
-                        punctuate=self.punctuate, llm_unload=self.llm_unload, ingest=self.ingest)
+                        punctuate=self.punctuate, llm_unload=self.llm_unload, ingest=self.ingest,
+                        transcribe_el=self.transcribe_el)
 
 
 @pytest.fixture
@@ -240,6 +256,7 @@ def test_runs_all_stages_in_order(env):
     assert v["title"] == "title v1"
     assert (v["model_a"], v["model_b"]) == ("fake-a", "fake-b")
     assert all(store.stage_done(ds, "v1", s) for s in STAGES)
+    assert "transcribe_el" not in fakes.calls_for("v1")  # provider local: ElevenLabs is never called
     assert json.loads((cut_dir(settings.data_dir, ds, "v1") / "map.json").read_text(encoding="utf-8")) == CMAP
 
     pieces = store.pieces(ds, "v1")
@@ -1131,3 +1148,94 @@ def test_clip_llm_down_stores_exact_kept_text(env):
     _run(make(fakes), ds)
     live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
     assert live and all(c["no_punct"] == 1 and c["text_final"] == _kept(c) for c in live)
+
+
+# ElevenLabs provider (spec 2026-12-03 ElevenLabs §5)
+EL_WORD = "স্ক্রাইব"  # only in Scribe texts
+
+
+class StubEleven:
+    def __init__(self):
+        self.available, self.model_id = True, "scribe_v3"
+
+
+def _el_text(vid, i):
+    return _fake_punct(f"{vid} {EL_WORD} {BN}" + (" end" if i % 3 == 2 else ""))
+
+
+def _el_runner(make, store, fakes, el):
+    store.set_setting("stt_provider", "elevenlabs")
+    fakes.el = el
+    r = make(fakes)
+    r.eleven = StubEleven()
+    return r
+
+
+def test_elevenlabs_all_pieces(env):
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    _run(_el_runner(make, store, fakes, _el_text), ds)
+
+    assert _video(store, ds, "v1")["status"] == "done"
+    assert not [o for o in fakes.order if o[0] == "use" and o[1] in ("model_a", "model_b")]
+    assert "punctuate" not in fakes.calls_for("v1") and fakes.llm_texts == []
+    pieces = store.pieces(ds, "v1")
+    assert all(p["stt_source"] == "elevenlabs" and p["text"] == p["text_a"] and p["text_b"] is None for p in pieces)
+    live = [c for c in store.clips(ds, video_id="v1") if c["status"] != "dropped"]
+    assert live
+    for c in live:
+        assert c["flag"] is None and c["cer"] is None and c["text_pick"] == "a"
+        assert c["text_final"] == c["text_a"] and c["no_punct"] == 0
+    v = _video(store, ds, "v1")
+    assert (v["model_a"], v["model_b"]) == ("elevenlabs:scribe_v3", None)
+
+
+def test_elevenlabs_exhausted_midway_falls_back(env):
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    _run(_el_runner(make, store, fakes, lambda vid, i: _el_text(vid, i) if i < 6 else None), ds)
+
+    assert _video(store, ds, "v1")["status"] == "done"
+    assert fakes.seen["transcribe_a"] == list(range(6, 12))
+    assert fakes.seen["transcribe_b"] == list(range(6, 12))
+    pieces = store.pieces(ds, "v1")
+    assert [p["stt_source"] for p in pieces] == ["elevenlabs"] * 6 + [None] * 6
+    assert all(p["text"] == p["text_a"] for p in pieces[:6])
+    assert _video(store, ds, "v1")["model_a"] == "elevenlabs:scribe_v3+fake-a"
+    assert "ElevenLabs credits exhausted: using the local models" in [e["message"] for e in bus.of("log")]
+
+
+def test_elevenlabs_piece_llm_sees_only_local_text(env):
+    """punctuate_pieces runs the LLM over local pieces only; Scribe pieces keep their own punctuation."""
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    r = _el_runner(make, store, fakes, lambda vid, i: _el_text(vid, i) if i < 6 else None)
+    store_texts = []
+    orig = fakes.punctuate
+
+    def punct(text, llm):
+        if not store.stage_done(ds, "v1", "punctuate_pieces"):
+            store_texts.append(text)
+        return orig(text, llm)
+
+    r.stages.punctuate = punct
+    _run(r, ds)
+    assert store_texts and not any(EL_WORD in t for t in store_texts)
+
+
+def test_elevenlabs_provider_without_keys_runs_local(env):
+    store, bus, settings, make = env
+    fakes = Fakes()
+    ds = _dataset(store, "v1")
+    store.set_setting("stt_provider", "elevenlabs")
+    fakes.el = _el_text
+    r = make(fakes)
+    assert not r.eleven.available  # Settings() has no keys
+    _run(r, ds)
+    assert "transcribe_el" not in fakes.calls_for("v1")
+    v = _video(store, ds, "v1")
+    assert (v["model_a"], v["model_b"]) == ("fake-a", "fake-b")
+    assert all(p["stt_source"] is None for p in store.pieces(ds, "v1"))

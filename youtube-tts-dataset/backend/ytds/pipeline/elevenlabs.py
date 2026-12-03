@@ -46,7 +46,7 @@ class ElevenLabsClient:
     def __init__(self, keys: list[str], model_id: str = "scribe_v3", transport: httpx.BaseTransport | None = None,
                  sleep=time.sleep, timeout: float = 600.0):
         self._keys = list(keys)
-        self._model = model_id
+        self._model = self.model_id = model_id
         self._sleep = sleep
         self._http = httpx.Client(transport=transport, timeout=timeout)
         self._lock = threading.Lock()

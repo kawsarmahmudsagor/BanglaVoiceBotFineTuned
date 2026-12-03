@@ -52,6 +52,14 @@ def select_clip(piece_rows: list[dict], duration_s: float, th: Thresholds) -> di
     """Nothing is auto-accepted: every clip that is not dropped goes to review (`needs_review`), and only a
     reviewer's approval exports it. A CER above `disagree_cer` sets `flag=disagree`."""
     text_a = " ".join(t for t in ((p.get("text_a") or "").strip() for p in piece_rows) if t)
+    if piece_rows and all(p.get("stt_source") == "elevenlabs" for p in piece_rows):
+        # one transcript (ElevenLabs Scribe): nothing to compare, so no CER, no B score and no disagree flag
+        sa = score(text_a, duration_s, th)
+        out = {"text_a": text_a, "text_b": "", "score_a": sa, "score_b": None, "text_pick": "a", "cer": None,
+               "flag": None, "status": "needs_review", "drop_reason": None}
+        if sa == 0.0:
+            out.update(status="dropped", drop_reason="bad_stt")
+        return out
     text_b = " ".join(t for t in ((p.get("text_b") or "").strip() for p in piece_rows) if t)
     comps = [p["a_compression"] for p in piece_rows if p.get("a_compression") is not None]
     a_stats = {"max_compression": max(comps) if comps else 0.0,
