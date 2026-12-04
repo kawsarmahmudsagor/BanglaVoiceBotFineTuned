@@ -1072,3 +1072,100 @@ input[type="checkbox"] {
     display: none;
   }
 }
+
+/* Trimming a clip in review: handles over the waveform, word buttons under the text (spec 2026-12-03). */
+.pill--trimmed {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.trim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.trim__off {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--surface-2) 75%, transparent);
+}
+.trim__handle {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 12px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+.trim__handle::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.trim__handle--on::before {
+  left: 4px;
+  width: 4px;
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.trim__handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.rcard__cut {
+  display: grid;
+  gap: var(--sp-2);
+}
+.rcard__words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  font-size: var(--fs-sm);
+}
+.rcard__wordwrap {
+  position: relative;
+}
+.rcard__word {
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.rcard__word:hover,
+.rcard__word--on {
+  background: var(--accent-soft);
+}
+.rcard__wordmenu {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  left: 0;
+  display: flex;
+  gap: 4px;
+  margin-top: 2px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  white-space: nowrap;
+}
+.rcard__cut-hint {
+  margin: 0;
+  color: var(--warn);
+}
+.rcard__cut-actions {
+  display: flex;
+  gap: var(--sp-2);
+}

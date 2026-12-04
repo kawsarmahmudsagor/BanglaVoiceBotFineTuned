@@ -109,8 +109,10 @@ def _render(dataset_id: str, clip: dict, data_dir: Path):
     path = vocals_path(data_dir, dataset_id, clip["video_id"])
     info = sf.info(path)
     sr = info.samplerate
-    s0 = max(0.0, clip["start_s"] - PAD_S)
-    e0 = min(info.frames / sr, clip["end_s"] + PAD_S)
+    # a trim in review is mid-speech: export exactly its span, no pad into the audio the reviewer cut off
+    pad = 0.0 if clip.get("cut_from_start_s") is not None else PAD_S
+    s0 = max(0.0, clip["start_s"] - pad)
+    e0 = min(info.frames / sr, clip["end_s"] + pad)
     y, _ = sf.read(path, start=int(round(s0 * sr)), stop=int(round(e0 * sr)), dtype="float32")
     return process_tts(y, sr, [(clip["start_s"] - s0, clip["end_s"] - s0)], pad_s=PAD_S, out_sr=OUT_SR)
 

@@ -25,6 +25,48 @@ class ClipPatch(BaseModel):
     text_final: str | None = None
     status: Literal["approved", "rejected"] | None = None
     text_pick: Literal["a", "b"] | None = None  # swap to this model's text (text_final follows unless given)
+    start_s: float | None = None  # trim: new bounds inside the clip's original span
+    end_s: float | None = None
+    reset: bool | None = None  # undo the trim: original span and text back
+
+
+MIN_KEEP_S = 1.0
+_EPS = 1e-6
+_EDGE_TOL_S = 1e-3  # the card rounds handle times to 1 ms: a handle at the edge may land just outside
+
+
+def original_span(clip: dict) -> tuple[float, float]:
+    """The clip's span before any trim in review."""
+    if clip.get("cut_from_start_s") is not None:
+        return clip["cut_from_start_s"], clip["cut_from_end_s"]
+    return clip["start_s"], clip["end_s"]
+
+
+def _trim_fields(clip: dict, fields: dict) -> dict:
+    """Validate a reset or new bounds; return the clip columns to write."""
+    if fields.pop("reset", None):
+        if fields:
+            raise HTTPException(422, "reset cannot be combined with other changes")
+        if clip.get("cut_from_start_s") is None:
+            raise HTTPException(422, "the clip was not trimmed")
+        return {"start_s": clip["cut_from_start_s"], "end_s": clip["cut_from_end_s"],
+                "text_final": clip["cut_from_text"], "cut_from_start_s": None, "cut_from_end_s": None,
+                "cut_from_text": None}
+    if "start_s" not in fields and "end_s" not in fields:
+        return {}
+    lo, hi = original_span(clip)
+    start = fields.get("start_s", clip["start_s"])
+    end = fields.get("end_s", clip["end_s"])
+    if not (lo - _EDGE_TOL_S <= start < end <= hi + _EDGE_TOL_S):
+        raise HTTPException(422, "the cut must stay inside the clip")
+    start, end = max(start, lo), min(end, hi)
+    if end - start < MIN_KEEP_S - _EPS:
+        raise HTTPException(422, "a clip must keep at least 1 s")
+    out = {"start_s": start, "end_s": end}
+    if clip.get("cut_from_start_s") is None:
+        out.update(cut_from_start_s=clip["start_s"], cut_from_end_s=clip["end_s"],
+                   cut_from_text=clip["text_final"])
+    return out
 
 
 def review_reason(clip: dict) -> Reason:
@@ -75,12 +117,15 @@ def review_queue(dataset_id: str, request: Request, reason: Reason | None = None
 def patch_clip(dataset_id: str, clip_id: str, body: ClipPatch, request: Request) -> dict:
     clip = _clip_or_404(request, dataset_id, clip_id)
     fields = body.model_dump(exclude_none=True)
+    if fields.get("reset") and len(fields) > 1:
+        raise HTTPException(422, "reset cannot be combined with other changes")
+    trim = _trim_fields(clip, {k: fields.pop(k) for k in ("reset", "start_s", "end_s") if k in fields})
     if "text_pick" in fields and "text_final" not in fields:
         fields["text_final"] = clip[f"text_{fields['text_pick']}"] or ""
     text = fields.get("text_final", clip["text_final"]) or ""
     if fields.get("status") == "approved" and not text.strip():
         raise HTTPException(422, "cannot approve a clip with empty text")
-    request.app.state.store.update_clip(dataset_id, clip_id, **fields)
+    request.app.state.store.update_clip(dataset_id, clip_id, **trim, **fields)
     clip = request.app.state.store.get_clip(dataset_id, clip_id)
     return {**clip, "reason": review_reason(clip)}
 
@@ -90,22 +135,38 @@ def _write_slice(vocals, out, start_s: float, end_s: float) -> None:
         info = sf.info(vocals)
         sr = info.samplerate
         start, stop = int(round(start_s * sr)), min(info.frames, int(round(end_s * sr)))
-        if out.is_file() and sf.info(out).frames == stop - start:
-            return  # cached slice still matches the clip span
+        tag = out.with_name(out.name + ".span")  # the span a cached slice was cut from: a trim can move it
+        want = f"{start} {stop}"
+        if out.is_file() and sf.info(out).frames == stop - start and (
+                not tag.is_file() or tag.read_text(encoding="utf-8") == want):
+            return  # cached slice still matches the clip span (no tag: cut before trimming existed)
         y, _ = sf.read(vocals, start=start, stop=stop, dtype="float32")
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_name(out.stem + ".tmp.wav")
         sf.write(tmp, y, sr, subtype="PCM_16")
         os.replace(tmp, out)
+        tag.write_text(want, encoding="utf-8")
+
+
+@router.get("/{dataset_id}/clips/{clip_id}/words")
+def clip_words(dataset_id: str, clip_id: str, request: Request) -> dict:
+    """Scribe word times inside the clip's original span, for snapping a trim to a word."""
+    clip = _clip_or_404(request, dataset_id, clip_id)
+    lo, hi = original_span(clip)
+    words = [w for p in request.app.state.store.pieces(dataset_id, clip["video_id"]) for w in (p.get("words") or [])
+             if lo - _EPS <= w["start"] and w["end"] <= hi + _EPS]
+    return {"words": sorted(words, key=lambda w: w["start"])}
 
 
 @router.get("/{dataset_id}/clips/{clip_id}/audio")
-def clip_audio(dataset_id: str, clip_id: str, request: Request) -> FileResponse:
+def clip_audio(dataset_id: str, clip_id: str, request: Request, span: Literal["orig"] | None = None) -> FileResponse:
     clip = _clip_or_404(request, dataset_id, clip_id)
     data_dir = request.app.state.settings.data_dir
     vocals = vocals_path(data_dir, dataset_id, clip["video_id"])
     if not vocals.is_file():
         raise HTTPException(404, "vocals stem not available yet")
-    out = video_dir(data_dir, dataset_id, clip["video_id"]) / "clips" / f"{clip_id}.wav"
-    _write_slice(vocals, out, clip["start_s"], clip["end_s"])
+    start, end = original_span(clip) if span == "orig" else (clip["start_s"], clip["end_s"])
+    name = f"{clip_id}.orig.wav" if span == "orig" else f"{clip_id}.wav"
+    out = video_dir(data_dir, dataset_id, clip["video_id"]) / "clips" / name
+    _write_slice(vocals, out, start, end)
     return FileResponse(out, media_type="audio/wav")

@@ -1,4 +1,5 @@
 // One typed function per backend route (youtube-tts-dataset/backend/ytds/api).
+import type { TimedWord } from "./components/trimModel";
 import type {
   AddVideosResult,
   AppSettings,
@@ -84,13 +85,17 @@ export function getReview(id: string, filters: ReviewFilters = {}): Promise<Revi
   const qs = q.toString();
   return request<ReviewQueue>("GET", `${ds(id)}/review${qs ? `?${qs}` : ""}`);
 }
+/** Scribe word times inside the clip's original span (empty for local-model clips). */
+export const getClipWords = (id: string, clipId: string) =>
+  request<{ words: TimedWord[] }>("GET", `${clip(id, clipId)}/words`);
 export const patchClip = (id: string, clipId: string, patch: ClipPatch) =>
   request<ReviewClip>("PATCH", clip(id, clipId), patch);
-/** URL for an <audio> element; the backend slices the vocals stem on demand. */
-export const clipAudioUrl = (id: string, clipId: string) => `${clip(id, clipId)}/audio`;
+/** URL for an <audio> element; the backend slices the vocals stem on demand. `orig`: the span before any trim. */
+export const clipAudioUrl = (id: string, clipId: string, orig = false) =>
+  `${clip(id, clipId)}/audio${orig ? "?span=orig" : ""}`;
 /** The clip's WAV bytes, for drawing its waveform. */
-export async function getClipAudio(id: string, clipId: string): Promise<ArrayBuffer> {
-  const res = await fetch(clipAudioUrl(id, clipId));
+export async function getClipAudio(id: string, clipId: string, orig = false): Promise<ArrayBuffer> {
+  const res = await fetch(clipAudioUrl(id, clipId, orig));
   if (!res.ok) throw new ApiError(res.status, null);
   return res.arrayBuffer();
 }

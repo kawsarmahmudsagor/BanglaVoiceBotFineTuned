@@ -137,11 +137,19 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
   function replace(updated: Partial<StudioClip> & { id: string }) {
     setClips((cs) => cs && cs.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
   }
+  // a trim moves the span: the original-video times move by the same amount
   const merge = (c: StudioClip, r: ReviewClip) => ({
     id: c.id,
     status: r.status,
     text_final: r.text_final,
     text_pick: r.text_pick,
+    start_s: r.start_s,
+    end_s: r.end_s,
+    orig_start_s: c.orig_start_s + (r.start_s - c.start_s),
+    orig_end_s: c.orig_end_s + (r.end_s - c.end_s),
+    cut_from_start_s: r.cut_from_start_s ?? null,
+    cut_from_end_s: r.cut_from_end_s ?? null,
+    cut_from_text: r.cut_from_text ?? null,
   });
   function step(d: number) {
     if (!current) return;
@@ -286,8 +294,9 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
               </div>
             ) : (
               <ReviewCard key={current.id} clip={toReviewClip(current)!} videoTitle={videoTitle}
-                onApprove={async (text) =>
-                  replace(merge(current, await patchClip(datasetId, current.id, { text_final: text, status: "approved" })))}
+                onApprove={async (text, cut) =>
+                  replace(merge(current, await patchClip(datasetId, current.id,
+                    { text_final: text, status: "approved", ...cut })))}
                 onReject={async () =>
                   replace(merge(current, await patchClip(datasetId, current.id, { status: "rejected" })))}
                 onEdit={async (text) => {

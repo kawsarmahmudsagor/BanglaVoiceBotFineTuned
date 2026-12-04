@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getDataset, getReview, patchClip, retryLlm } from "../api";
 import { Icon } from "../components/Icon";
 import { REASON_LABEL, ReviewCard } from "../components/ReviewCard";
-import type { ClipStatus, DatasetSummary, ReviewClip, ReviewFilters, ReviewQueue, ReviewReason, Video } from "../types";
+import type { ClipPatch, ClipStatus, DatasetSummary, ReviewClip, ReviewFilters, ReviewQueue, ReviewReason, Video } from "../types";
 
 const QUEUE: ReadonlySet<ClipStatus> = new Set(["flagged", "needs_review", "pending_llm"]);
 
@@ -98,7 +98,7 @@ export function Review({ dataset }: { dataset: DatasetSummary | null }) {
 
   const apply = (updated: ReviewClip) => setQueue((q) => (q ? withClip(q, updated, filtersRef.current) : q));
 
-  async function decide(c: ReviewClip, patch: { text_final?: string; status: "approved" | "rejected" }) {
+  async function decide(c: ReviewClip, patch: ClipPatch & { status: "approved" | "rejected" }) {
     const updated = await patchClip(c.dataset_id, c.id, patch);
     apply(updated);
     // a clip that stays in the list (e.g. "Approved" filter) is stepped over; a removed one makes room
@@ -254,9 +254,10 @@ export function Review({ dataset }: { dataset: DatasetSummary | null }) {
               key={clip.id}
               clip={clip}
               videoTitle={titleOf(clip.video_id)}
-              onApprove={(text) => decide(clip, { text_final: text, status: "approved" })}
+              onApprove={(text, cut) => decide(clip, { text_final: text, status: "approved", ...cut })}
               onReject={() => decide(clip, { status: "rejected" })}
               onEdit={async (text) => apply(await patchClip(clip.dataset_id, clip.id, { text_final: text }))}
+              onSwapped={apply}
               onNext={next}
               onPrev={prev}
             />

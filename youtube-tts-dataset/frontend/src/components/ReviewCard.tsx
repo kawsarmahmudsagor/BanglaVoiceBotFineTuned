@@ -1,9 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { clipAudioUrl, patchClip } from "../api";
+import { clipAudioUrl, getClipWords, patchClip } from "../api";
 import type { ClipStatus, ReviewClip, ReviewReason } from "../types";
 import { Icon } from "./Icon";
 import { formatDuration } from "./ProgressRow";
+import { type Handle, TrimBar } from "./TrimBar";
+import {
+  BIG_STEP_S, NO_TIMES_HINT, STEP_S, type Span, type TimedWord, cutText, nudge, place, snapTime, textWords, wordsMatch,
+} from "./trimModel";
 import { Waveform } from "./Waveform";
+
+/** New bounds sent with an approval when the cut was not saved yet. */
+export interface Cut {
+  start_s: number;
+  end_s: number;
+}
+
+const origOf = (c: ReviewClip): Span => ({ start: c.cut_from_start_s ?? c.start_s, end: c.cut_from_end_s ?? c.end_s });
+const EPS = 1e-6;
 
 export const SAVE_DEBOUNCE_MS = 500;
 
@@ -84,21 +97,25 @@ type SaveState = "idle" | "pending" | "saving" | "saved" | "error";
 
 interface Props {
   clip: ReviewClip;
-  /** Saves `text` as the final text and approves; a rejection is shown inline (e.g. 422 for empty text). */
-  onApprove: (text: string) => unknown;
+  /**
+   * Saves `text` as the final text and approves; a rejection is shown inline (e.g. 422 for empty text). `cut` is
+   * set when the handles moved and the cut was not saved yet: the bounds go in the same request.
+   */
+  onApprove: (text: string, cut?: Cut) => unknown;
   onReject: () => unknown;
   onNext: () => void;
   onPrev: () => void;
   /** Saves the final text; called 500 ms after the last keystroke. */
   onEdit: (text: string) => unknown;
   videoTitle?: string | null;
-  /** Called with the server's clip after a model swap. */
+  /** Called with the server's clip after a model swap, a saved cut or a reset. */
   onSwapped?: (clip: ReviewClip) => void;
 }
 
 /**
- * One clip to review. Keys: Space play/pause, Enter approve, R reject, J next, K previous. They are ignored
- * while the final-text box has focus, except Ctrl+Enter which approves. Render with `key={clip.id}`.
+ * One clip to review. Keys: Space play/pause, Enter approve, R reject, J next, K previous; with a trim handle
+ * selected, ←/→ move it 20 ms (Shift: 100 ms) and Esc deselects it. They are ignored while the final-text box
+ * has focus, except Ctrl+Enter which approves. Render with `key={clip.id}`.
  */
 export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, videoTitle, onSwapped }: Props) {
   const [text, setText] = useState(
@@ -118,6 +135,91 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
   props.current = { onApprove, onReject, onNext, onPrev, onEdit };
   const textRef = useRef(text);
   textRef.current = text;
+  const clipRef = useRef(clip);
+  clipRef.current = clip;
+  const swappedRef = useRef(onSwapped);
+  swappedRef.current = onSwapped;
+
+  // trimming (spec 2026-12-03-ytds-review-trim): the waveform shows the original span, the handles the kept part
+  const [orig, setOrig] = useState<Span>(() => origOf(clip));
+  const [span, setSpan] = useState<Span>({ start: clip.start_s, end: clip.end_s });
+  const [trimmed, setTrimmed] = useState(clip.cut_from_start_s != null);
+  const [cutDirty, setCutDirty] = useState(false);
+  const [selected, setSelected] = useState<Handle | null>(null);
+  const [words, setWords] = useState<TimedWord[]>([]);
+  const [menu, setMenu] = useState<number | null>(null);
+  const [hint, setHint] = useState(false);
+  const spanRef = useRef(span);
+  spanRef.current = span;
+  const cutRef = useRef(cutDirty);
+  cutRef.current = cutDirty;
+
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(getClipWords(clip.dataset_id, clip.id)).then(
+      (r) => live && setWords(r?.words ?? []),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [clip.dataset_id, clip.id]);
+
+  /** From here until Save cut, the text is saved only together with the bounds (the server records the
+   * pre-trim text on the first bounds change, so the text must not reach it first). */
+  function markCut() {
+    cutRef.current = true;
+    setCutDirty(true);
+    clearTimeout(timer.current);
+    unsaved.current = null;
+  }
+
+  function moveSpan(next: Span) {
+    markCut();
+    setSpan(next);
+  }
+
+  /** Cut at text word `i`: trims the text, and moves the handle when the text words line up with word times. */
+  function cutAt(i: number, which: Handle) {
+    const inSpan = words.filter((w) => w.start >= span.start - EPS && w.end <= span.end + EPS);
+    const aligned = wordsMatch(text, inSpan);
+    markCut();
+    change(cutText(text, i, which));
+    setMenu(null);
+    setHint(!aligned);
+    if (aligned) moveSpan(place(span, orig, which, snapTime(words, words.indexOf(inSpan[0]) + i, which, orig)));
+  }
+
+  function applyServer(res: ReviewClip) {
+    clearTimeout(timer.current);
+    unsaved.current = null;
+    setText(res.text_final ?? "");
+    setOrig(origOf(res));
+    setSpan({ start: res.start_s, end: res.end_s });
+    setTrimmed(res.cut_from_start_s != null);
+    cutRef.current = false;
+    setCutDirty(false);
+    setHint(false);
+    setSave("idle");
+    onSwapped?.(res);
+  }
+
+  async function saveCut(reset: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const body = reset
+        ? { reset: true }
+        : { start_s: spanRef.current.start, end_s: spanRef.current.end, text_final: textRef.current };
+      const res = await patchClip(clip.dataset_id, clip.id, body);
+      if (mounted.current) applyServer(res);
+    } catch (e) {
+      if (mounted.current) setError(`Could not ${reset ? "reset" : "save"} the cut: ${message(e)}`);
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
 
   function saveNow(value: string) {
     clearTimeout(timer.current);
@@ -149,6 +251,7 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
     setText(value);
     setError(null);
     setSave("pending");
+    if (cutRef.current) return; // with an unsaved cut the text goes with Save cut, so the server keeps the original
     unsaved.current = value;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => saveNow(value), SAVE_DEBOUNCE_MS);
@@ -164,7 +267,10 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
         // approving saves the text in the same request
         clearTimeout(timer.current);
         unsaved.current = null;
-        await props.current.onApprove(textRef.current);
+        const cut = cutRef.current ? { start_s: spanRef.current.start, end_s: spanRef.current.end } : undefined;
+        await (cut ? props.current.onApprove(textRef.current, cut) : props.current.onApprove(textRef.current));
+        cutRef.current = false; // saved with the approval: unmount must not send it again
+        if (mounted.current) setCutDirty(false);
       } else {
         flush();
         await props.current.onReject();
@@ -199,8 +305,28 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
     }
   }
 
+  // play only the kept part: the <audio> holds the original span
+  const rel = (t: number) => t - orig.start;
+  useEffect(() => {
+    if (!audio || !playing) return;
+    let frame = 0;
+    const tick = () => {
+      if (audio.currentTime >= rel(spanRef.current.end)) {
+        audio.pause();
+        audio.currentTime = rel(spanRef.current.start);
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [audio, playing, orig.start]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function togglePlay() {
     if (!audio) return;
+    const { start, end } = spanRef.current;
+    if (audio.paused && (audio.currentTime < rel(start) - 0.01 || audio.currentTime >= rel(end) - 0.01))
+      audio.currentTime = rel(start);
     if (audio.paused) audio.play().catch((e: unknown) => setError(`Could not play the clip: ${message(e)}`));
     else audio.pause();
   }
@@ -210,13 +336,22 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
     mounted.current = true; // StrictMode runs effects twice
     return () => {
       mounted.current = false;
-      if (unsaved.current !== null) {
+      if (cutRef.current) {
+        // leaving the clip (J/K) with an unsaved cut: save it, text included
+        const body = { start_s: spanRef.current.start, end_s: spanRef.current.end, text_final: textRef.current };
+        void Promise.resolve(patchClip(clipRef.current.dataset_id, clipRef.current.id, body)).then(
+          (r) => r && swappedRef.current?.(r),
+          () => {},
+        );
+      } else if (unsaved.current !== null) {
         clearTimeout(timer.current);
         void Promise.resolve(props.current.onEdit(unsaved.current)).catch(() => {});
       }
     };
   }, []);
 
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandler.current = (e: KeyboardEvent) => {
     const t = e.target instanceof HTMLElement ? e.target : null;
@@ -230,6 +365,16 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = t?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t?.isContentEditable) return;
+    if (selectedRef.current && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      const step = (e.shiftKey ? BIG_STEP_S : STEP_S) * (e.key === "ArrowLeft" ? -1 : 1);
+      moveSpan(nudge(spanRef.current, orig, selectedRef.current, step));
+      return;
+    }
+    if (e.key === "Escape" && selectedRef.current) {
+      setSelected(null);
+      return;
+    }
     const onControl = tag === "BUTTON" || tag === "A" || tag === "SUMMARY"; // Space/Enter activate them
     switch (e.key) {
       case " ":
@@ -299,7 +444,7 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
             <dl className="rcard__metrics">
               <div>
                 <dt>Length</dt>
-                <dd className="num">{(clip.end_s - clip.start_s).toFixed(1)} s</dd>
+                <dd className="num">{(span.end - span.start).toFixed(1)} s</dd>
               </div>
               <div>
                 <dt>DNSMOS</dt>
@@ -321,6 +466,7 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
             </span>
           )}
           <span className={`pill pill--reason-${clip.reason}`}>{REASON_LABEL[clip.reason]}</span>
+          {(trimmed || cutDirty) && <span className="pill pill--trimmed">Trimmed</span>}
           {decided && <span className={`pill pill--${clip.status}`}>{STATUS_LABEL[clip.status]}</span>}
         </div>
       </header>
@@ -330,8 +476,10 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
           aria-label={playing ? "Pause clip" : "Play clip"} aria-keyshortcuts="Space">
           <Icon name={playing ? "pause" : "play"} className="icon--fill" />
         </button>
-        <Waveform datasetId={clip.dataset_id} clipId={clip.id} audio={audio} height={48} />
-        <audio ref={setAudio} src={clipAudioUrl(clip.dataset_id, clip.id)} preload="auto"
+        <Waveform datasetId={clip.dataset_id} clipId={clip.id} audio={audio} height={48} orig>
+          <TrimBar orig={orig} span={span} selected={selected} onSelect={setSelected} onChange={moveSpan} />
+        </Waveform>
+        <audio ref={setAudio} src={clipAudioUrl(clip.dataset_id, clip.id, true)} preload="auto"
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
       </div>
 
@@ -346,6 +494,39 @@ export function ReviewCard({ clip, onApprove, onReject, onNext, onPrev, onEdit, 
           aria-describedby={error ? errorId : undefined} aria-invalid={error ? true : undefined} rows={2}
           spellCheck={false} />
       </label>
+      <div className="rcard__cut">
+        <div className="rcard__words" role="group" aria-label="Cut at a word" lang="bn">
+          {textWords(text).map((w, i) => (
+            <span key={i} className="rcard__wordwrap">
+              <button type="button" className={`rcard__word${menu === i ? " rcard__word--on" : ""}`}
+                onClick={() => setMenu(menu === i ? null : i)}>
+                {w}
+              </button>
+              {menu === i && (
+                <span className="rcard__wordmenu">
+                  <button type="button" className="btn btn--small" onClick={() => cutAt(i, "start")}>
+                    Start here
+                  </button>
+                  <button type="button" className="btn btn--small" onClick={() => cutAt(i, "end")}>
+                    End here
+                  </button>
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+        {hint && <p className="field__hint rcard__cut-hint">{NO_TIMES_HINT}</p>}
+        <div className="rcard__cut-actions">
+          <button type="button" className="btn btn--small" disabled={busy || !cutDirty} onClick={() => void saveCut(false)}>
+            Save cut
+          </button>
+          {trimmed && (
+            <button type="button" className="btn btn--small btn--ghost" disabled={busy} onClick={() => void saveCut(true)}>
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
       {error && (
         <p id={errorId} className="notice notice--error rcard__error" role="alert">
           {error}
