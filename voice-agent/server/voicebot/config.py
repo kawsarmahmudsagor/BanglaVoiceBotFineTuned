@@ -112,6 +112,7 @@ class Settings:
     stt_final: str = "r-5af3e11f"
     stt_realtime: str = "off"
     tts_model: str = "r-238b721e"
+    tts_ref: str = ""  # TTS_REF: reference clip to start with, by file stem (speaker) or path; "" = default
     gpu_total_mb: int = 32607
     llm_vram_mb: int = 7000
     kokoro_trim_silence: bool = False
@@ -206,6 +207,7 @@ class Settings:
             stt_final=get("STT_FINAL", "r-5af3e11f"),
             stt_realtime=get("STT_REALTIME", "off"),
             tts_model=get("TTS_MODEL", "r-238b721e"),
+            tts_ref=get("TTS_REF", ""),
             gpu_total_mb=get("GPU_TOTAL_MB", "32607", int),
             llm_vram_mb=get("LLM_VRAM_MB", "7000", int),
             kokoro_trim_silence=get("KOKORO_TRIM_SILENCE", "false", _bool),

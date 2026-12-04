@@ -68,12 +68,12 @@ function find(node: unknown, pred: (p: Record<string, unknown>, type: unknown) =
 }
 
 function panel(tts: string, patch: Partial<ServerConfig>, onChange: (p: Partial<Defaults>) => void, onRescan = noop,
-  status: AppState["status"] = "idle", switching: AppState["switching"] = null) {
-  const defaults: Defaults = { ...baseDefaults, tts_ref: "a", nfe_step: 32 };
+  status: AppState["status"] = "idle", switching: AppState["switching"] = null, ttsRefs: TtsRef[] = refs, ref = "a") {
+  const defaults: Defaults = { ...baseDefaults, tts_ref: ref, nfe_step: 32 };
   const config: ServerConfig = { llm_backend: "llamacpp", audio_io: "browser", model_label: "m", voices: ["v"], output_format: null,
     defaults, stt_final: "w", tts, ...patch };
   return SettingsPanel({ config, settings: defaults, onChange, catalog, switching, status, onSelectModel: noop,
-    wordAlign: { state: "off", message: null }, diarization: { state: "off", message: null }, ttsRefs: refs, onRescan });
+    wordAlign: { state: "off", message: null }, diarization: { state: "off", message: null }, ttsRefs, onRescan });
 }
 
 describe("SettingsPanel Bangla TTS controls", () => {
@@ -85,6 +85,16 @@ describe("SettingsPanel Bangla TTS controls", () => {
     expect(sel.value).toBe("a");
     sel.onChange({ target: { value: "b" } });
     expect(sent).toEqual([{ tts_ref: "b" }]);
+  });
+  it("marks a reference over 12 s and shows its warning while it is selected", () => {
+    const long: TtsRef[] = [{ id: "a", label: "Voice A", seconds: 9, warning: null },
+      { id: "b", label: "Voice B", seconds: 18.4, warning: "The reference is 18.4 s. Use a 6-12 s clip." }];
+    const warning = (ref: string) => find(expand(panel("f5-run", {}, noop, noop, "idle", null, long, ref)),
+      p => p.className === "ref-warning");
+    const sel = find(expand(panel("f5-run", {}, noop, noop, "idle", null, long, "a")), p => p.id === "tts-ref")!;
+    expect((sel.children as ReactElement[]).map(o => o.props.children)).toEqual(["Voice A", "⚠ Voice B"]);
+    expect(warning("a")).toBeNull();
+    expect(warning("b")!.children).toBe("The reference is 18.4 s. Use a 6-12 s clip.");
   });
   it("disables the reference voice while speaking or switching, like Rescan", () => {
     const sel = (status: AppState["status"], switching: AppState["switching"] = null) =>

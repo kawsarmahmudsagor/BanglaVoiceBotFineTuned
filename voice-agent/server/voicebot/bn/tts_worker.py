@@ -116,7 +116,7 @@ def _spawn(family: str) -> WorkerClient:
 
 
 def make_worker_stream(entry, settings, *, spawn: Callable[[str], WorkerClient] | None = None) -> WorkerStream:
-    """Start the family's worker, load entry.model and pick the default reference (the first of list_refs that is
+    """Start the family's worker, load entry.model and pick the default reference (the first of startup_refs that is
     available). Raises WorkerError when the load fails (the worker is closed)."""
     from voicebot.tts import _stream_kwargs
 
@@ -127,7 +127,7 @@ def make_worker_stream(entry, settings, *, spawn: Callable[[str], WorkerClient] 
         client.close()
         raise
     stream = WorkerStream(BanglaWorkerEngine(client, entry.model, entry.device), entry, **_stream_kwargs(settings))
-    for ref in _refs(entry, []):
+    for ref in startup_refs(entry, getattr(settings, "tts_ref", "")):
         try:
             _use(stream, _fetch(ref), ref_id(ref))
             break
@@ -160,6 +160,36 @@ def _refs(entry, entries: list) -> list[Ref]:
     return refs_for(_registry_entry(entry), others)
 
 
+def _own_clip(ref: Ref) -> bool:
+    return ref.wav is not None and ref.remote is None and not ref.builtin
+
+
+def startup_refs(entry, wanted: str = "") -> list[Ref]:
+    """entry's reference voices in the order a model load tries them.
+
+    wanted (TTS_REF): a clip named by its file stem (the speaker, e.g. "Farhan(premium)") or its path goes first; no
+    match logs a warning and keeps the default order. F5: the run's own clips of at most registry.F5_REF_MAX_S go
+    before longer ones (F5 cuts a longer reference to 12 s but keeps its whole transcript: garbled speech, as
+    r-8561459d's 18 s export reference did). A run whose own clips are all too long still starts with its own voice,
+    with a warning: a docs voice is a different speaker, and the Settings dropdown shows the length warning."""
+    refs = _refs(entry, [])
+    wanted = (wanted or "").strip()
+    if wanted:
+        hit = next((r for r in refs if _own_clip(r) and wanted in (Path(r.wav).stem, str(r.wav))), None)
+        if hit is not None:
+            return [hit] + [r for r in refs if r is not hit]
+        log.warning("TTS_REF %r matches no reference clip of %s; using the default reference", wanted, entry.slug)
+    if entry.family != "f5":
+        return refs
+    own = [r for r in refs if _own_clip(r)]
+    too_long = [r for r in own if registry.ref_warning("f5", r)]
+    if own and len(too_long) == len(own):
+        log.warning("every reference clip of %s is over %g s (F5 garbles it); pick a shorter one",
+                    entry.slug, registry.F5_REF_MAX_S)
+        return refs
+    return [r for r in refs if not any(r is t for t in too_long)] + too_long
+
+
 def ref_id(ref: Ref) -> str:
     if ref.builtin:
         return "builtin"
@@ -170,8 +200,10 @@ def ref_id(ref: Ref) -> str:
 
 def list_refs(entry, entries: list) -> list[dict]:
     """The reference voices for entry, in the playground's order: a run's own clips first, then the docs voices (a
-    base model: the docs voices, then the runs' clips). Chatterbox also has its built-in voice (id "builtin")."""
-    return [{"id": ref_id(r), "label": r.label, "wav": str(r.wav) if r.wav else None, "text": r.text}
+    base model: the docs voices, then the runs' clips). Chatterbox also has its built-in voice (id "builtin").
+    seconds: the clip's length (None until a docs clip is downloaded); warning: an F5 clip over 12 s, else None."""
+    return [{"id": ref_id(r), "label": r.label, "wav": str(r.wav) if r.wav else None, "text": r.text,
+             "seconds": registry.clip_seconds(r.wav), "warning": registry.ref_warning(entry.family, r)}
             for r in _refs(entry, entries)]
 
 

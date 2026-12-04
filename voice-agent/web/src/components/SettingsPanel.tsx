@@ -88,6 +88,8 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
   const ttss = catalog.filter(e => e.kind === "tts");
   const family = ttss.find(e => e.slug === config.tts)?.family;
   const refs = ttsRefs ?? [];
+  const refId = settings?.tts_ref ?? config.defaults.tts_ref ?? refs[0]?.id;
+  const refWarning = refs.find(r => r.id === refId)?.warning ?? null;
   const nfe = settings?.nfe_step ?? config.defaults.nfe_step ?? 32;
   const vram = vramUsed(config, catalog);
   const pct = vram.total ? Math.min(100, Math.round((vram.used / vram.total) * 100)) : 0;
@@ -102,10 +104,11 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
       {refs.length > 0 && (
         <div className="field">
           <label htmlFor="tts-ref">Reference voice</label>
-          <select id="tts-ref" value={settings?.tts_ref ?? config.defaults.tts_ref ?? refs[0].id} disabled={!settings || locked}
+          <select id="tts-ref" value={refId} disabled={!settings || locked}
             onChange={e => onChange({ tts_ref: e.target.value })}>
-            {refs.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
+            {refs.map(r => <option key={r.id} value={r.id}>{r.warning ? `⚠ ${r.label}` : r.label}</option>)}
           </select>
+          {refWarning && <p className="ref-warning" role="alert">{refWarning}</p>}
         </div>
       )}
       {family === "f5" && (

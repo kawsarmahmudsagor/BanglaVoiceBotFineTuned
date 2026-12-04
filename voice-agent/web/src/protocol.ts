@@ -16,7 +16,8 @@ export interface CatalogEntry { slug: string; kind: "stt" | "tts"; role: "final"
   vram_mb: number; runtime: "inprocess" | "worker"; streaming: boolean;
   /** TTS engine family (f5 | chatterbox | cosyvoice); absent on an older server. */
   family?: string }
-export interface TtsRef { id: string; label: string }
+/** seconds: clip length (null until a docs clip downloads); warning: set for an F5 clip over 12 s (F5 garbles it). */
+export interface TtsRef { id: string; label: string; seconds?: number | null; warning?: string | null }
 /** v2 fields (stt_final … llm_vram_mb) are absent when the server runs without a model catalog. */
 export interface ServerConfig { llm_backend: "transformers" | "llamacpp"; audio_io: "browser" | "server"; model_label: string;
   voices: string[]; output_format: OutputFormat | null; defaults: Defaults;

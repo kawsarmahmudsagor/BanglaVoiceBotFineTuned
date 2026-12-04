@@ -45,12 +45,25 @@ Open `http://localhost:5180` (and `/call` for the call page).
 | `LLAMA_PORT`, `WEB_PORT` | 8091, 8020 | own ports so the bot runs beside LocalVoiceAgent |
 | `STT_FINAL` / `STT_REALTIME` | `r-5af3e11f` / `off` | startup model slugs from `catalog.toml` or the runs |
 | `TTS_MODEL` | `r-238b721e` | startup TTS slug |
+| `TTS_REF` | empty | reference clip to start with, by file stem (the training speaker, e.g. `Farhan(premium)`) or path; empty = the run's own clip |
 | `STT_SILENCE_SEC` | 0.6 | silence that ends a turn |
 | `LLM_MAX_TOKENS` | 256 | set from the LLM check (see `docs/vm-checks.md`) |
 | `RAG_EMBEDDER` | `hf:BAAI/bge-m3` | RAG embedder |
 | `VOICE_RUNS_ROOT` | `/srv/mlops/runs` | finished runs scanned for fine-tuned models |
 
 The UI settings panel changes models, the reference voice, F5 steps, barge-in (`off` or `onset`), diarization and RAG at run time. "Rescan runs" picks up newly finished training runs without a restart. Word alignment and realtime STT are refused for Bangla (the panel shows the reason).
+
+### Using a newly trained TTS run
+
+1. Wait until the run has exported (its page shows the export). Note its id, for example `r-1234abcd`.
+2. On the VM set `TTS_MODEL=r-1234abcd` in `voice-agent/.env` and restart the voice agent, or press "Rescan runs" and
+   pick the run in the TTS dropdown.
+3. Check "Reference voice": it should list the run's own clip first (`Dataset voice · <speaker> (<dataset>, 9.0 s)`).
+   An F5 reference must be 6-12 s: F5 cuts a longer clip to 12 s but keeps its whole transcript, and every reply
+   comes out garbled. A clip over 12 s is marked ⚠ and the panel shows a warning when it is selected; at startup F5
+   prefers the run's clips of at most 12 s.
+4. To pin a clip across restarts and model switches, set `TTS_REF` to its name without `.wav` (the training speaker,
+   for example `TTS_REF=Farhan(premium)`), or to its full path.
 
 ## Logs
 

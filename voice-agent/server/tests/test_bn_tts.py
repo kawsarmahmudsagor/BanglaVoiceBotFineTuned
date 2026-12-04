@@ -143,7 +143,7 @@ def test_refs_own_clip_first_and_builtin_for_chatterbox(tmp_path):
     assert refs[0]["id"] == str(tmp_path / run.slug / "export" / "model" / "refs" / "spk1.wav")
     assert refs[0]["text"] == "আমি ভাত খাই।" and "spk1" in refs[0]["label"]
     assert any(r["id"] == "builtin" for r in refs)
-    assert {"id", "label", "wav", "text"} == set(refs[0])
+    assert {"id", "label", "wav", "text", "seconds", "warning"} == set(refs[0])
     base = list_refs(BASE_CB, [BASE_CB, run])
     assert base[0]["id"] == "builtin" and base[-1]["id"] == refs[0]["id"]   # base: docs voices, then the runs' clips
     f5 = list_refs(run_entry(tmp_path, family="f5", run="r-00000003"), [])
@@ -166,6 +166,60 @@ def test_default_ref_is_the_runs_own_clip(tmp_path):
     stream.engine.synthesize("আমি ভাত খাই।")
     req = client.reqs[-1]
     assert (req["ref_wav"], req["ref_text"], req["seed"], req["nfe_step"]) == (stream.tts_ref, "আমি ভাত খাই।", 0, 32)
+
+
+def write_clip(refs, name, seconds, text="আমি ভাত খাই।"):
+    """A silent 24 kHz WAV of the given length, with its transcript, in an export refs dir."""
+    import wave
+    with wave.open(str(refs / f"{name}.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(b"\x00\x00" * int(24000 * seconds))
+    (refs / f"{name}.txt").write_text(text, encoding="utf-8")
+    return str(refs / f"{name}.wav")
+
+
+def f5_run_with_clips(tmp_path, clips):
+    run = run_entry(tmp_path, family="f5", refs=False)
+    refs = tmp_path / run.slug / "export" / "model" / "refs"; refs.mkdir()
+    paths = {name: write_clip(refs, name, secs) for name, secs in clips.items()}
+    return Entry(**{**run.__dict__, "options": {**run.options, "refs_dir": str(refs)}}), paths
+
+
+def test_f5_default_ref_skips_clips_over_12_s(tmp_path):
+    # r-8561459d shipped an 18 s reference: F5 cuts it to 12 s but keeps the whole transcript (garbled speech)
+    run, paths = f5_run_with_clips(tmp_path, {"Alpha": 18.0, "Beta": 9.0})
+    client = FakeClient(family="f5")
+    stream = make_worker_stream(run, SETTINGS, spawn=lambda family: client)
+    assert stream.tts_ref == paths["Beta"]
+
+
+def test_f5_long_clip_still_used_when_it_is_the_only_one(tmp_path, caplog):
+    run, paths = f5_run_with_clips(tmp_path, {"Alpha": 18.0})
+    stream = make_worker_stream(run, SETTINGS, spawn=lambda family: FakeClient(family="f5"))
+    assert stream.tts_ref == paths["Alpha"]          # the run's own voice over a docs voice; the UI shows the warning
+    assert "12" in caplog.text
+    refs = list_refs(run, [])
+    assert refs[0]["id"] == paths["Alpha"] and refs[0]["warning"] and refs[0]["seconds"] == pytest.approx(18.0)
+
+
+def test_tts_ref_setting_picks_the_clip_by_name(tmp_path):
+    run, paths = f5_run_with_clips(tmp_path, {"Alpha": 7.0, "Farhan(premium)": 9.0})
+    settings = Settings.load(env={"TTS_REF": "Farhan(premium)"})
+    stream = make_worker_stream(run, settings, spawn=lambda family: FakeClient(family="f5"))
+    assert stream.tts_ref == paths["Farhan(premium)"]
+
+
+def test_tts_ref_setting_without_a_match_falls_back_to_the_default(tmp_path, caplog):
+    run, paths = f5_run_with_clips(tmp_path, {"Alpha": 7.0})
+    settings = Settings.load(env={"TTS_REF": "Nobody"})
+    stream = make_worker_stream(run, settings, spawn=lambda family: FakeClient(family="f5"))
+    assert stream.tts_ref == paths["Alpha"]
+    assert "TTS_REF" in caplog.text
+
+
+def test_ref_list_gives_length_and_no_warning_for_a_short_clip(tmp_path):
+    run, paths = f5_run_with_clips(tmp_path, {"Beta": 9.0})
+    ref = list_refs(run, [])[0]
+    assert ref["seconds"] == pytest.approx(9.0) and ref["warning"] is None
 
 
 # ---------- session settings ----------
