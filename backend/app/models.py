@@ -104,6 +104,8 @@ class Run(Base):
     mlflow_run_id: Mapped[str | None] = mapped_column(String, nullable=True)
     parent_run_id: Mapped[str | None] = mapped_column(ForeignKey("run.id"), nullable=True)
     parent_checkpoint: Mapped[str | None] = mapped_column(String, nullable=True)
+    auto_name: Mapped[str | None] = mapped_column(String, nullable=True)  # readable name made at creation (run_names)
+    name: Mapped[str | None] = mapped_column(String, nullable=True)  # the user's rename; display = name or auto_name
     started_at: Mapped[dt.datetime | None] = _ts(nullable=True)
     finished_at: Mapped[dt.datetime | None] = _ts(nullable=True)
     created_at: Mapped[dt.datetime] = _ts(default=utcnow)
