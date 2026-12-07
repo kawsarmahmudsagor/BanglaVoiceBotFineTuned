@@ -109,6 +109,8 @@ export const createRun = (body: CreateRunBody) => apiPost<{ id: string }>("/api/
 export const listRuns = (state?: string, limit?: number) =>
   apiGet<RunListItem[]>(`/api/runs${qs({ state, limit })}`);
 export const getRun = (id: string) => apiGet<RunDetail>(`/api/runs/${enc(id)}`);
+/** Rename a run; null (or an empty name) goes back to its auto name. */
+export const renameRun = (id: string, name: string | null) => apiPatch<RunDetail>(`/api/runs/${enc(id)}`, { name });
 export const cancelRun = (id: string) => apiPost<CancelResult>(`/api/runs/${enc(id)}/cancel`);
 export const resumeRun = (id: string) => apiPost<ResumeResult>(`/api/runs/${enc(id)}/resume`);
 /** Failed or cancelled runs only; removes the run and its directory (checkpoints, logs, exports). */

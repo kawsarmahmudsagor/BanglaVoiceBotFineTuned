@@ -192,6 +192,9 @@ export interface CreateRunBody {
 }
 export interface RunListItem {
   id: string;
+  name?: string; // readable name: the user's rename, else the auto name (run_names); absent from old servers
+  auto_name?: string | null;
+  custom_name?: string | null;
   recipe: string;
   recipe_number: number;
   backend: string | null;
@@ -222,6 +225,10 @@ export interface EvalResults {
 }
 export interface RunDetail {
   id: string;
+  name?: string;
+  auto_name?: string | null;
+  custom_name?: string | null;
+  parent_name?: string | null;
   state: RunState;
   attempt: number;
   resume: boolean;
