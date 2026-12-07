@@ -189,8 +189,15 @@ function RunsList() {
                         onChange={() => toggle(r.id)}
                       />
                     </TableCell>
-                    <TableCell className="max-w-44">
-                      <Link href={`/runs/${encodeURIComponent(r.id)}`} className="block truncate font-mono text-[13px] hover:text-saffron" title={r.id}>{r.id}</Link>
+                    <TableCell className="max-w-64">
+                      {r.name ? (
+                        <>
+                          <Link href={`/runs/${encodeURIComponent(r.id)}`} className="block truncate hover:text-saffron" title={r.name}>{r.name}</Link>
+                          <span className="block truncate font-mono text-[11px] text-muted-foreground">{r.id}</span>
+                        </>
+                      ) : (
+                        <Link href={`/runs/${encodeURIComponent(r.id)}`} className="block truncate font-mono text-[13px] hover:text-saffron" title={r.id}>{r.id}</Link>
+                      )}
                     </TableCell>
                     <TableCell><StatusBadge state={r.state} /></TableCell>
                     <TableCell className="max-w-48 truncate" title={`${r.recipe} v${r.recipe_number}`}>

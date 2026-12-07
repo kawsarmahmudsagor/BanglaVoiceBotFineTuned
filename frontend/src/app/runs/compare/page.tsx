@@ -138,7 +138,14 @@ function CompareView() {
               const r = data[id]?.run;
               return (
                 <div key={id} className="min-w-0 rounded-[10px] border border-border bg-card p-3">
-                  <Link href={`/runs/${encodeURIComponent(id)}`} className="block truncate font-mono text-[13px] hover:text-saffron" title={id}>{id}</Link>
+                  {r?.name ? (
+                    <>
+                      <Link href={`/runs/${encodeURIComponent(id)}`} className="block truncate text-[13px] hover:text-saffron" title={r.name}>{r.name}</Link>
+                      <span className="block truncate font-mono text-[11px] text-muted-foreground">{id}</span>
+                    </>
+                  ) : (
+                    <Link href={`/runs/${encodeURIComponent(id)}`} className="block truncate font-mono text-[13px] hover:text-saffron" title={id}>{id}</Link>
+                  )}
                   {r ? (
                     <div className="mt-1 space-y-0.5 text-sm">
                       <StatusBadge state={r.state} />
@@ -172,7 +179,7 @@ function CompareView() {
                     <tr className="border-b border-border">
                       <th scope="col" className="h-9 px-3 text-left text-[13px] font-medium text-muted-foreground">Metric</th>
                       {runIds.map((id) => (
-                        <th key={id} scope="col" className="h-9 px-3 text-left font-mono text-[13px] font-medium text-muted-foreground">{id}</th>
+                        <th key={id} scope="col" title={id} className={cn("h-9 px-3 text-left text-[13px] font-medium text-muted-foreground", !data[id]?.run?.name && "font-mono")}>{data[id]?.run?.name ?? id}</th>
                       ))}
                     </tr>
                   </thead>

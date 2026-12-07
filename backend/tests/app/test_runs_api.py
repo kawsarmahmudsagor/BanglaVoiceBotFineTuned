@@ -538,3 +538,87 @@ async def test_delete_never_removes_a_dir_outside_runs_dir(client, session, sess
     await set_state(session_factory, rid, state="cancelled", run_dir=str(outside))
     assert (await client.delete(f"/api/runs/{rid}")).status_code == 200
     assert outside.is_dir()
+
+
+# ---- readable names (spec 2026-12-07-run-names) ---------------------------------------------------------------------
+
+def _name_file(settings, rid):
+    return json.loads((settings.runs_dir / rid / "name.json").read_text(encoding="utf-8"))
+
+
+async def test_create_run_gets_auto_name_and_name_file(client, session, settings):
+    rid = await make_run(client, session)
+    d = (await client.get(f"/api/runs/{rid}")).json()
+    assert d["auto_name"].startswith("LLM-SFT · m · d1 · ")
+    assert d["name"] == d["auto_name"] and d["custom_name"] is None
+    item = next(r for r in (await client.get("/api/runs")).json() if r["id"] == rid)
+    assert item["name"] == d["auto_name"] and item["custom_name"] is None
+    assert _name_file(settings, rid) == {"run_id": rid, "name": d["auto_name"], "auto_name": d["auto_name"]}
+
+
+async def test_second_run_of_a_day_gets_a_numbered_name(client, session):
+    a = await make_run(client, session)
+    b = (await client.post("/api/runs", json={"recipe": "r1"})).json()["id"]
+    na = (await client.get(f"/api/runs/{a}")).json()["auto_name"]
+    assert (await client.get(f"/api/runs/{b}")).json()["auto_name"] == f"{na} (2)"
+
+
+async def test_rename_and_reset(client, session, settings):
+    rid = await make_run(client, session)
+    auto = (await client.get(f"/api/runs/{rid}")).json()["auto_name"]
+    r = await client.patch(f"/api/runs/{rid}", json={"name": "  My best  "})
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "My best" and r.json()["custom_name"] == "My best"
+    assert _name_file(settings, rid)["name"] == "My best"
+    r = await client.patch(f"/api/runs/{rid}", json={"name": "   "})
+    assert r.json()["name"] == auto and r.json()["custom_name"] is None
+    assert _name_file(settings, rid)["name"] == auto
+    assert (await client.patch(f"/api/runs/{rid}", json={"name": None})).json()["name"] == auto
+
+
+async def test_rename_too_long_is_422_and_unknown_run_404(client, session):
+    rid = await make_run(client, session)
+    assert (await client.patch(f"/api/runs/{rid}", json={"name": "x" * 81})).status_code == 422
+    assert (await client.patch(f"/api/runs/{rid}", json={"name": "x" * 80})).status_code == 200
+    assert (await client.patch("/api/runs/r-nope", json={"name": "x"})).status_code == 404
+
+
+async def test_list_backfills_missing_names_oldest_first(client, session, session_factory, settings):
+    parent = await make_run(client, session)
+    child = (await client.post("/api/runs", json={"recipe": "r1"})).json()["id"]
+    await set_state(session_factory, parent, auto_name=None)
+    await set_state(session_factory, child, auto_name=None, parent_run_id=parent)
+    (settings.runs_dir / parent / "name.json").unlink()
+    runs = {r["id"]: r for r in (await client.get("/api/runs")).json()}
+    assert runs[parent]["auto_name"].startswith("LLM-SFT · m · d1 · ")
+    assert " · from LLM-SFT " in runs[child]["auto_name"]
+    assert _name_file(settings, parent)["auto_name"] == runs[parent]["auto_name"]
+
+
+async def test_detail_shows_parent_name(client, session, session_factory):
+    parent = await make_run(client, session)
+    child = (await client.post("/api/runs", json={"recipe": "r1"})).json()["id"]
+    await set_state(session_factory, child, parent_run_id=parent)
+    await client.patch(f"/api/runs/{parent}", json={"name": "Base Farhan"})
+    assert (await client.get(f"/api/runs/{child}")).json()["parent_name"] == "Base Farhan"
+
+
+async def test_backfill_error_on_one_run_does_not_break_the_list(client, session, session_factory, monkeypatch):
+    bad = await make_run(client, session)
+    good = (await client.post("/api/runs", json={"recipe": "r1"})).json()["id"]
+    await set_state(session_factory, bad, auto_name=None)
+    await set_state(session_factory, good, auto_name=None)
+    real = runs_router._auto_name
+
+    async def flaky(session, spec, created, parent_id, train_path):
+        if flaky.calls == 0:
+            flaky.calls += 1
+            raise ValueError("unreadable ref")
+        return await real(session, spec, created, parent_id, train_path)
+    flaky.calls = 0
+    monkeypatch.setattr(runs_router, "_auto_name", flaky)
+    r = await client.get("/api/runs")
+    assert r.status_code == 200
+    runs = {x["id"]: x for x in r.json()}
+    assert runs[bad]["auto_name"] is None and runs[bad]["name"] == bad
+    assert runs[good]["auto_name"]

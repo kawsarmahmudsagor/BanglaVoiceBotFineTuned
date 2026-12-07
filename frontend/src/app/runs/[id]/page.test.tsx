@@ -5,6 +5,7 @@ import RunDetailPage from "./page";
 const api = vi.hoisted(() => ({
   getRun: vi.fn(), getLogs: vi.fn(), getMetrics: vi.fn(), getCheckpoints: vi.fn(),
   getPrepared: vi.fn(), getRecipeVersion: vi.fn(), cancelRun: vi.fn(), deleteRun: vi.fn(), resumeRun: vi.fn(), promoteRun: vi.fn(),
+  renameRun: vi.fn(),
   runEventsUrl: vi.fn(() => ""), runExportFileUrl: vi.fn(() => ""),
   ApiError: class extends Error {},
 }));
@@ -76,5 +77,40 @@ describe("run detail delete", () => {
     await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/runs"));
     expect(api.deleteRun).toHaveBeenCalledWith("r-2");
     confirm.mockRestore();
+  });
+});
+
+describe("run detail name", () => {
+  const NAMED = { ...RUN, name: "Sonya · IndicF5 · from base · Dec 7", auto_name: "Sonya · IndicF5 · from base · Dec 7", custom_name: null, parent_name: "Farhan · IndicF5 · from base · Dec 4" };
+
+  it("shows the name as the title, the id, and the parent by name", async () => {
+    api.getRun.mockResolvedValue(NAMED);
+    render(<RunDetailPage />);
+    expect(await screen.findByRole("heading", { name: /Sonya · IndicF5 · from base · Dec 7/ })).toBeInTheDocument();
+    expect(screen.getByText("r-2")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Farhan · IndicF5 · from base · Dec 4" })).toHaveAttribute("href", "/runs/r-1");
+  });
+
+  it("renames with Save and shows the new name", async () => {
+    api.getRun.mockResolvedValue(NAMED);
+    api.renameRun.mockResolvedValue({ ...NAMED, name: "Sonya best", custom_name: "Sonya best" });
+    render(<RunDetailPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    const input = screen.getByRole("textbox", { name: "Run name" });
+    expect(input).toHaveValue("Sonya · IndicF5 · from base · Dec 7");
+    fireEvent.change(input, { target: { value: "Sonya best" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("heading", { name: /Sonya best/ })).toBeInTheDocument();
+    expect(api.renameRun).toHaveBeenCalledWith("r-2", "Sonya best");
+  });
+
+  it("an emptied name resets to the auto name (sends null)", async () => {
+    api.getRun.mockResolvedValue({ ...NAMED, name: "Mine", custom_name: "Mine" });
+    api.renameRun.mockResolvedValue(NAMED);
+    render(<RunDetailPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Run name" }), { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(api.renameRun).toHaveBeenCalledWith("r-2", null));
   });
 });

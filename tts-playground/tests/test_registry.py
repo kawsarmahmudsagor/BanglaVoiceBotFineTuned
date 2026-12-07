@@ -212,3 +212,46 @@ def test_f5_reference_over_12_s_warns(tmp_path):
     assert reg.ref_warning("f5", None) is None
     assert reg.ref_warning("f5", BUILTIN_REF) is None
     assert reg.ref_warning("f5", Ref("x", tmp_path / "missing.wav", "t")) is None
+
+
+# ---- readable run names (name.json, written by the platform) --------------------------------------------------------
+
+def _keep_mtime(path, fn):
+    st = path.stat()
+    fn()
+    os.utime(path, (st.st_atime, st.st_mtime))  # registry sorts runs by dir mtime
+
+
+def _named(runs, rid, name):
+    _keep_mtime(runs / rid, lambda: (runs / rid / "name.json").write_text(
+        json.dumps({"run_id": rid, "name": name, "auto_name": name}, ensure_ascii=False), encoding="utf-8"))
+
+
+def test_run_label_uses_name_json(runs):
+    _named(runs, "r-1", "Farhan · IndicF5 · from base · Dec 4")
+    labels = [e.label for e in registry(runs)[N:]]
+    assert labels == ["FT · cosyvoice · data farhan · r-2 · final",
+                      "Farhan · IndicF5 · from base · Dec 4 · f5-ckpt export, eval CER 4.1% (r-1)"]
+    assert next(e for e in registry(runs) if e.run == "r-1").run_name == "Farhan · IndicF5 · from base · Dec 4"
+
+
+def test_named_failed_run_keeps_suffix_before_id(runs):
+    _named(runs, "r-2", "Cosy")
+    _w(runs / "r-2" / "status.json", json.dumps({"phase": "train", "message": "Killed by OOM"}))
+    assert registry(runs)[N].label == "Cosy · final · run failed (r-2)"
+
+
+def test_corrupt_name_json_keeps_todays_label(runs):
+    _keep_mtime(runs / "r-1", lambda: _w(runs / "r-1" / "name.json", "{not json"))
+    _keep_mtime(runs / "r-2", lambda: _w(runs / "r-2" / "name.json", json.dumps({"run_id": "r-2", "name": "  "})))
+    labels = [e.label for e in registry(runs)[N:]]
+    assert labels == ["FT · cosyvoice · data farhan · r-2 · final",
+                      "FT · IndicF5 (ai4bharat) · data farhan · r-1 · f5-ckpt export, eval CER 4.1%"]
+
+
+def test_other_models_list_named_run_clips_by_name(runs):
+    _named(runs, "r-1", "Farhan · IndicF5")
+    es = registry(runs)
+    labels = [r.label for r in refs_for(es[0], es)]
+    assert "Dataset voice · default (Farhan · IndicF5, r-1)" in labels
+    assert "Dataset voice · spk (farhan, run r-2)" in labels

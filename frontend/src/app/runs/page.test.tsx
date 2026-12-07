@@ -53,3 +53,13 @@ describe("runs list delete", () => {
     confirm.mockRestore();
   });
 });
+
+describe("runs list names", () => {
+  it("shows the readable name as the link and the id below it", async () => {
+    api.listRuns.mockResolvedValue([{ ...row("r-86c911af", "done"), name: "Sonya · IndicF5 · from base · Dec 7", auto_name: "Sonya · IndicF5 · from base · Dec 7", custom_name: null }]);
+    render(<RunsPage />);
+    const link = await screen.findByRole("link", { name: "Sonya · IndicF5 · from base · Dec 7" });
+    expect(link).toHaveAttribute("href", "/runs/r-86c911af");
+    expect(screen.getByText("r-86c911af")).toBeInTheDocument();
+  });
+});

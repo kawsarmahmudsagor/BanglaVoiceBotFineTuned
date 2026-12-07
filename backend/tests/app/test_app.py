@@ -94,3 +94,17 @@ def test_migration_0004_upgrade_downgrade(tmp_path):
     with eng.connect() as c:
         assert c.execute(sa.text("select id from ingest")).all() == [(1,)]
     command.upgrade(cfg, "head")
+
+
+def test_migration_0005_run_names_upgrade_downgrade(tmp_path):
+    db = tmp_path / "mig.db"
+    cfg = Config(str(Path(__file__).parents[2] / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db.as_posix()}")
+    command.upgrade(cfg, "0004")
+    eng = sa.create_engine(f"sqlite:///{db.as_posix()}")
+    command.upgrade(cfg, "0005")
+    cols = {c["name"]: c for c in sa.inspect(eng).get_columns("run")}
+    assert cols["auto_name"]["nullable"] and cols["name"]["nullable"]
+    command.downgrade(cfg, "0004")
+    cols = {c["name"] for c in sa.inspect(eng).get_columns("run")}
+    assert "auto_name" not in cols and "name" not in cols

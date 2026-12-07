@@ -243,3 +243,31 @@ def test_ensure_ct2_key_ignores_files_that_are_not_the_model(tmp_path):
     (d / "train.log").write_text("step 1")                 # a run dir gains logs and checkpoints
     (d / "logs").mkdir(); (d / "logs" / "events.txt").write_text("x")
     assert ensure_ct2(str(d), tmp_path / "cache", converter=FakeConverter) == first and len(FakeConverter.calls) == 1
+
+
+# ---- readable run names (name.json, written by the platform) --------------------------------------------------------
+
+def _named(runs, rid, name):
+    run = runs / rid
+    st = run.stat()
+    (run / "name.json").write_text(json.dumps({"run_id": rid, "name": name, "auto_name": name}, ensure_ascii=False),
+                                   encoding="utf-8")
+    os.utime(run, (st.st_atime, st.st_mtime))
+
+
+def test_label_uses_run_name(runs):
+    _named(runs, "r-f5f5f5f5", "Sonya · IndicF5 · from base · Dec 7")
+    _named(runs, "r-5af3e11f", "STT · Whisper turbo · openslr53 · Nov 26")
+    e = by_slug(scan_runs(runs))
+    assert e["r-f5f5f5f5"].label == "Sonya · IndicF5 · from base · Dec 7, eval CER 5.0% (r-f5f5f5f5)"
+    assert e["r-f5f5f5f5"].options["run_name"] == "Sonya · IndicF5 · from base · Dec 7"
+    assert e["r-5af3e11f"].label == "STT · Whisper turbo · openslr53 · Nov 26, eval WER 14.4% (r-5af3e11f)"
+
+
+def test_unnamed_or_corrupt_name_keeps_todays_label(runs):
+    before = {e.slug: e.label for e in scan_runs(runs)}
+    (runs / "r-f5f5f5f5" / "name.json").write_text("{bad", encoding="utf-8")
+    (runs / "r-cb000001" / "name.json").write_text(json.dumps({"name": ""}), encoding="utf-8")
+    after = {e.slug: e.label for e in scan_runs(runs)}
+    assert after == before
+    assert "run_name" not in by_slug(scan_runs(runs))["r-f5f5f5f5"].options

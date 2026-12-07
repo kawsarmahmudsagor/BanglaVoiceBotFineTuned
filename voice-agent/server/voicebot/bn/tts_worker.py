@@ -152,7 +152,8 @@ def _registry_entry(e) -> registry.Entry:
     else:
         run_dir = next((p for p in Path(e.model).parents if p.name == run), None)
         refs = registry._prepared_refs(run_dir) if run_dir is not None else None
-    return registry.Entry(e.label or e.slug, e.family, e.model, refs, run, e.options.get("dataset"))
+    return registry.Entry(e.label or e.slug, e.family, e.model, refs, run, e.options.get("dataset"),
+                          e.options.get("run_name"))
 
 
 def _refs(entry, entries: list) -> list[Ref]:

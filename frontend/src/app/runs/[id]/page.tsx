@@ -16,7 +16,7 @@ import { Tabs } from "@/components/tabs";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  ApiError, cancelRun, deleteRun, getLogs, getMetrics, getPrepared, getRecipeVersion, getRun, promoteRun, resumeRun, runEventsUrl, runExportFileUrl,
+  ApiError, cancelRun, deleteRun, getLogs, getMetrics, getPrepared, getRecipeVersion, getRun, promoteRun, renameRun, resumeRun, runEventsUrl, runExportFileUrl,
 } from "@/lib/api";
 import { formatBytes, formatDuration } from "@/lib/format";
 import { deleteRunPrompt } from "@/lib/run-delete";
@@ -44,6 +44,7 @@ function RunDetailView({ id }: { id: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editingName, setEditingName] = useState<string | null>(null); // the rename input's text while open
   const [now, setNow] = useState(() => Date.now());
   const [tab, setTab] = useState<TabKey>("metrics");
   const [config, setConfig] = useState<{ yaml: string } | { error: string } | null>(null);
@@ -163,6 +164,13 @@ function RunDetailView({ id }: { id: string }) {
       router.push("/runs");
     });
   };
+  const onRename = () =>
+    act(async () => {
+      const name = (editingName ?? "").trim();
+      const r = await renameRun(id, name || null);
+      setRun((cur) => (cur ? { ...cur, name: r.name, auto_name: r.auto_name, custom_name: r.custom_name } : cur));
+      setEditingName(null);
+    });
   const onPromote = () =>
     act(async () => {
       const m = await promoteRun(id);
@@ -215,10 +223,38 @@ function RunDetailView({ id }: { id: string }) {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={<span className="font-mono text-[22px]">{run.id}</span>}
+        title={
+          editingName !== null ? (
+            <span className="flex flex-wrap items-center gap-2">
+              <input
+                aria-label="Run name"
+                className="min-w-72 rounded border bg-background px-2 py-1 text-[18px] font-normal"
+                value={editingName}
+                maxLength={80}
+                placeholder={run.auto_name ?? run.id}
+                onChange={(e) => setEditingName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void onRename(); if (e.key === "Escape") setEditingName(null); }}
+                autoFocus
+              />
+              <Button size="sm" disabled={busy} onClick={() => void onRename()}>Save</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditingName(null)}>Cancel</Button>
+            </span>
+          ) : run.name ? (
+            <span>
+              {run.name}
+              <span className="ml-3 align-middle font-mono text-[13px] font-normal text-muted-foreground">{run.id}</span>
+            </span>
+          ) : (
+            <span className="font-mono text-[22px]">{run.id}</span>
+          )
+        }
         progress={progress}
         actions={
           <>
+            {run.name !== undefined && editingName === null && (
+              <Button variant="outline" size="lg" className="px-3" disabled={busy} onClick={() => setEditingName(run.name ?? "")}
+                title="Rename this run; an empty name goes back to the automatic one">Rename</Button>
+            )}
             {canCancel && (
               <Button variant="destructive" size="lg" className="px-3" disabled={busy} onClick={onCancel}>
                 {run.cancel_requested ? "Cancelling…" : "Cancel"}
@@ -240,7 +276,7 @@ function RunDetailView({ id }: { id: string }) {
           {run.parent_run_id && (
             <span>
               Started from{" "}
-              <Link href={`/runs/${encodeURIComponent(run.parent_run_id)}`} className="font-mono hover:text-saffron">{run.parent_run_id}</Link>
+              <Link href={`/runs/${encodeURIComponent(run.parent_run_id)}`} className={run.parent_name ? "hover:text-saffron" : "font-mono hover:text-saffron"} title={run.parent_run_id}>{run.parent_name ?? run.parent_run_id}</Link>
               {run.parent_checkpoint && <> · <span className="font-mono">{run.parent_checkpoint}</span></>}
             </span>
           )}
