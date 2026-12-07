@@ -10,11 +10,11 @@ from typing import Callable
 
 import numpy as np
 
-from pacing import clauses
+from pacing import pause_after
 
 _WEIGHTS = ("model.safetensors", "model_last.pt")
 # F5 alone speaks ~20 % faster than the speaker (50 vs 41 bytes/s on r-86c911af, 2026-12-07): speed < 1 gives each
-# clause more time. EDGE_KEEP_S: trailing silence kept after a clause; the pause itself comes from pacing.clauses.
+# sentence more time. EDGE_KEEP_S: silence kept at each end of a sentence; the pause after it comes from pacing.
 PACE_SPEED = 0.83
 EDGE_KEEP_S = 0.05
 
@@ -22,7 +22,7 @@ EDGE_KEEP_S = 0.05
 def trim_head(wave: np.ndarray, sr: int, keep_s: float = EDGE_KEEP_S, silence_db: float = -35.0) -> np.ndarray:
     """Cut leading silence down to `keep_s` before the first 20 ms frame louder than `silence_db` below the peak
     (same rule as mlops_backend.tts.trim_tail). F5 starts a clause with ~0.7 s of silence, which would add to
-    every planned pause. A wave with less lead than that, or all silence, is returned unchanged."""
+    the planned pause. A wave with less lead than that, or all silence, is returned unchanged."""
     wave = np.asarray(wave, dtype=np.float32)
     win = max(1, int(sr * 0.02))
     n = len(wave) // win
@@ -36,13 +36,13 @@ def trim_head(wave: np.ndarray, sr: int, keep_s: float = EDGE_KEEP_S, silence_db
     return wave[max(0, int(voiced[0]) * win - int(keep_s * sr)):]
 
 
-def speak_paced(text: str, synth_one: Callable[[str], np.ndarray], sample_rate: int,
-                emit: Callable[[np.ndarray], None]) -> None:
-    """Synthesize `text` clause by clause (pacing.clauses) and emit each clause followed by its pause, so playback
-    starts after the first clause and every comma and sentence end gets the speaker's pause."""
-    for clause, pause in clauses(text):
-        audio = trim_head(synth_one(clause), sample_rate)
-        emit(np.concatenate([audio, np.zeros(int(pause * sample_rate), dtype=np.float32)]))
+def speak_sentence(text: str, synth_one: Callable[[str], np.ndarray], sample_rate: int,
+                   emit: Callable[[np.ndarray], None]) -> None:
+    """Synthesize `text` in one call (F5 places its own comma pauses) and emit it followed by pacing.pause_after."""
+    if not text.strip():
+        return
+    audio = trim_head(synth_one(text.strip()), sample_rate)
+    emit(np.concatenate([audio, np.zeros(int(pause_after(text) * sample_rate), dtype=np.float32)]))
 
 
 def resolve_f5(ckpt: str) -> tuple[str, str] | None:
@@ -112,11 +112,11 @@ class F5Handler:
         ref_audio, ref_processed = self._refs[key]
         torch.manual_seed(seed)
 
-        # Extra length and trimmed tail as in the training eval (mlops_backend.tts.synth_sentence), but per clause,
-        # slowed to the speaker's rate, with the pause added here. RealtimeTTS sends one sentence per call and joins
+        # Extra length and trimmed tail as in the training eval (mlops_backend.tts.synth_sentence), slowed to the
+        # speaker's rate, with the pause after the sentence added here. RealtimeTTS sends one sentence per call and joins
         # them with no pause (sentence_silence_duration 0), so the sentence-end pause rides on the last clause.
-        def synth_one(clause: str) -> np.ndarray:
-            return synth_sentence(self._model, self._vocoder, ref_audio, ref_processed, clause, self._device,
+        def synth_one(sentence: str) -> np.ndarray:
+            return synth_sentence(self._model, self._vocoder, ref_audio, ref_processed, sentence, self._device,
                                   speed=PACE_SPEED, keep_s=EDGE_KEEP_S, nfe_step=nfe_step, show_info=quiet)
 
-        speak_paced(text, synth_one, SAMPLE_RATE, emit)
+        speak_sentence(text, synth_one, SAMPLE_RATE, emit)

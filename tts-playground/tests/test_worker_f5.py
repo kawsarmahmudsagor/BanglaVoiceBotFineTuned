@@ -39,10 +39,10 @@ def test_weights_without_vocab_raises(tmp_path):
         resolve_f5(str(tmp_path))
 
 
-def test_speak_paced_emits_each_clause_then_its_pause():
+def test_speak_sentence_is_one_call_then_its_pause():
     import numpy as np
     from pacing import COMMA_PAUSE_S, END_PAUSE_S
-    from worker_f5 import speak_paced
+    from worker_f5 import speak_sentence
 
     said, chunks = [], []
 
@@ -50,18 +50,19 @@ def test_speak_paced_emits_each_clause_then_its_pause():
         said.append(text)
         return np.ones(100, dtype=np.float32)
 
-    speak_paced("আপনি কেমন আছেন, আমি ভালো আছি।", synth_one, 1000, chunks.append)
-    assert said == ["আপনি কেমন আছেন,", "আমি ভালো আছি।"]
-    assert [len(c) for c in chunks] == [100 + int(COMMA_PAUSE_S * 1000), 100 + int(END_PAUSE_S * 1000)]
+    speak_sentence(" স্মল, মিডিয়াম, লার্জ এবং এক্সএল সাইজে পাওয়া যায়। ", synth_one, 1000, chunks.append)
+    speak_sentence("আমাদের কাছে মেনস কটন পাঞ্জাবি আছে যা", synth_one, 1000, chunks.append)
+    assert said == ["স্মল, মিডিয়াম, লার্জ এবং এক্সএল সাইজে পাওয়া যায়।", "আমাদের কাছে মেনস কটন পাঞ্জাবি আছে যা"]
+    assert [len(c) for c in chunks] == [100 + int(END_PAUSE_S * 1000), 100 + int(COMMA_PAUSE_S * 1000)]
     assert all(c.dtype == np.float32 for c in chunks)
     assert not chunks[0][100:].any() and chunks[0][:100].all()
 
 
-def test_speak_paced_blank_text_emits_nothing():
-    from worker_f5 import speak_paced
+def test_speak_sentence_blank_text_emits_nothing():
+    from worker_f5 import speak_sentence
 
     chunks = []
-    speak_paced("   ", lambda t: None, 1000, chunks.append)
+    speak_sentence("   ", lambda t: None, 1000, chunks.append)
     assert chunks == []
 
 
@@ -86,12 +87,12 @@ def test_trim_head_leaves_speech_from_the_start_and_silence_alone():
     assert len(trim_head(silent, 1000)) == 300
 
 
-def test_speak_paced_trims_each_clause_lead():
+def test_speak_sentence_trims_the_lead():
     import numpy as np
-    from pacing import COMMA_PAUSE_S
-    from worker_f5 import EDGE_KEEP_S, speak_paced
+    from pacing import END_PAUSE_S
+    from worker_f5 import EDGE_KEEP_S, speak_sentence
 
     chunks = []
     lead_then_speech = np.concatenate([np.zeros(700, dtype=np.float32), np.ones(100, dtype=np.float32)])
-    speak_paced("আপনি কেমন আছেন, আমি ভালো আছি।", lambda t: lead_then_speech, 1000, chunks.append)
-    assert len(chunks[0]) == int(EDGE_KEEP_S * 1000) + 100 + int(COMMA_PAUSE_S * 1000)
+    speak_sentence("আপনি কেমন আছেন, আমি ভালো আছি।", lambda t: lead_then_speech, 1000, chunks.append)
+    assert len(chunks) == 1 and len(chunks[0]) == int(EDGE_KEEP_S * 1000) + 100 + int(END_PAUSE_S * 1000)
