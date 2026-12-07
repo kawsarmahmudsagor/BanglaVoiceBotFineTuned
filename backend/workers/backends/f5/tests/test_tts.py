@@ -495,16 +495,16 @@ def test_synth_sentence_pads_duration_and_trims(monkeypatch, tmp_path):
 
 def test_synth_sentence_speed_and_keep(monkeypatch, tmp_path):
     import soundfile as sf
-    from mlops_backend.tts import default_duration_s, synth_sentence
+    from mlops_backend.tts import TAIL_PAD_S, default_duration_s, synth_sentence
 
     ref = tmp_path / "ref.wav"
     sf.write(ref, _tone_then_silence(2.0, 0.0), 24000)
     calls: list = []
     _fake_infer(monkeypatch, calls, _tone_then_silence(1.0, 1.0))
     out = synth_sentence("m", "v", str(ref), "আমি যাব। ", "তুমি এসো।", "cpu", speed=0.8, keep_s=0.05)
-    want = default_duration_s(48000, 24000, "আমি যাব। ", "তুমি এসো।", speed=0.8) + 0.6
+    want = default_duration_s(48000, 24000, "আমি যাব। ", "তুমি এসো।", speed=0.8) + TAIL_PAD_S
     assert calls[0]["fix_duration"] == pytest.approx(want)
-    assert want > default_duration_s(48000, 24000, "আমি যাব। ", "তুমি এসো।") + 0.6
+    assert want > default_duration_s(48000, 24000, "আমি যাব। ", "তুমি এসো।") + TAIL_PAD_S
     assert len(out) / 24000 == pytest.approx(1.05, abs=0.021)
 
 
