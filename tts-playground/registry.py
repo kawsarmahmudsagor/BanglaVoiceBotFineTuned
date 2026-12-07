@@ -35,6 +35,7 @@ class Entry:
     refs_dir: Path | None
     run: str | None
     dataset: str | None = None  # a run's train dataset name
+    run_name: str | None = None  # the run's readable name from name.json (platform), if any
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,12 @@ def _json(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def run_name(run: Path) -> str | None:
+    """The run's readable name from <run>/name.json (written by the platform), or None if missing or unreadable."""
+    name = _json(Path(run) / "name.json").get("name")
+    return name.strip() or None if isinstance(name, str) else None
+
+
 def _prepared_refs(run: Path) -> Path | None:
     data = _load(run / "prepared_refs.json")
     for item in data if isinstance(data, list) else []:
@@ -149,7 +156,10 @@ def _run_entry(run: Path) -> Entry | None:
     if ckpt is None:
         return None
     refs = export_dir / "refs" if export_dir and (export_dir / "refs").is_dir() else _prepared_refs(run)
-    return Entry(f"{desc} · {kind}" + (" · run failed" if failed else ""), backend, str(ckpt), refs, run.name, train)
+    tail = f"{kind}" + (" · run failed" if failed else "")
+    name = run_name(run)
+    label = f"{name} · {tail} ({run.name})" if name else f"{desc} · {tail}"
+    return Entry(label, backend, str(ckpt), refs, run.name, train, name)
 
 
 def registry(root: Path | None = None) -> list[Entry]:
@@ -165,7 +175,12 @@ def _clips(entry: Entry, own: bool) -> list[Ref]:
     refs_dir = entry.refs_dir
     if refs_dir is None or not refs_dir.is_dir():
         return []
-    where = f"{entry.dataset or '?'}" if own else f"{entry.dataset or '?'}, run {entry.run}"
+    if own:
+        where = f"{entry.dataset or '?'}"
+    elif entry.run_name:
+        where = f"{entry.run_name}, {entry.run}"
+    else:
+        where = f"{entry.dataset or '?'}, run {entry.run}"
     out = []
     for wav in sorted(refs_dir.glob("*.wav")):
         txt = wav.with_suffix(".txt")
