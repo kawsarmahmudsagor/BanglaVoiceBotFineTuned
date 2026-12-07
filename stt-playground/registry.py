@@ -26,7 +26,7 @@ BASE_MODELS = {
 
 def _json(path: Path) -> dict:
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -37,6 +37,12 @@ def _family(base_model: str, backend: str) -> str:
     return "Qwen3-ASR" if backend == "qwen-asr" or "qwen3-asr" in base_model.lower() else "Whisper"
 
 
+def run_name(run: Path) -> str | None:
+    """The run's readable name from <run>/name.json (written by the platform), or None if missing or unreadable."""
+    name = _json(Path(run) / "name.json").get("name")
+    return (name.strip() or None) if isinstance(name, str) else None
+
+
 def _run_entries(run: Path) -> list[tuple[str, str]]:
     cfg = _json(run / "config.json")
     if cfg.get("task") != "asr":
@@ -44,21 +50,26 @@ def _run_entries(run: Path) -> list[tuple[str, str]]:
     family = _family(cfg.get("base_model", ""), cfg.get("backend", ""))
     train = ((cfg.get("datasets") or {}).get("train") or {}).get("name", "?")
     src = (cfg.get("init_from") or {}).get("source_run")
-    desc = f"FT · {family} · {run.name} · {train}" + (f" (from {src})" if src else "")
     status = _json(run / "status.json")
-    msg = status.get("message", "").lower()
-    if status.get("phase") != "export" and any(w in msg for w in ("error", "killed", "failed")):
-        desc += " · run failed"
+    msg = str(status.get("message", "")).lower()
+    failed = " · run failed" if status.get("phase") != "export" and any(
+        w in msg for w in ("error", "killed", "failed")) else ""
+    readable = run_name(run)
+
+    def label(kind: str) -> str:
+        if readable:
+            return f"{readable} · {kind}{failed} ({run.name})"
+        return f"FT · {family} · {run.name} · {train}" + (f" (from {src})" if src else "") + f"{failed} · {kind}"
     wer = (_json(run / "eval" / "results.json").get("metrics") or {}).get("wer")
     out = []
     for art in _json(run / "export" / "manifest.json").get("artifacts", []):
         p = run / "export" / art.get("path", "")
         if p.is_dir():
             score = f", eval WER {wer:.1%}" if isinstance(wer, (int, float)) else ""
-            out.append((f"{desc} · {art.get('format')} export{score}", str(p)))
+            out.append((label(f"{art.get('format')} export{score}"), str(p)))
     final = run / "checkpoints" / "final"
     if not out and ((final / "config.json").exists() or (final / "model.nemo").exists()):  # no export: final
-        out.append((f"{desc} · final checkpoint", str(final)))
+        out.append((label("final checkpoint"), str(final)))
     return out
 
 
