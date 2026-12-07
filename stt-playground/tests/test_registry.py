@@ -40,3 +40,9 @@ def test_corrupt_or_blank_name_keeps_todays_label(tmp_path):
     [(a, _)] = _run_entries(_run(tmp_path, "r-1", raw_name="{bad"))
     [(b, _)] = _run_entries(_run(tmp_path, "r-2", name="  "))
     assert a.startswith("FT · Whisper · r-1 ") and b.startswith("FT · Whisper · r-2 ")
+
+
+def test_non_object_name_json_keeps_todays_label(tmp_path):
+    for i, raw in enumerate(("null", "[]", '"x"')):
+        [(label, _)] = _run_entries(_run(tmp_path, f"r-{i}", raw_name=raw))
+        assert label.startswith(f"FT · Whisper · r-{i} ")

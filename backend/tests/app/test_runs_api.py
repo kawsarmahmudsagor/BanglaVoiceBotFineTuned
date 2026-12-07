@@ -601,3 +601,24 @@ async def test_detail_shows_parent_name(client, session, session_factory):
     await set_state(session_factory, child, parent_run_id=parent)
     await client.patch(f"/api/runs/{parent}", json={"name": "Base Farhan"})
     assert (await client.get(f"/api/runs/{child}")).json()["parent_name"] == "Base Farhan"
+
+
+async def test_backfill_error_on_one_run_does_not_break_the_list(client, session, session_factory, monkeypatch):
+    bad = await make_run(client, session)
+    good = (await client.post("/api/runs", json={"recipe": "r1"})).json()["id"]
+    await set_state(session_factory, bad, auto_name=None)
+    await set_state(session_factory, good, auto_name=None)
+    real = runs_router._auto_name
+
+    async def flaky(session, spec, created, parent_id, train_path):
+        if flaky.calls == 0:
+            flaky.calls += 1
+            raise ValueError("unreadable ref")
+        return await real(session, spec, created, parent_id, train_path)
+    flaky.calls = 0
+    monkeypatch.setattr(runs_router, "_auto_name", flaky)
+    r = await client.get("/api/runs")
+    assert r.status_code == 200
+    runs = {x["id"]: x for x in r.json()}
+    assert runs[bad]["auto_name"] is None and runs[bad]["name"] == bad
+    assert runs[good]["auto_name"]

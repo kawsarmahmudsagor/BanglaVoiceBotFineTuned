@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import logging
 import re
 import os
 import secrets
@@ -33,6 +34,7 @@ from .datasets import iso
 from .recipes import check_recipe
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger(__name__)
 
 EVENTS_POLL_S = 1.0
 TERMINAL = ("done", "failed", "cancelled")
@@ -104,19 +106,24 @@ async def ensure_names(session: AsyncSession) -> None:
     if not missing:
         return
     taken = await _taken_names(session)
+    named = []
     for run in missing:
-        _, rv = await run_recipe(session, run)
-        train_path = None
         try:
-            train_path = (await _dataset_version(session, rv.spec["datasets"]["train"])).path
-        except Exception:  # noqa: BLE001 - dataset gone or ref unreadable: name from the ref alone
-            pass
-        run.auto_name = uniquify(await _auto_name(session, rv.spec, run.created_at, run.parent_run_id, train_path),
-                                 taken)
-        taken.add(run.auto_name)
-        await session.flush()
+            _, rv = await run_recipe(session, run)
+            train_path = None
+            try:
+                train_path = (await _dataset_version(session, rv.spec["datasets"]["train"])).path
+            except Exception:  # noqa: BLE001 - dataset gone: name from the ref alone
+                pass
+            name = uniquify(await _auto_name(session, rv.spec, run.created_at, run.parent_run_id, train_path), taken)
+        except Exception:  # noqa: BLE001 - one unnameable run must not break the list; it shows its id
+            log.warning("cannot name run %s", run.id, exc_info=True)
+            continue
+        run.auto_name = name
+        taken.add(name)
+        named.append(run)
     await session.commit()
-    for run in missing:
+    for run in named:
         _write_name(run)
 
 
@@ -256,7 +263,11 @@ async def create_run(body: CreateRun, request: Request, session: AsyncSession = 
 @router.get("/runs")
 async def list_runs(state: str | None = None, limit: int | None = Query(None, ge=1, le=500),
                     session: AsyncSession = Depends(get_session)) -> list[dict]:
-    await ensure_names(session)
+    try:
+        await ensure_names(session)
+    except Exception:  # noqa: BLE001 - e.g. a locked database: list the runs anyway, name them next time
+        log.warning("run name backfill failed", exc_info=True)
+        await session.rollback()
     q = (select(Run, Recipe.name, RecipeVersion).join(RecipeVersion, RecipeVersion.id == Run.recipe_version_id)
          .join(Recipe, Recipe.id == RecipeVersion.recipe_id).order_by(Run.created_at.desc(), Run.id.desc()))
     if state:
