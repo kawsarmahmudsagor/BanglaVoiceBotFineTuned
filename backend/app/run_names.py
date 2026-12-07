@@ -16,9 +16,12 @@ _PAREN = re.compile(r"\s*\([^)]*\)")
 
 
 def who_part(task: str, speakers: list, dataset: str) -> str:
-    """TTS: the distinct speaker labels without "(...)", sorted, joined by " + "; else the dataset name. STT: "STT"."""
-    if task != "tts":
+    """TTS: the distinct speaker labels without "(...)", sorted, joined by " + "; else the dataset name. STT: "STT".
+    Any other task: its name upper-cased ("LLM-SFT")."""
+    if task == "asr":
         return "STT"
+    if task != "tts":
+        return (task or "run").upper()
     names = sorted({_PAREN.sub("", str(s)).strip() for s in speakers if s} - {"", "default"})
     return " + ".join(names) if names else dataset
 

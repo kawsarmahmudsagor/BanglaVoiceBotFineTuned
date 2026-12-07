@@ -77,3 +77,7 @@ def test_read_speakers(tmp_path):
     assert read_speakers(str(tmp_path / "missing")) == []
     pq.write_table(pa.table({"file": ["a"]}), tmp_path / "manifest.parquet")
     assert read_speakers(str(tmp_path)) == []
+
+
+def test_who_part_other_tasks_use_the_task_name():
+    assert who_part("llm-sft", [], "d") == "LLM-SFT"

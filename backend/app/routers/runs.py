@@ -26,6 +26,7 @@ from app.core.recipes import RecipeSpec, commercial_ok, parse_dataset_ref
 from .. import system
 from ..backends import load_capabilities
 from ..db import get_session
+from ..run_names import MAX_NAME, SEP, auto_name, read_speakers, uniquify, write_name_file
 from ..runs_init import list_checkpoints, resolve_init
 from ..models import Dataset, DatasetVersion, ModelVersion, Recipe, RecipeVersion, Run
 from .datasets import iso
@@ -56,6 +57,67 @@ async def get_run(session: AsyncSession, run_id: str) -> Run:
 async def run_recipe(session: AsyncSession, run: Run) -> tuple[Recipe, RecipeVersion]:
     rv = await session.get(RecipeVersion, run.recipe_version_id)
     return await session.get(Recipe, rv.recipe_id), rv
+
+
+# ---- readable names (app.run_names) ---------------------------------------------------------------------------------
+
+def display_name(run: Run) -> str:
+    return run.name or run.auto_name or run.id
+
+
+def _name_fields(run: Run) -> dict:
+    return {"name": display_name(run), "auto_name": run.auto_name, "custom_name": run.name}
+
+
+def _write_name(run: Run) -> None:
+    try:
+        write_name_file(Path(run.run_dir), run.id, display_name(run), run.auto_name)
+    except OSError:
+        pass  # the database keeps the name; the file is a mirror for the playgrounds
+
+
+async def _taken_names(session: AsyncSession) -> set[str]:
+    rows = (await session.execute(select(Run.auto_name, Run.name))).all()
+    return {n for row in rows for n in row if n}
+
+
+async def _auto_name(session: AsyncSession, spec: dict, created: dt.datetime, parent_id: str | None,
+                     train_path: str | None) -> str:
+    """The auto name of a run from its recipe spec, training data, parent and creation time (not yet uniquified)."""
+    task = spec.get("task") or ""
+    dataset = parse_dataset_ref(spec["datasets"]["train"])[0] if (spec.get("datasets") or {}).get("train") else "?"
+    parent = await session.get(Run, parent_id) if parent_id else None
+    parent_part = None
+    if parent is not None:
+        who = parent.auto_name.split(SEP)[0] if parent.auto_name else parent.id
+        parent_part = (who, parent.created_at)
+    return auto_name(task=task, speakers=read_speakers(train_path) if task == "tts" and train_path else [],
+                     dataset=dataset, base_model=spec.get("base_model") or "", backend=spec.get("backend") or "",
+                     method=(spec.get("method") or {}).get("type"), created=created, parent=parent_part)
+
+
+async def ensure_names(session: AsyncSession) -> None:
+    """Give every run without an auto name one (oldest first, so a parent is named before its children) and write its
+    name.json. Runs that already have a name are untouched."""
+    q = select(Run).where(Run.auto_name.is_(None)).order_by(Run.created_at, Run.id)
+    missing = list((await session.execute(q)).scalars())
+    if not missing:
+        return
+    taken = await _taken_names(session)
+    for run in missing:
+        _, rv = await run_recipe(session, run)
+        train_path = None
+        try:
+            train_path = (await _dataset_version(session, rv.spec["datasets"]["train"])).path
+        except Exception:  # noqa: BLE001 - dataset gone or ref unreadable: name from the ref alone
+            pass
+        run.auto_name = uniquify(await _auto_name(session, rv.spec, run.created_at, run.parent_run_id, train_path),
+                                 taken)
+        taken.add(run.auto_name)
+        await session.flush()
+    await session.commit()
+    for run in missing:
+        _write_name(run)
 
 
 def inside(path: Path, *roots: Path) -> bool:
@@ -175,7 +237,9 @@ async def create_run(body: CreateRun, request: Request, session: AsyncSession = 
     parent, _, init_ref = resolved if resolved else (None, None, None)
     rv.frozen = True
     run_id = f"r-{secrets.token_hex(4)}"
-    session.add(Run(
+    name = uniquify(await _auto_name(session, rv.spec, dt.datetime.now(dt.timezone.utc),
+                                     parent.id if parent else None, train.path), await _taken_names(session))
+    session.add(run := Run(auto_name=name,
         id=run_id, recipe_version_id=rv.id, state="queued", run_dir=str(settings.runs_dir / run_id),
         commercial_ok=commercial_ok(
             spec.base_model_meta, [bool((train.provenance or {}).get("commercial_ok"))]
@@ -185,12 +249,14 @@ async def create_run(body: CreateRun, request: Request, session: AsyncSession = 
         parent_checkpoint=init_ref.checkpoint if init_ref else None,
     ))
     await session.commit()
+    _write_name(run)
     return {"id": run_id}
 
 
 @router.get("/runs")
 async def list_runs(state: str | None = None, limit: int | None = Query(None, ge=1, le=500),
                     session: AsyncSession = Depends(get_session)) -> list[dict]:
+    await ensure_names(session)
     q = (select(Run, Recipe.name, RecipeVersion).join(RecipeVersion, RecipeVersion.id == Run.recipe_version_id)
          .join(Recipe, Recipe.id == RecipeVersion.recipe_id).order_by(Run.created_at.desc(), Run.id.desc()))
     if state:
@@ -198,7 +264,7 @@ async def list_runs(state: str | None = None, limit: int | None = Query(None, ge
     if limit is not None:
         q = q.limit(limit)
     return [
-        {"id": r.id, "recipe": name, "recipe_number": rv.number, "backend": rv.spec.get("backend"), "task": rv.spec.get("task"), "state": r.state, "commercial_ok": r.commercial_ok,
+        {"id": r.id, **_name_fields(r), "recipe": name, "recipe_number": rv.number, "backend": rv.spec.get("backend"), "task": rv.spec.get("task"), "state": r.state, "commercial_ok": r.commercial_ok,
          "created_at": iso(r.created_at), "started_at": iso(r.started_at), "finished_at": iso(r.finished_at)}
         for r, name, rv in (await session.execute(q)).all()
     ]
@@ -212,8 +278,10 @@ async def run_detail(run_id: str, session: AsyncSession = Depends(get_session)) 
     status = read_status(rd)
     results = read_eval_results(rd)
     manifest = read_export_manifest(rd)
+    parent = await session.get(Run, run.parent_run_id) if run.parent_run_id else None
     return {
-        "id": run.id, "state": run.state, "attempt": run.attempt, "resume": run.resume,
+        "id": run.id, **_name_fields(run), "parent_name": display_name(parent) if parent else None,
+        "state": run.state, "attempt": run.attempt, "resume": run.resume,
         "cancel_requested": run.cancel_requested, "run_dir": run.run_dir,
         "commercial_ok": run.commercial_ok, "error": run.error, "oom": run.oom, "git_sha": run.git_sha,
         "lock_hash": run.lock_hash, "dataset_hashes": run.dataset_hashes,
@@ -226,6 +294,23 @@ async def run_detail(run_id: str, session: AsyncSession = Depends(get_session)) 
         "exports": [a.model_dump(mode="json") for a in manifest.artifacts] if manifest else [],
         "oom_hint": OOM_HINT if run.oom else None,
     }
+
+
+class RenameRun(BaseModel):
+    name: str | None = None
+
+
+@router.patch("/runs/{run_id}")
+async def rename_run(run_id: str, body: RenameRun, session: AsyncSession = Depends(get_session)) -> dict:
+    """Rename a run; an empty or null name goes back to the auto name. Mirrors the name into name.json."""
+    run = await get_run(session, run_id)
+    name = (body.name or "").strip()
+    if len(name) > MAX_NAME:
+        raise HTTPException(422, f"a run name is at most {MAX_NAME} characters")
+    run.name = name or None
+    await session.commit()
+    _write_name(run)
+    return await run_detail(run_id, session)
 
 
 @router.post("/runs/{run_id}/cancel", response_model=None)
