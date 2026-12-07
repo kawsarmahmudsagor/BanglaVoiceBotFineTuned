@@ -1,3 +1,4 @@
+from dataclasses import replace
 """Task 5: Bangla TTS through the tts-playground workers. A fake WorkerClient stands in for the worker process."""
 import threading, time
 from types import SimpleNamespace as NS
@@ -148,6 +149,15 @@ def test_refs_own_clip_first_and_builtin_for_chatterbox(tmp_path):
     assert base[0]["id"] == "builtin" and base[-1]["id"] == refs[0]["id"]   # base: docs voices, then the runs' clips
     f5 = list_refs(run_entry(tmp_path, family="f5", run="r-00000003"), [])
     assert not any(r["id"] == "builtin" for r in f5)
+
+def test_base_model_lists_a_named_runs_clips_by_name(tmp_path):
+    run = run_entry(tmp_path)
+    named = replace(run, options={**run.options, "run_name": "Farhan · Chatterbox LoRA · Dec 1"})
+    labels = [r["label"] for r in list_refs(BASE_CB, [BASE_CB, named])]
+    assert labels[-1].startswith("Dataset voice · spk1 (Farhan · Chatterbox LoRA · Dec 1, r-00000001")
+    labels = [r["label"] for r in list_refs(BASE_CB, [BASE_CB, run])]
+    assert labels[-1].startswith("Dataset voice · spk1 (ds-train, run r-00000001")
+
 
 def test_refs_of_a_run_without_export_refs_come_from_prepared_refs(tmp_path):
     import json

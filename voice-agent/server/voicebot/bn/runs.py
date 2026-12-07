@@ -23,6 +23,12 @@ def _json(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def run_name(run: Path) -> str | None:
+    """The run's readable name from <run>/name.json (written by the platform), or None if missing or unreadable."""
+    name = _json(Path(run) / "name.json").get("name")
+    return (name.strip() or None) if isinstance(name, str) else None
+
+
 def _run_entry(run: Path) -> Entry | None:
     cfg = _json(run / "config.json")
     task = cfg.get("task")
@@ -41,14 +47,20 @@ def _run_entry(run: Path) -> Entry | None:
         metrics = _json(run / "eval" / "results.json").get("metrics") or {}
         score = metrics.get("wer" if task == "asr" else "cer")
         name = "WER" if task == "asr" else "CER"
-        label = f"FT · {cfg.get('base_model') or cfg.get('backend') or task} · {run.name} · {train} · {fmt} export"
-        if isinstance(score, (int, float)):
-            label += f", eval {name} {score:.1%}"
+        score_text = f", eval {name} {score:.1%}" if isinstance(score, (int, float)) else ""
+        readable = run_name(run)
+        if readable:
+            label = f"{readable}{score_text} ({run.name})"
+        else:
+            label = f"FT · {cfg.get('base_model') or cfg.get('backend') or task} · {run.name} · {train} · {fmt} export"
+            label += score_text
         if task == "asr":
             return Entry(slug=run.name, kind="stt", role="final", engine="faster_whisper", model=str(export),
                          device="cuda", family="faster-whisper", language="bn", label=label,
                          options={"compute_type": "float16"})
         options = {"dataset": train, "run": run.name}
+        if readable:
+            options["run_name"] = readable
         if (export / "refs").is_dir():
             options["refs_dir"] = str(export / "refs")
         return Entry(slug=run.name, kind="tts", role=None, engine="worker", model=str(export), device="cuda",
