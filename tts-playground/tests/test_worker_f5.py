@@ -63,3 +63,35 @@ def test_speak_paced_blank_text_emits_nothing():
     chunks = []
     speak_paced("   ", lambda t: None, 1000, chunks.append)
     assert chunks == []
+
+
+def test_trim_head_keeps_short_lead_before_speech():
+    import numpy as np
+    from worker_f5 import EDGE_KEEP_S, trim_head
+
+    sr = 1000
+    wave = np.concatenate([np.zeros(700, dtype=np.float32), np.ones(500, dtype=np.float32)])
+    out = trim_head(wave, sr)
+    assert len(out) == 500 + int(EDGE_KEEP_S * sr)
+    assert out[-500:].all()
+
+
+def test_trim_head_leaves_speech_from_the_start_and_silence_alone():
+    import numpy as np
+    from worker_f5 import trim_head
+
+    speech = np.ones(300, dtype=np.float32)
+    assert len(trim_head(speech, 1000)) == 300
+    silent = np.zeros(300, dtype=np.float32)
+    assert len(trim_head(silent, 1000)) == 300
+
+
+def test_speak_paced_trims_each_clause_lead():
+    import numpy as np
+    from pacing import COMMA_PAUSE_S
+    from worker_f5 import EDGE_KEEP_S, speak_paced
+
+    chunks = []
+    lead_then_speech = np.concatenate([np.zeros(700, dtype=np.float32), np.ones(100, dtype=np.float32)])
+    speak_paced("আপনি কেমন আছেন, আমি ভালো আছি।", lambda t: lead_then_speech, 1000, chunks.append)
+    assert len(chunks[0]) == int(EDGE_KEEP_S * 1000) + 100 + int(COMMA_PAUSE_S * 1000)

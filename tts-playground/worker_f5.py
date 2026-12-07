@@ -19,12 +19,29 @@ PACE_SPEED = 0.83
 EDGE_KEEP_S = 0.05
 
 
+def trim_head(wave: np.ndarray, sr: int, keep_s: float = EDGE_KEEP_S, silence_db: float = -35.0) -> np.ndarray:
+    """Cut leading silence down to `keep_s` before the first 20 ms frame louder than `silence_db` below the peak
+    (same rule as mlops_backend.tts.trim_tail). F5 starts a clause with ~0.7 s of silence, which would add to
+    every planned pause. A wave with less lead than that, or all silence, is returned unchanged."""
+    wave = np.asarray(wave, dtype=np.float32)
+    win = max(1, int(sr * 0.02))
+    n = len(wave) // win
+    if n == 0:
+        return wave
+    rms = np.sqrt((wave[:n * win].reshape(n, win) ** 2).mean(1) + 1e-12)
+    db = 20 * np.log10(rms / (rms.max() + 1e-9))
+    voiced = np.flatnonzero(db > silence_db)
+    if voiced.size == 0:
+        return wave
+    return wave[max(0, int(voiced[0]) * win - int(keep_s * sr)):]
+
+
 def speak_paced(text: str, synth_one: Callable[[str], np.ndarray], sample_rate: int,
                 emit: Callable[[np.ndarray], None]) -> None:
     """Synthesize `text` clause by clause (pacing.clauses) and emit each clause followed by its pause, so playback
     starts after the first clause and every comma and sentence end gets the speaker's pause."""
     for clause, pause in clauses(text):
-        audio = np.asarray(synth_one(clause), dtype=np.float32)
+        audio = trim_head(synth_one(clause), sample_rate)
         emit(np.concatenate([audio, np.zeros(int(pause * sample_rate), dtype=np.float32)]))
 
 
