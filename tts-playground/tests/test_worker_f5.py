@@ -37,3 +37,29 @@ def test_weights_without_vocab_raises(tmp_path):
     (tmp_path / "model.safetensors").write_bytes(b"x")
     with pytest.raises(ValueError):
         resolve_f5(str(tmp_path))
+
+
+def test_speak_paced_emits_each_clause_then_its_pause():
+    import numpy as np
+    from pacing import COMMA_PAUSE_S, END_PAUSE_S
+    from worker_f5 import speak_paced
+
+    said, chunks = [], []
+
+    def synth_one(text):
+        said.append(text)
+        return np.ones(100, dtype=np.float32)
+
+    speak_paced("আপনি কেমন আছেন, আমি ভালো আছি।", synth_one, 1000, chunks.append)
+    assert said == ["আপনি কেমন আছেন,", "আমি ভালো আছি।"]
+    assert [len(c) for c in chunks] == [100 + int(COMMA_PAUSE_S * 1000), 100 + int(END_PAUSE_S * 1000)]
+    assert all(c.dtype == np.float32 for c in chunks)
+    assert not chunks[0][100:].any() and chunks[0][:100].all()
+
+
+def test_speak_paced_blank_text_emits_nothing():
+    from worker_f5 import speak_paced
+
+    chunks = []
+    speak_paced("   ", lambda t: None, 1000, chunks.append)
+    assert chunks == []

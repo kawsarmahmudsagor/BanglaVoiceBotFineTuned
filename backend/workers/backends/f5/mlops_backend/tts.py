@@ -224,9 +224,10 @@ def trim_tail(wave, sr: int = SAMPLE_RATE, keep_s: float = TAIL_KEEP_S, silence_
 
 
 def synth_sentence(model, vocoder, ref_audio: str, ref_text: str, text: str, device: str,
-                   tail_pad_s: float = TAIL_PAD_S, **infer_kwargs):
+                   tail_pad_s: float = TAIL_PAD_S, speed: float = 1.0, keep_s: float = TAIL_KEEP_S, **infer_kwargs):
     """One sentence with F5's infer_process, given `tail_pad_s` more length than upstream's estimate, trailing
-    silence trimmed to TAIL_KEEP_S. `ref_audio`/`ref_text` are preprocess_ref_audio_text's output."""
+    silence trimmed to `keep_s`. speed < 1 gives the text more time (slower speech; upstream's own speed knob).
+    `ref_audio`/`ref_text` are preprocess_ref_audio_text's output."""
     import numpy as np
     import soundfile as sf
     from f5_tts.infer.utils_infer import infer_process
@@ -234,11 +235,11 @@ def synth_sentence(model, vocoder, ref_audio: str, ref_text: str, text: str, dev
     fix = None
     if tail_pad_s > 0:
         info = sf.info(ref_audio)
-        fix = default_duration_s(info.frames, info.samplerate, ref_text, text) + tail_pad_s
+        fix = default_duration_s(info.frames, info.samplerate, ref_text, text, speed=speed) + tail_pad_s
     audio, _sr, _spec = infer_process(ref_audio, ref_text, text, model, vocoder, mel_spec_type="vocos",
                                       device=device, fix_duration=fix, **infer_kwargs)
     audio = np.asarray(audio, dtype=np.float32)
-    return trim_tail(audio) if tail_pad_s > 0 else audio
+    return trim_tail(audio, keep_s=keep_s) if tail_pad_s > 0 else audio
 
 
 def join_sentences(waves: list, sr: int = SAMPLE_RATE, gap_s: float = SENTENCE_GAP_S):
