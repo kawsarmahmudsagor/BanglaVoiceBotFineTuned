@@ -15,7 +15,8 @@ export interface Cut {
   end_s: number;
 }
 
-const origOf = (c: ReviewClip): Span => ({ start: c.cut_from_start_s ?? c.start_s, end: c.cut_from_end_s ?? c.end_s });
+/** The span before any trim: the waveform shows all of it. */
+export const origOf = (c: ReviewClip): Span => ({ start: c.cut_from_start_s ?? c.start_s, end: c.cut_from_end_s ?? c.end_s });
 const EPS = 1e-6;
 
 export const SAVE_DEBOUNCE_MS = 500;

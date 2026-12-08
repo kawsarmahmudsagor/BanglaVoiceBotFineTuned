@@ -130,3 +130,40 @@ test("a late text-only response does not undo an approval", async () => {
     vi.useRealTimers();
   }
 });
+
+describe("a generated batch", () => {
+  const gen = (i: number, o: Partial<StudioClip>) =>
+    mk(i, { text_src: `line${i}`, gen_state: "done", takes: [], text_pick: null, text_b: null, ...o });
+  const batch = [
+    gen(0, { status: "needs_review", reason: "review" }),
+    gen(1, { status: "needs_review", reason: "review", flag: "mismatch", cer: 0.4 }),
+    gen(2, { status: null, reason: null, gen_state: "failed", gen_error: "tts_failed: 500", end_s: 0 }),
+    gen(3, { status: "approved" }),
+    gen(4, { status: "rejected" }),
+  ];
+
+  test("filters are All, Needs review, Mismatch, Failed, Approved, Rejected", async () => {
+    vi.mocked(api.getVideoClips).mockResolvedValue(batch);
+    render(<StudioReview datasetId="d1" videoId="v1" />);
+    await screen.findByRole("button", { name: "Needs review (2)" });
+    const names = screen.getAllByRole("button", { name: /\(\d+\)$/ }).map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual(["All (5)", "Needs review (2)", "Mismatch (1)", "Failed (1)", "Approved (1)", "Rejected (1)"]);
+  });
+
+  test("mismatch clips come first and open in a generated card", async () => {
+    vi.mocked(api.getVideoClips).mockResolvedValue(batch);
+    render(<StudioReview datasetId="d1" videoId="v1" />);
+    await screen.findByRole("button", { name: "Needs review (2)" });
+    const tiles = screen.getAllByRole("list", { name: "Clips" })[0].querySelectorAll("[data-clip]");
+    expect(Array.from(tiles).map((t) => t.getAttribute("data-clip"))).toEqual(["v1_1", "v1_0"]);
+    expect(screen.getByLabelText("Original line").textContent).toBe("line1");
+  });
+
+  test("the Failed filter opens the failed line with its error and no audio", async () => {
+    vi.mocked(api.getVideoClips).mockResolvedValue(batch);
+    const { container } = render(<StudioReview datasetId="d1" videoId="v1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Failed (1)" }));
+    expect(await screen.findByText(/tts_failed: 500/)).toBeTruthy();
+    expect(container.querySelector("audio")).toBeNull();
+  });
+});
