@@ -181,7 +181,7 @@ def _media_path(data_dir: Path, dataset_id: str, v: dict) -> Path | None:
     return path
 
 
-SKIPPED = ("skipped_dup", "skipped_cut")
+SKIPPED = ("skipped_dup", "skipped_cut", "skipped_cap")  # skipped_cap: left out by Finish
 
 
 def _tts_block(v: dict, lines: list[dict], skipped: list[dict]) -> dict | None:

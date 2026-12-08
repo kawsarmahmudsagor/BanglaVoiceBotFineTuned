@@ -159,18 +159,28 @@ def clip_words(dataset_id: str, clip_id: str, request: Request) -> dict:
 
 
 @router.get("/{dataset_id}/clips/{clip_id}/audio")
-def clip_audio(dataset_id: str, clip_id: str, request: Request, span: Literal["orig"] | None = None) -> FileResponse:
+def clip_audio(dataset_id: str, clip_id: str, request: Request, span: Literal["orig"] | None = None,
+               take: int | None = None) -> FileResponse:
+    """The clip's audio. A generated clip plays its chosen take (with the trim), or `?take=N`: that take whole
+    (the trim belongs to the chosen take only)."""
     clip = _clip_or_404(request, dataset_id, clip_id)
     data_dir = request.app.state.settings.data_dir
+    store = request.app.state.store
     stem = clip_id
     if clip.get("text_src"):  # generated: the chosen take's prepared wav takes the place of the vocals stem
-        take = request.app.state.store.chosen_take(dataset_id, clip_id)
-        if take is None or not take["wav_file"]:
+        chosen = store.chosen_take(dataset_id, clip_id)
+        t = chosen
+        if take is not None:
+            t = next((x for x in store.takes(dataset_id, clip_id) if x["take"] == take), None)
+        if t is None or not t["wav_file"]:
             raise HTTPException(404, "take not prepared yet")
-        vocals = video_dir(data_dir, dataset_id, clip["video_id"]) / take["wav_file"]
-        stem = f"{clip_id}.t{take['take']}"  # a cached slice must not outlive a change of take
-        if not vocals.is_file():
+        wav = video_dir(data_dir, dataset_id, clip["video_id"]) / t["wav_file"]
+        if not wav.is_file():
             raise HTTPException(404, "take not prepared yet")
+        if chosen is None or t["take"] != chosen["take"]:
+            return FileResponse(wav, media_type="audio/wav")  # another take: whole, untrimmed
+        vocals = wav
+        stem = f"{clip_id}.t{t['take']}"  # a cached slice must not outlive a change of take
     else:
         vocals = vocals_path(data_dir, dataset_id, clip["video_id"])
         if not vocals.is_file():

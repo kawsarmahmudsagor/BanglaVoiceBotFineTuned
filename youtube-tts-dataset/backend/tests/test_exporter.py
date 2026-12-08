@@ -265,3 +265,16 @@ def test_youtube_curation_has_no_synthetic_keys(env):
     _, _, out = _run(env)
     cur = json.loads((out / "curation.json").read_text(encoding="utf-8"))
     assert not {"source", "synthetic", "tts", "clips"} & cur.keys()
+
+
+def test_export_trimmed_generated_clip_ends_with_the_end_pause(el_env):
+    store, ds, _ = el_env
+    store.update_clip(ds, "sheet_x_0000", start_s=0.2, end_s=1.0, cut_from_start_s=0.0, cut_from_end_s=1.5,
+                      cut_from_text="লাইন 0")  # cut mid-speech: the 0.3 s tail is gone
+    store.update_clip(ds, "sheet_x_0001", end_s=1.4, cut_from_start_s=0.0, cut_from_end_s=1.5,
+                      cut_from_text="লাইন 1")  # cut inside the tail: 0.2 s of it left
+    _, _, out = _run(el_env)
+    for name, secs in (("sheet_x_0000", 0.8 + 0.3), ("sheet_x_0001", 1.2 + 0.3)):
+        y, sr = sf.read(out / "wavs" / f"{name}.wav")
+        assert len(y) / sr == pytest.approx(secs, abs=0.01)
+        assert np.abs(y[-int(0.29 * sr):]).max() < 1e-3

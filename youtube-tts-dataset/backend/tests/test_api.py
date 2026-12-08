@@ -69,6 +69,10 @@ class FakeRunner:
         self.calls.append(("regenerate_clip", dataset_id, clip_id, reset_text))
         return {}
 
+    def finish_batch(self, dataset_id, video_id):
+        self.calls.append(("finish_batch", dataset_id, video_id))
+        return 0
+
 
 class FakeLlm:
     ok = True

@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from ytds.pipeline.eltts import (CONTEXT_FIELD, CONTEXT_MAX, RETRY_WAITS, TtsClient, TtsFailed, TtsKeyRejected,
+from ytds.pipeline.eltts import (MAYBE_CHARGED, TtsMaybeCharged, CONTEXT_FIELD, CONTEXT_MAX, RETRY_WAITS, TtsClient, TtsFailed, TtsKeyRejected,
                                  TtsOutOfCredits)
 
 KEY = "sk-secret-key-123"
@@ -143,3 +143,43 @@ def test_close_closes_http_client():
     c, _ = make(lambda req: httpx.Response(200, json={}))
     c.close()
     assert c._http.is_closed
+
+
+def test_speak_retries_connect_timeout():
+    calls = []
+
+    def h(req):
+        calls.append(1)
+        if len(calls) < 3:
+            raise httpx.ConnectTimeout("slow")
+        return httpx.Response(200, content=b"\0\0", headers={"character-cost": "5"})
+    c, sleeps = make(h)
+    assert speak(c).cost == 5 and sleeps == [1, 2]
+
+
+@pytest.mark.parametrize("err", [httpx.ReadTimeout("late"), httpx.RemoteProtocolError("closed"),
+                                 httpx.WriteError("half sent")])
+def test_speak_does_not_retry_once_the_request_was_sent(err):
+    calls = []
+
+    def h(req):
+        calls.append(1)
+        raise err
+    c, sleeps = make(h)
+    with pytest.raises(TtsMaybeCharged) as e:
+        speak(c)
+    assert isinstance(e.value, TtsFailed) and len(calls) == 1 and sleeps == []
+    assert str(e.value) == MAYBE_CHARGED == "Request timed out after sending; ElevenLabs may have charged for it."
+    assert KEY not in str(e.value)
+
+
+def test_get_requests_retry_read_timeouts():
+    calls = []
+
+    def h(req):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("late")
+        return httpx.Response(200, json={"character_limit": 10, "character_count": 1})
+    c, sleeps = make(h)
+    assert c.subscription()["remaining"] == 9 and sleeps == [1]

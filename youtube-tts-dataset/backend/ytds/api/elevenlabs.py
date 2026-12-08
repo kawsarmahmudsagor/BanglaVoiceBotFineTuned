@@ -18,7 +18,7 @@ from pydantic import BaseModel, ValidationError, field_validator
 from starlette.requests import ClientDisconnect
 
 from ..pipeline.eltts import TtsClient, TtsFailed, TtsKeyRejected, TtsOutOfCredits
-from ..pipeline.ttscheck import MISMATCH_CER
+from ..pipeline.ttscheck import MISMATCH_CER, best_cer
 from ..pipeline.ttsprep import MIN_CLIP_S
 from ..runner import video_dir
 from .jobs import _video_or_404, dataset_or_404
@@ -214,8 +214,15 @@ def plan(dataset_id: str, video_id: str, request: Request) -> dict:
 
 
 # --- start, resume
-def _clamp(request: Request, cap: int) -> int:
-    return min(cap, int(_ask(request, "subscription")["remaining"]))
+def _clamp(request: Request, cap: int, used: int) -> int:
+    """credit_cap is the batch's total spend: at most what it spent so far plus what the key has left."""
+    return min(cap, used + int(_ask(request, "subscription")["remaining"]))
+
+
+def _running_pilot(store, dataset_id: str, video_id: str) -> dict | None:
+    """The batch's pilot while it is queued, running or paused (it may still pay for the first conversation)."""
+    return next((p for p in store.list_videos(dataset_id)
+                 if p.get("parent") == video_id and p["status"] in ("queued", "running", "paused")), None)
 
 
 def start_batch(request: Request, dataset_id: str, video_id: str, raw: dict) -> dict:
@@ -228,11 +235,15 @@ def start_batch(request: Request, dataset_id: str, video_id: str, raw: dict) -> 
     if v["status"] != "awaiting_cut":
         raise _err(409, f"batch is {v['status']}, not awaiting_cut")
     store = request.app.state.store
+    pilot = _running_pilot(store, dataset_id, video_id)
+    if pilot is not None:
+        raise _err(409, "pilot_running", video_id=pilot["id"],
+                   message="the pilot of this batch is still generating: finish or stop it first")
     clips = store.clips(dataset_id, video_id=video_id)
     pend = _pending(clips)
     if not pend:
         raise _err(409, "no_lines", message="the batch has no line to generate")
-    cap = _clamp(request, body.credit_cap)
+    cap = _clamp(request, body.credit_cap, int(v.get("chars_used") or 0))
     if cap < len(pend[0]["text_src"] or ""):
         raise _err(400, "cap_below_first_line", credit_cap=cap,
                    message="the credit cap is smaller than the first line: raise it")
@@ -271,9 +282,20 @@ def resume(dataset_id: str, video_id: str, body: ResumeBatch, request: Request) 
     if body.credit_cap is not None:
         if body.credit_cap < 1:
             raise _err(422, "credit_cap must be at least 1")
-        cap = _clamp(request, body.credit_cap)
+        cap = _clamp(request, body.credit_cap, int(v.get("chars_used") or 0))
     request.app.state.runner.resume_batch(dataset_id, video_id, cap)
     return {"video_id": video_id, "credit_cap": cap}
+
+
+@router.post("/datasets/{dataset_id}/videos/{video_id}/finish")
+def finish(dataset_id: str, video_id: str, request: Request) -> dict:
+    """A paused batch stops generating and goes on to prepare, check and transliterate what it has; the lines
+    it did not generate are skipped_cap (a later sheet can still generate them)."""
+    v = _batch_or_400(request, dataset_id, video_id)
+    if v["status"] != "paused":
+        raise _err(409, f"batch is {v['status']}, not paused")
+    skipped = request.app.state.runner.finish_batch(dataset_id, video_id)
+    return {"video_id": video_id, "skipped": skipped}
 
 
 # --- one generated clip: takes, regenerate, choose
@@ -333,19 +355,23 @@ def choose_take(dataset_id: str, clip_id: str, body: TakeBody, request: Request)
     secs = sf.info(wav).duration
     fields: dict[str, Any] = {"start_s": 0.0, "end_s": secs, "cut_from_start_s": None, "cut_from_end_s": None,
                               "cut_from_text": None, "text_a": take["scribe_text"], "cer": take["cer"]}
+    if take["cer"] is not None and take["scribe_text"] is not None and clip.get("text_auto"):
+        fields["cer"] = best_cer(take["scribe_text"], clip["text_src"], clip["text_auto"])
+        store.update_take(dataset_id, clip_id, body.take, cer=fields["cer"])
+    cer = fields["cer"]
     if clip.get("cut_from_text") is not None:
         fields["text_final"] = clip["cut_from_text"]  # the trim's text edit goes with the trim
     if secs < MIN_CLIP_S:
         fields.update(status="dropped", drop_reason="length", flag=None, checked=0)
     else:
-        if take["cer"] is None:
+        if cer is None:
             flag = "not_checked"
-        elif take["cer"] > MISMATCH_CER:
+        elif cer > MISMATCH_CER:
             flag = "mismatch"
         else:
             flag = "script_guard" if clip.get("flag") == "script_guard" else None  # the text's guard stays
         fields.update(status="flagged" if flag == "mismatch" else "needs_review", drop_reason=None, flag=flag,
-                      checked=int(take["cer"] is not None))
+                      checked=int(cer is not None))
     store.choose_take(dataset_id, clip_id, body.take)
     store.update_clip(dataset_id, clip_id, **fields)
     return _clip_out(request, dataset_id, clip_id)

@@ -24,9 +24,9 @@ import soundfile as sf
 
 from .pipeline.audio16k import SR as SR_16K, load_16k
 from .pipeline.elevenlabs import ElevenLabsExhausted, ElevenLabsFailed
-from .pipeline.eltts import TtsClient, TtsFailed, TtsKeyRejected, TtsOutOfCredits
+from .pipeline.eltts import TtsClient, TtsFailed, TtsKeyRejected, TtsMaybeCharged, TtsOutOfCredits
 from .pipeline.sheet import dedupe_key, parse_sheet
-from .pipeline.ttscheck import MISMATCH_CER, tts_cer
+from .pipeline.ttscheck import MISMATCH_CER, best_cer
 from .pipeline.ttsprep import MIN_CLIP_S, prepare_take
 
 TTS_WORKERS = 2  # ElevenLabs requests at a time (Starter allows 3)
@@ -81,6 +81,30 @@ class ElevenLabsStages:
         for stage in RESUME_STAGES:
             self.store.mark_stage(ds, vid, stage, False)
         self.start_batch(ds, vid)
+
+    def finish_batch(self, ds: str, vid: str) -> int:
+        """A paused batch stops generating: its lines without a take become skipped_cap (not duplicates, so a
+        later sheet can still generate them; they never reach review), generate is marked done, and the batch
+        runs prepare, check and transliterate on what exists. Returns the number of lines left out."""
+        left = 0
+        for c in self.store.clips(ds, video_id=vid):
+            if c["gen_state"] != "pending":
+                continue
+            if self.store.takes(ds, c["id"]):  # paid for before a restart: it is generated
+                self.store.update_clip(ds, c["id"], gen_state="done", gen_error=None)
+            else:
+                self.store.update_clip(ds, c["id"], gen_state="skipped_cap")
+                left += 1
+        self.store.mark_stage(ds, vid, "generate", True)
+        for stage in RESUME_STAGES[1:]:
+            self.store.mark_stage(ds, vid, stage, False)
+        self.start_batch(ds, vid)
+        return left
+
+    def _regen_lock(self, ds: str, vid: str) -> threading.Lock:
+        """One regeneration at a time per batch (chars_used and take numbers are read, then written)."""
+        with self._lock:
+            return self._regen_locks.setdefault((ds, vid), threading.Lock())
 
     def _after_parse(self, ds: str, vid: str) -> None:
         """A batch without a credit cap waits for the user to start it."""
@@ -146,7 +170,7 @@ class ElevenLabsStages:
             heard = _heard(self.eleven.transcribe(buf.getvalue()))
         except ElevenLabsFailed:
             return {"checked": 0, "flag": "not_checked", "status": "needs_review"}
-        cer = tts_cer(clip["text_src"], heard)
+        cer = best_cer(heard, clip["text_src"], clip.get("text_auto"))
         self.store.update_take(ds, clip["id"], take["take"], scribe_text=heard, cer=cer)
         bad = cer > MISMATCH_CER
         return {"text_a": heard, "cer": cer, "checked": 1, "flag": "mismatch" if bad else None,
@@ -210,6 +234,14 @@ class ElevenLabsStages:
                 except (TtsOutOfCredits, TtsKeyRejected) as e:
                     paused.append(e)
                     stop.set()
+                    return
+                except TtsMaybeCharged as e:  # sent but no answer: maybe billed, so it counts as spent
+                    with lock:
+                        st["reserved"] -= n
+                        reserved = False
+                        st["used"] += n
+                        self.store.update_video(ds, vid, chars_used=st["used"])
+                    self.store.update_clip(ds, clip["id"], gen_state="failed", gen_error=str(e))
                     return
                 except TtsFailed as e:
                     self.store.update_clip(ds, clip["id"], gen_state="failed", gen_error=str(e))
@@ -307,7 +339,9 @@ class ElevenLabsStages:
 
     def _stage_transliterate(self, ds: str, vid: str) -> None:
         """text_auto = the line with Latin words in Bangla script (LLM); text_final takes it only where the
-        reviewer has not written one. A guard refusal flags script_guard, unless the clip is a mismatch."""
+        reviewer has not written one. Checked clips are scored again against text_auto as well (Scribe writes
+        English words in either script): cer is the lower of the two, and flag and status follow it (a reviewed
+        clip keeps its status). A guard refusal flags script_guard only where no other flag is set."""
         clips = [c for c in self.store.clips(ds, video_id=vid) if c["text_src"]]
         if not clips:
             return
@@ -317,14 +351,27 @@ class ElevenLabsStages:
             fields = {"text_auto": text}
             if c["text_final"] is None:
                 fields["text_final"] = text
-            if failed and c["flag"] != "mismatch":
-                fields["flag"] = "script_guard"
+            flag = c["flag"]
+            t = self.store.chosen_take(ds, c["id"]) if c["status"] != "dropped" else None
+            if t is not None and t["scribe_text"] is not None and t["cer"] is not None:
+                cer = best_cer(t["scribe_text"], c["text_src"], text)
+                bad = cer > MISMATCH_CER
+                self.store.update_take(ds, c["id"], t["take"], cer=cer)
+                fields["cer"] = cer
+                flag = "mismatch" if bad else (None if flag == "mismatch" else flag)
+                if c["status"] in ("needs_review", "flagged"):
+                    fields["status"] = "flagged" if bad else "needs_review"
+            if failed and flag is None:
+                flag = "script_guard"
+            fields["flag"] = flag
             self.store.update_clip(ds, c["id"], **fields)
 
     # --- one clip
     def regenerate_clip(self, ds: str, clip_id: str, reset_text: bool) -> dict:
         """A new take of one line (new seed): speak, prepare, check; the clip follows the new take. Runs in the
-        caller's thread. Credit, key and request errors propagate before anything is written."""
+        caller's thread, one at a time per batch. Credit, key and request errors propagate before anything is
+        written, except that a request that may have been billed (TtsMaybeCharged) adds its characters to
+        chars_used first."""
         clip = self.store.get_clip(ds, clip_id)
         if clip is None or not clip.get("text_src"):
             raise ValueError(f"{clip_id} is not a generated clip")
@@ -332,10 +379,16 @@ class ElevenLabsStages:
         out: dict = {}
 
         def run() -> None:
+            nonlocal clip
+            clip = self.store.get_clip(ds, clip_id)  # read again under the lock
             v = self._video(ds, vid)
             tts = self._tts_factory()
             try:
                 res, seed = self._speak(tts, ds, clip, v)
+            except TtsMaybeCharged:
+                fresh = self._video(ds, vid)
+                self.store.update_video(ds, vid, chars_used=(fresh.get("chars_used") or 0) + len(clip["text_src"]))
+                raise
             finally:
                 _close(tts)
             try:
@@ -362,5 +415,6 @@ class ElevenLabsStages:
             self.store.update_clip(ds, clip_id, **fields)
             out.update(self.store.get_clip(ds, clip_id))
 
-        self._guarded(ds, vid, "regenerate", run)
+        with self._regen_lock(ds, vid):
+            self._guarded(ds, vid, "regenerate", run)
         return out

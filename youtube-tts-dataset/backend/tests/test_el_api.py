@@ -437,3 +437,64 @@ def test_regenerate_and_take_refused_while_batch_runs(env):
             r = client.post(_url(ds, cid, tail), json=body)
             assert r.status_code == 409 and r.json()["detail"]["error"] == "batch_busy"
     assert not any(c[0] == "regenerate_clip" for c in runner.calls) and store.chosen_take(ds, cid)["take"] == 2
+
+
+# --- final-review fixes
+@pytest.mark.parametrize("status", ["queued", "running", "paused"])
+def test_start_refused_while_pilot_runs(env, status):
+    client, store, runner, _ = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds)
+    assert _start(client, ds, vid, pilot=True).status_code == 200
+    store.update_video(ds, f"{vid}-pilot", status=status)
+    r = _start(client, ds, vid)
+    assert r.status_code == 409
+    assert r.json()["detail"]["error"] == "pilot_running" and r.json()["detail"]["video_id"] == f"{vid}-pilot"
+    assert ("start_batch", ds, vid) not in runner.calls
+    store.update_video(ds, f"{vid}-pilot", status="done")
+    assert _start(client, ds, vid).status_code == 200
+
+
+def test_resume_clamp_keeps_what_the_batch_spent(env):
+    client, store, runner, _ = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds, status="paused", credit_cap=3000, chars_used=3000, pause_reason="cap")
+    r = client.post(f"/api/datasets/{ds}/videos/{vid}/resume", json={"credit_cap": 99999})
+    assert r.status_code == 200 and r.json()["credit_cap"] == 3000 + 8000  # spent + remaining on the key
+    assert ("resume_batch", ds, vid, 11000) in runner.calls
+    r = client.post(f"/api/datasets/{ds}/videos/{vid}/resume", json={"credit_cap": 5000})
+    assert r.json()["credit_cap"] == 5000
+
+
+def test_finish_requires_paused(env):
+    client, store, runner, _ = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds, status="running", credit_cap=100)
+    url = f"/api/datasets/{ds}/videos/{vid}/finish"
+    r = client.post(url)
+    assert r.status_code == 409
+    assert not any(c[0] == "finish_batch" for c in runner.calls)
+    store.update_video(ds, vid, status="paused", pause_reason="cap")
+    r = client.post(url)
+    assert r.status_code == 200 and r.json()["video_id"] == vid
+    assert ("finish_batch", ds, vid) in runner.calls
+
+
+def test_clip_audio_plays_any_prepared_take(env):
+    client, store, ds, vid, cid, secs = _gen(env)
+    assert client.patch(f"/api/datasets/{ds}/clips/{cid}", json={"start_s": 0.5, "end_s": 1.8}).status_code == 200
+    y, sr = sf.read(io.BytesIO(client.get(_url(ds, cid, "audio") + "?take=1").content))
+    assert len(y) / sr == pytest.approx(secs[1], abs=1e-3)  # the trim belongs to the chosen take only
+    y, sr = sf.read(io.BytesIO(client.get(_url(ds, cid, "audio") + "?take=2").content))
+    assert len(y) / sr == pytest.approx(1.3, abs=1e-3)
+    assert client.get(_url(ds, cid, "audio") + "?take=9").status_code == 404
+    store.update_take(ds, cid, 1, wav_file=None)
+    assert client.get(_url(ds, cid, "audio") + "?take=1").status_code == 404
+
+
+def test_choose_take_checks_against_bangla_script_text(env):
+    client, store, ds, vid, cid, secs = _gen(env)
+    store.update_clip(ds, cid, text_src="OK।", text_auto="ওকে।")
+    store.update_take(ds, cid, 1, scribe_text="ওকে", cer=1.0)
+    c = client.post(_url(ds, cid, "take"), json={"take": 1}).json()
+    assert (c["cer"], c["flag"], c["status"]) == (0.0, None, "needs_review")

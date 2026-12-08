@@ -10,9 +10,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
 import soundfile as sf
 
 from .config import load_settings
+from .pipeline.ttsprep import END_PAUSE_S
 from .runner import video_dir, vocals_path
 from .splits import assign_splits
 
@@ -111,9 +113,14 @@ def _render(dataset_id: str, clip: dict, data_dir: Path, store=None):
         if take is None or not take["wav_file"]:
             raise ValueError("take not prepared")
         path = video_dir(data_dir, dataset_id, clip["video_id"]) / take["wav_file"]
-        sr = sf.info(path).samplerate
+        info = sf.info(path)
+        sr = info.samplerate
         y, _ = sf.read(path, start=int(round(clip["start_s"] * sr)), stop=int(round(clip["end_s"] * sr)),
                        dtype="float32")
+        # a trim that cut into the take's end pause (or before it) gets silence back up to exactly END_PAUSE_S
+        cut_s = info.frames / sr - clip["end_s"]
+        if cut_s > 1e-3:
+            y = np.concatenate([y, np.zeros(int(round(min(END_PAUSE_S, cut_s) * sr)), dtype=np.float32)])
         return process_tts(y, sr, [(0.0, len(y) / sr)], pad_s=0.0, out_sr=OUT_SR)
     path = vocals_path(data_dir, dataset_id, clip["video_id"])
     info = sf.info(path)

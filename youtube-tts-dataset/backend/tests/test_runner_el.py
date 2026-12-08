@@ -14,7 +14,7 @@ from test_runner import IDLE_S, FakeBus, FakeGpu, Fakes, stages_for
 from ytds.config import Settings
 from ytds.pipeline import EL_STAGES, STAGES
 from ytds.pipeline.elevenlabs import ElevenLabsExhausted, ElevenLabsFailed
-from ytds.pipeline.eltts import TtsFailed, TtsKeyRejected, TtsOutOfCredits, TtsResult
+from ytds.pipeline.eltts import MAYBE_CHARGED, TtsFailed, TtsKeyRejected, TtsMaybeCharged, TtsOutOfCredits, TtsResult
 from ytds.runner import GPU_STAGES, LLM_STAGES, BatchPaused, JobRunner, video_dir
 from ytds.store import Store
 
@@ -523,3 +523,167 @@ def test_regenerate_out_of_credits_leaves_clip(env):
     assert store.get_clip(ds, "b1_0000") == before
     assert len(store.takes(ds, "b1_0000")) == 1 and video(store, ds, "b1")["chars_used"] == 6
     assert not r.busy(ds, "b1")
+
+
+# --- final-review fixes
+def test_maybe_charged_line_fails_and_counts_as_spent(env):
+    store, bus, settings, make = env
+    ds = el_dataset(store)
+    l1, l2 = line("ক", 10), line("খ", 7)
+    add_batch(store, settings, ds, "b1", {"c": seller(l1, l2)})
+    tts = FakeTts({l1: TtsMaybeCharged(MAYBE_CHARGED)})
+    run(make(Fakes(), tts), ds)
+    c = by_idx(store, ds, "b1")
+    assert (c[0]["gen_state"], c[0]["gen_error"]) == (
+        "failed", "Request timed out after sending; ElevenLabs may have charged for it.")
+    assert c[1]["gen_state"] == "done"
+    assert [x["text"] for x in tts.calls] == [l1, l2]
+    assert video(store, ds, "b1")["chars_used"] == 17  # the timed-out line counts as spent
+
+
+def test_regenerate_maybe_charged_counts_as_spent(env):
+    store, bus, settings, make = env
+    ds = el_dataset(store)
+    text = line("ক", 6)
+    add_batch(store, settings, ds, "b1", {"c": seller(text)})
+    tts = FakeTts()
+    r = make(Fakes(), tts)
+    run(r, ds)
+    tts.script = {text: TtsMaybeCharged(MAYBE_CHARGED)}
+    with pytest.raises(TtsMaybeCharged):
+        r.regenerate_clip(ds, "b1_0000", reset_text=False)
+    assert video(store, ds, "b1")["chars_used"] == 12 and len(store.takes(ds, "b1_0000")) == 1
+
+
+def test_generate_runs_one_batch_at_a_time_per_dataset(env):
+    store, bus, settings, make = env
+    ds = el_dataset(store)
+    add_batch(store, settings, ds, "b1", {"c": seller(*[line("ক", 4 + i) for i in range(3)])})
+    add_batch(store, settings, ds, "b2", {"c": seller(*[line("খ", 4 + i) for i in range(3)])})
+    active = {"ক": 0, "খ": 0}
+    overlap = []
+    lock = threading.Lock()
+
+    class Tracking(FakeTts):
+        def speak(self, text, **kw):
+            with lock:
+                active[text[0]] += 1
+                if all(active.values()):
+                    overlap.append(text)
+            try:
+                time.sleep(0.05)
+                return super().speak(text, **kw)
+            finally:
+                with lock:
+                    active[text[0]] -= 1
+
+    tts = Tracking()
+    run(make(Fakes(), tts), ds)
+    assert overlap == []  # the second batch waited for the first one's generate stage
+    assert video(store, ds, "b1")["status"] == video(store, ds, "b2")["status"] == "done"
+    assert len(tts.calls) == 6
+
+
+def test_transliterate_rechecks_against_bangla_script(env):
+    store, bus, settings, make = env
+    ds = el_dataset(store)
+    texts = ["Facebook পেজে দেখুন।", line("গ", 6), line("ঘ", 6)]
+    add_batch(store, settings, ds, "b1", {"c": seller(*texts)})
+    fakes = Fakes()
+    orig = fakes.transliterate
+
+    def translit(ts, llm, on_progress=None):
+        return [(t, True) if t[0] in "গঘ" else r for t, r in zip(ts, orig(ts, llm, on_progress))]
+
+    fakes.transliterate = translit
+    tts = FakeTts()
+
+    def heard(n, spoken):
+        if n == 2:
+            return ElevenLabsExhausted("all keys out")
+        return spoken.replace("Facebook", "ফেসবুক")  # Scribe writes the English word in Bangla script
+
+    r = make(fakes, tts, StubScribe(tts, heard))
+    run(r, ds)
+    c = by_idx(store, ds, "b1")
+    assert (c[0]["flag"], c[0]["status"], c[0]["cer"]) == (None, "needs_review", 0.0)
+    assert store.chosen_take(ds, "b1_0000")["cer"] == 0.0
+    assert c[1]["flag"] == "script_guard"
+    assert (c[2]["flag"], c[2]["checked"]) == ("not_checked", 0)  # a guard failure does not hide not_checked
+
+    # a reviewed clip keeps its status; only cer and flag follow
+    store.update_clip(ds, "b1_0000", status="approved", flag="mismatch", cer=0.9)
+    store.update_take(ds, "b1_0000", 1, cer=0.9)
+    r._stage_transliterate(ds, "b1")
+    c0 = store.get_clip(ds, "b1_0000")
+    assert (c0["status"], c0["flag"], c0["cer"]) == ("approved", None, 0.0)
+
+    # a regenerated take is checked against the Bangla-script text too
+    out = r.regenerate_clip(ds, "b1_0000", reset_text=False)
+    assert (out["flag"], out["status"], out["cer"]) == (None, "needs_review", 0.0)
+
+
+def test_regenerate_serialized_per_batch(env):
+    store, bus, settings, make = env
+    ds = el_dataset(store)
+    text = line("ক", 6)
+    add_batch(store, settings, ds, "b1", {"c": seller(text)})
+    tts = FakeTts()
+    r = make(Fakes(), tts)
+    run(r, ds)
+    slow_video, slow_takes = r._video, store.takes
+
+    def video_slowly(*a):
+        v = slow_video(*a)
+        time.sleep(0.05)
+        return v
+
+    def takes_slowly(*a):
+        t = slow_takes(*a)
+        time.sleep(0.05)
+        return t
+
+    r._video, store.takes = video_slowly, takes_slowly
+    errors = []
+
+    def regen():
+        try:
+            r.regenerate_clip(ds, "b1_0000", reset_text=False)
+        except Exception as e:  # pragma: no cover - reported below
+            errors.append(e)
+
+    threads = [threading.Thread(target=regen) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    store.takes = slow_takes
+    assert errors == []
+    takes = store.takes(ds, "b1_0000")
+    assert [t["take"] for t in takes] == [1, 2, 3]
+    assert len({t["raw_file"] for t in takes}) == 3
+    assert video(store, ds, "b1")["chars_used"] == 18
+
+
+def test_finish_paused_batch_reviews_what_exists(env):
+    store, bus, settings, make = env
+    ds = el_dataset(store)
+    l1, l2, l3 = line("ক", 10), line("খ", 50), line("গ", 5)
+    add_batch(store, settings, ds, "b1", {"c": seller(l1, l2, l3)}, cap=20)
+    tts = FakeTts()
+    r = make(Fakes(), tts)
+    run(r, ds)
+    assert video(store, ds, "b1")["status"] == "paused"
+    assert r.finish_batch(ds, "b1") == 2
+    assert r.wait_idle(IDLE_S)
+    v = video(store, ds, "b1")
+    assert v["status"] == "done" and store.stage_done(ds, "b1", "generate")
+    c = by_idx(store, ds, "b1")
+    assert [x["gen_state"] for x in c] == ["done", "skipped_cap", "skipped_cap"]
+    assert c[0]["status"] == "needs_review" and c[1]["status"] is None
+    assert [x["text"] for x in tts.calls] == [l1]
+    # the lines left out are not duplicates: a later sheet can generate them
+    add_batch(store, settings, ds, "b2", {"c": seller(l2, l3)})
+    r.enqueue(ds)
+    assert r.wait_idle(IDLE_S)
+    assert [x["text"] for x in tts.calls] == [l1, l2, l3]

@@ -20,3 +20,12 @@ def test_tts_cer_counts_skipped_words():
 def test_tts_cer_empty_source_does_not_divide_by_zero():
     assert tts_cer("", "") == 0.0
     assert tts_cer("।", "আছে") > 0.0
+
+
+def test_tts_cer_ignores_zero_width_joiners():
+    assert tts_cer("ক্\u200dষ", "ক্ষ") == 0.0
+    assert tts_cer("ক্\u200cষ", "ক্ষ") == 0.0
+
+
+def test_tts_cer_compares_nfc_forms():
+    assert tts_cer("\u09df", "\u09af\u09bc") == 0.0  # precomposed vs ya + nukta

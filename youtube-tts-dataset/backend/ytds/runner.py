@@ -221,6 +221,8 @@ class JobRunner(ElevenLabsStages):
         self._active: set[str] = set()          # dataset ids being scheduled
         self._inflight: set[tuple] = set()      # (dataset_id, video_id[, PUNCT_RETRY])
         self._cancel: set[tuple[str, str]] = set()  # stopped videos whose running stage must end
+        self._generating: set[tuple[str, str]] = set()  # ElevenLabs batches in their generate stage
+        self._regen_locks: dict[tuple[str, str], threading.Lock] = {}  # per batch: one regenerate at a time
         self._llm_retry: list[str] = []         # dataset ids waiting for the GPU thread
         self._llm_busy = 0
         self._t0: dict[tuple, float] = {}
@@ -354,12 +356,20 @@ class JobRunner(ElevenLabsStages):
         return FINALIZE
 
     def _ready(self) -> list[tuple[str, str, str]]:
-        """(dataset_id, video_id, step) for schedulable videos not in flight. Caller holds the lock."""
+        """(dataset_id, video_id, step) for schedulable videos not in flight. Caller holds the lock.
+        At most one ElevenLabs generate stage per dataset: another batch waits (queued) until it ends, so a pilot
+        and its parent never pay for the same line twice."""
         out = []
+        generating = {k[0] for k in self._generating}
         for ds in sorted(self._active):
             for v in self.store.list_videos(ds):
                 if (ds, v["id"]) not in self._inflight and self._schedulable(ds, v):
-                    out.append((ds, v["id"], self._next_step(ds, v["id"], v)))
+                    step = self._next_step(ds, v["id"], v)
+                    if step == "generate":
+                        if ds in generating:
+                            continue
+                        generating.add(ds)
+                    out.append((ds, v["id"], step))
         return out
 
     def _kick(self) -> None:
@@ -367,6 +377,8 @@ class JobRunner(ElevenLabsStages):
             for ds, vid, step in self._ready():
                 if step not in GPU_STAGES:
                     self._inflight.add((ds, vid))
+                    if step == "generate":
+                        self._generating.add((ds, vid))
                     self._tasks.put((ds, vid, step))
             self._cv.notify_all()
 
@@ -383,6 +395,7 @@ class JobRunner(ElevenLabsStages):
                 self._worker_error("pool", e, ds, vid)
                 with self._lock:
                     self._inflight.discard((ds, vid))
+                    self._generating.discard((ds, vid))
                 self._fail(ds, vid, step, e)
                 self._recover()
 
@@ -495,6 +508,7 @@ class JobRunner(ElevenLabsStages):
             self._t0.pop((ds, vid, step), None)
             with self._lock:
                 self._inflight.discard((ds, vid))
+                self._generating.discard((ds, vid))
                 self._cancel.discard((ds, vid))
             self._safe_kick()
 

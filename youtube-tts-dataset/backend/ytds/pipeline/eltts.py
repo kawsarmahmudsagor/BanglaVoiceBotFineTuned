@@ -1,7 +1,8 @@
 """ElevenLabs text-to-speech client for cloned-voice batches (spec 2026-12-08 ElevenLabs TTS datasets).
 
 One key. 401 about quota and 402 mean out of credits; any other 401 means the key is rejected. 429, 5xx and
-network errors retry after 1, 2, 4 and 8 s. Output is raw 24 kHz PCM, with mp3 as a fallback when the account
+network errors retry after 1, 2, 4 and 8 s, except that a text-to-speech POST is not retried once it was sent
+(read timeout, dropped connection): it raises TtsMaybeCharged, since the audio may already be billed. Output is raw 24 kHz PCM, with mp3 as a fallback when the account
 refuses it. The key never appears in errors or logs.
 
 Context field checked 2026-12-08 against
@@ -38,6 +39,14 @@ class TtsFailed(RuntimeError):
     """This request failed for a reason other than credits or the key."""
 
 
+MAYBE_CHARGED = "Request timed out after sending; ElevenLabs may have charged for it."
+
+
+class TtsMaybeCharged(TtsFailed):
+    """A text-to-speech request failed after it was sent (read timeout, dropped connection): ElevenLabs may have
+    generated and billed the audio, so it is not sent again and its characters count as spent."""
+
+
 @dataclass
 class TtsResult:
     audio: bytes
@@ -66,8 +75,10 @@ class TtsClient:
     def _redact(self, text: str) -> str:
         return text.replace(self._key, "***") if self._key else text
 
-    def _send(self, method: str, path: str, **kw) -> httpx.Response:
-        """One request with retries on 429/5xx/network errors; returns the first other response."""
+    def _send(self, method: str, path: str, *, paid: bool = False, **kw) -> httpx.Response:
+        """One request with retries on 429/5xx/network errors; returns the first other response. A paid request
+        (text-to-speech) retries only errors raised before it was sent (connect error or timeout): after a read
+        timeout or a dropped connection the audio may already be billed, so it raises TtsMaybeCharged."""
         why = ""
         for attempt in range(len(RETRY_WAITS) + 1):
             try:
@@ -75,7 +86,12 @@ class TtsClient:
                 if r.status_code != 429 and r.status_code < 500:
                     return r
                 why = f"HTTP {r.status_code}"
+            except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+                why = type(e).__name__
             except httpx.HTTPError as e:
+                if paid:
+                    log.warning("ElevenLabs TTS %s after sending; not retried", type(e).__name__)
+                    raise TtsMaybeCharged(MAYBE_CHARGED) from None
                 why = type(e).__name__
             if attempt < len(RETRY_WAITS):
                 log.warning("ElevenLabs TTS %s, retrying in %.0f s", why, RETRY_WAITS[attempt])
@@ -125,7 +141,7 @@ class TtsClient:
             body[CONTEXT_FIELD] = context[-CONTEXT_MAX:]
         path = f"/v1/text-to-speech/{voice_id}"
         for _ in range(3):  # at most one context fallback and one format fallback
-            r = self._send("POST", path, params={"output_format": self.fmt}, json=body)
+            r = self._send("POST", path, paid=True, params={"output_format": self.fmt}, json=body)
             if r.status_code == 200:
                 try:
                     cost = int(r.headers.get("character-cost", ""))
