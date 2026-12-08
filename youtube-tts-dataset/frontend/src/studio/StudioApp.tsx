@@ -6,6 +6,7 @@ import {
   createDataset,
   deleteVideo,
   listStudioVideos,
+  resumeBatch,
   retryVideo,
   skipVideo,
   uploadStudioFile,
@@ -19,7 +20,8 @@ import { useJobEvents } from "../useJobEvents";
 import { EditStage } from "./EditStage";
 import { ExportPanel } from "./ExportPanel";
 import { PrepareProgress } from "./PrepareProgress";
-import { prepareState } from "./progressModel";
+import { EL_PROGRESS_STEPS, prepareState } from "./progressModel";
+import { SheetImport } from "./SheetImport";
 import { StepHeader } from "./StepHeader";
 import { stepOrder, studioStep, type CutView, type Step } from "./steps";
 import { TopBar, type NewDatasetBody } from "./TopBar";
@@ -68,6 +70,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
   const [upload, setUpload] = useState<Upload | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(false);
+  const [adding, setAdding] = useState(false); // the sheet import is open for a new sheet (ElevenLabs)
   // approved/total of the open done video, reported by StudioReview once its clips are loaded
   const [reviewCounts, setReviewCounts] = useState<(ReviewCounts & { id: string }) | null>(null);
 
@@ -96,6 +99,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
     setUpload(null);
     setActionError(null);
     setReviewCounts(null);
+    setAdding(false);
     void reload();
   }, [reload]);
 
@@ -119,8 +123,8 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
 
   // Open the newest video by default.
   useEffect(() => {
-    if (selected === null && !upload && rows.length > 0) setSelected(rows[rows.length - 1].id);
-  }, [rows, selected, upload]);
+    if (selected === null && !upload && !adding && rows.length > 0) setSelected(rows[rows.length - 1].id);
+  }, [rows, selected, upload, adding]);
 
   const liveById = useMemo(() => new Map<string, VideoState>(live.map((v) => [v.id, v])), [live]);
   const current = rows.find((r) => r.id === selected) ?? null;
@@ -134,10 +138,25 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
 
   function selectVideo(id: string) {
     setSelected(id);
+    setAdding(false);
     setView("edit");
     setWantExport(false);
     setActionError(null);
     setRailOpen(false);
+  }
+
+  function addSheet() {
+    setSelected(null);
+    setAdding(true);
+    setWantExport(false);
+    setActionError(null);
+    setRailOpen(false);
+  }
+
+  /** A sheet was uploaded or a batch started: show it once the list has it. */
+  async function openBatch(id: string) {
+    await reload();
+    selectVideo(id);
   }
 
   function openExport() {
@@ -281,6 +300,13 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
         </div>
       );
     }
+    if (kind === "elevenlabs" && !current) {
+      return (
+        <div className="stage-pad">
+          <SheetImport datasetId={dataset.id} video={null} onUploaded={(id) => void openBatch(id)} onStarted={(id) => void openBatch(id)} />
+        </div>
+      );
+    }
     if (!current) {
       return (
         <div className="empty stage-pad">
@@ -300,13 +326,22 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
         <header className="stage__head">
           <h2 className="stage__title">{current.title || current.id}</h2>
           <span className="stage__meta muted">
-            <span className="num">{formatDuration(current.duration_s)}</span>
-            {" · "}
-            {current.source === "youtube" ? "YouTube" : "Uploaded file"}
+            {current.source === "sheet" ? (
+              `Script sheet${current.tts?.side ? ` · ${current.tts.side === "seller" ? "Seller" : "Customer"}` : ""}${current.tts?.pilot ? " · Pilot" : ""}`
+            ) : (
+              <>
+                <span className="num">{formatDuration(current.duration_s)}</span>
+                {" · "}
+                {current.source === "youtube" ? "YouTube" : "Uploaded file"}
+              </>
+            )}
           </span>
         </header>
         {current.warning && <p className="notice">{current.warning}</p>}
-        {step === "import" && (
+        {step === "import" && kind === "elevenlabs" && (
+          <SheetImport datasetId={dataset.id} video={current} onUploaded={(id) => void openBatch(id)} onStarted={(id) => void openBatch(id)} />
+        )}
+        {step === "import" && kind !== "elevenlabs" && (
           <div className="import">
             <p className="muted">Fetching the video…</p>
             <Progress done={lv?.progress.download?.done} total={lv?.progress.download?.total} label="Download progress" />
@@ -325,6 +360,17 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
             }}
           />
         )}
+        {step === "generate" && (
+          <PrepareProgress
+            video={prepareState(dataset.id, current, lv)}
+            steps={EL_PROGRESS_STEPS}
+            tts={current.tts}
+            busy={acting}
+            onStop={() => void act(() => skipVideo(dataset.id, id))}
+            onRetry={() => void act(() => retryVideo(dataset.id, id))}
+            onResume={(cap) => void act(() => resumeBatch(dataset.id, id, cap))}
+          />
+        )}
         {step === "prepare" && (
           <PrepareProgress
             video={prepareState(dataset.id, current, lv)}
@@ -332,6 +378,9 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
             onStop={() => void act(() => skipVideo(dataset.id, id))}
             onRetry={() => void act(() => retryVideo(dataset.id, id))}
           />
+        )}
+        {step === "review" && current.tts?.pilot && (
+          <SheetImport datasetId={dataset.id} video={current} onUploaded={() => {}} onStarted={(id) => void openBatch(id)} />
         )}
         {step === "review" && (
           <StudioReview
@@ -395,6 +444,8 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
           open={railOpen}
           onClose={closeRail}
           collapsed={railCollapsed}
+          kind={kind}
+          onAddSheet={addSheet}
         />
         <main className={`stage stage--${step}`} aria-label="Stage">
           {renderStage()}

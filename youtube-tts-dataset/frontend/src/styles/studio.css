@@ -1936,3 +1936,16 @@ button.steps__btn .steps__label {
     flex: 1 1 auto;
   }
 }
+
+/* ElevenLabs sheet import and paused batch (Task 12 polishes these) */
+.sheet-import { display: grid; gap: var(--space-3, 12px); max-width: 44rem; }
+.sheet-import fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 16px; flex-wrap: wrap; }
+.sheet-import legend { color: var(--muted); font-size: var(--fs-xs); padding: 0; margin-bottom: 4px; }
+.sheet-import__table { border-collapse: collapse; width: 100%; }
+.sheet-import__table th,
+.sheet-import__table td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+.sheet-import__table th:first-child { text-align: left; font-weight: 500; }
+.sheet-import__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.prep__paused { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.prep__cap { display: inline-flex; align-items: center; gap: 8px; }
+.prep__cap .input { width: 8rem; }

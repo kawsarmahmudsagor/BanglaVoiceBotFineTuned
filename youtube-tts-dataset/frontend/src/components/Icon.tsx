@@ -73,6 +73,7 @@ const ICONS = {
   ),
   alert: <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3ZM12 9v4M12 17h.01" />,
   refresh: <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8M21 3v5h-5" />,
+  sheet: <path d="M4 4h16v16H4zM4 10h16M4 15h16M10 4v16" />,
   stop: <rect x="5" y="5" width="14" height="14" rx="2" />,
   sparkles: (
     <>

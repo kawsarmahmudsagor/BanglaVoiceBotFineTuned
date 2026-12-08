@@ -151,3 +151,16 @@ describe("STT source from progress events", () => {
     expect(l.stt).toEqual({ elevenlabs: false, fallback: false });
   });
 });
+
+test("a paused event pauses an ElevenLabs batch without failing it, and stage_done follows its stages", () => {
+  const batch = toVideoState({
+    dataset_id: "d1", id: "b1", url: "", title: "t", duration_s: 0, license: null, status: "running", error: null, warning: null,
+    kept: 0, dropped: 0, channel: null, upload_date: null,
+    stages: { parse: false, generate: false, prepare: false, check: false, transliterate: false },
+  } as unknown as VideoDetail);
+  const [done] = applyEvent([batch], { type: "stage_done", dataset_id: "d1", video_id: "b1", stage: "parse" });
+  expect(done.currentStage).toBe("generate");
+  const [paused] = applyEvent([done], { type: "paused", dataset_id: "d1", video_id: "b1", stage: "generate", reason: "cap" });
+  expect(paused.status).toBe("paused");
+  expect(paused.error).toBe(null);
+});

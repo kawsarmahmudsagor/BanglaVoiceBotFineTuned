@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { Icon } from "../components/Icon";
 import { formatDuration } from "../components/ProgressRow";
-import type { Stage, StudioVideo, VideoState } from "../types";
+import type { DatasetKind, Stage, StudioVideo, VideoState } from "../types";
 
 export const STAGE_LABELS: Record<Stage, string> = {
   download: "Download",
@@ -61,12 +61,17 @@ interface Props {
   /** From Prepare onward the rail leaves the layout and is reachable only as a drawer (top-bar "Videos"). */
   collapsed?: boolean;
   onClose: () => void;
+  /** An ElevenLabs dataset lists sheet batches and adds sheets, not YouTube links. */
+  kind?: DatasetKind;
+  /** Opens the sheet import (ElevenLabs only). */
+  onAddSheet?: () => void;
 }
 
 const pctOf = (done: number, total: number) => Math.min(100, Math.round((done / total) * 100));
 
 /** The dataset's Studio videos, plus the add card (YouTube URL, or drop/choose a file). */
-export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, onDelete, enabled, busy, onAddUrl, onUpload, upload, message, open, onClose, collapsed = false }: Props) {
+export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, onDelete, enabled, busy, onAddUrl, onUpload, upload, message, open, onClose, collapsed = false, kind = "youtube", onAddSheet }: Props) {
+  const sheets = kind === "elevenlabs";
   const [url, setUrl] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -102,14 +107,14 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
         aria-label="Videos">
         <section className="rail__card" aria-labelledby="rail-videos-title">
           <div className="rail__head">
-            <h2 className="rail__title" id="rail-videos-title">Videos</h2>
+            <h2 className="rail__title" id="rail-videos-title">{sheets ? "Batches" : "Videos"}</h2>
             {rows.length > 0 && <span className="chip__count">{rows.length}</span>}
             <button type="button" className="btn btn--ghost btn--icon btn--small rail__close" aria-label="Close videos" onClick={onClose}>
               <Icon name="x" size={18} />
             </button>
           </div>
           {rows.length === 0 ? (
-            <p className="rail__empty muted">{enabled ? "No videos yet." : "Pick or create a dataset."}</p>
+            <p className="rail__empty muted">{enabled ? (sheets ? "No sheets yet." : "No videos yet.") : "Pick or create a dataset."}</p>
           ) : (
             <ul className="studio__list">
               {rows.map((r) => {
@@ -118,6 +123,8 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
                 const p = stage ? lv?.progress[stage] : undefined;
                 const pct = p && p.total > 0 ? pctOf(p.done, p.total) : null;
                 const working = r.status === "running" || r.status === "fetching";
+                const lines = r.tts?.lines ?? null;
+                const linePct = lines && lines.total > 0 ? pctOf(lines.done, lines.total) : null;
                 return (
                   <li key={r.id} className="studio__row">
                     <button
@@ -126,11 +133,17 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
                       aria-current={r.id === selected ? "true" : undefined}
                       onClick={() => onSelect(r.id)}
                     >
-                      <span className="studio__title">{r.title || r.id}</span>
+                      <span className="studio__title">
+                        {lines && <Icon name="sheet" size={14} />} {r.title || r.id}
+                      </span>
                       <span className="studio__meta">
                         <span className={`pill pill--${r.status}`}>{STATUS_TEXT[r.status]}</span>
-                        <span className="num muted">{formatDuration(r.duration_s)}</span>
-                        {r.status === "done" &&
+                        {lines ? (
+                          <span className="studio__count num muted">{`${lines.done} / ${lines.total} lines`}</span>
+                        ) : (
+                          <span className="num muted">{formatDuration(r.duration_s)}</span>
+                        )}
+                        {r.status === "done" && !lines &&
                           (reviewCounts?.id === r.id ? (
                             <span className="studio__count studio__count--review" title="Approved clips of all reviewable clips">
                               <span className="num">{`${reviewCounts.approved}/${reviewCounts.total}`}</span> approved
@@ -151,7 +164,7 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
                       )}
                       {working && (
                         <span className="bar bar--thin" aria-hidden="true">
-                          <span className="bar__fill" style={{ width: `${pct ?? 5}%` }} />
+                          <span className="bar__fill" style={{ width: `${linePct ?? pct ?? 5}%` }} />
                         </span>
                       )}
                     </button>
@@ -174,6 +187,15 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
           )}
         </section>
 
+        {sheets ? (
+          <section className="rail__card addcard" aria-label="Add a sheet">
+            <h2 className="rail__title addcard__title">Add a sheet</h2>
+            <button type="button" className="btn btn--primary" disabled={!enabled} onClick={onAddSheet}>
+              <Icon name="plus" />
+              Add a sheet
+            </button>
+          </section>
+        ) : (
         <section className="rail__card addcard" aria-label="Add a video">
           <h2 className="rail__title addcard__title">Add videos</h2>
           <form className="studio__url" onSubmit={(e) => void submit(e)}>
@@ -249,6 +271,7 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
             </p>
           )}
         </section>
+        )}
       </aside>
     </>
   );

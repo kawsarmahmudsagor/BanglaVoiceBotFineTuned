@@ -314,6 +314,7 @@ input[type="checkbox"] {
 .pill--running::before,
 .pill--done::before,
 .pill--failed::before,
+.pill--paused::before,
 .pill--skipped::before {
   content: "";
   width: 6px;
@@ -353,6 +354,7 @@ input[type="checkbox"] {
   background: var(--surface-2);
   color: var(--muted);
 }
+.pill--paused,
 .pill--needs_review,
 .pill--flagged {
   background: var(--warn-soft);

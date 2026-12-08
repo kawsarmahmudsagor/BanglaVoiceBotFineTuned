@@ -1,9 +1,10 @@
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Icon } from "../components/Icon";
 import { formatDuration } from "../components/ProgressRow";
-import type { VideoState } from "../types";
+import type { TtsBatch, VideoState } from "../types";
 import {
   PROGRESS_STEPS,
+  type ProgressStep,
   gpuTenant,
   subLabel,
   visibleStages,
@@ -20,6 +21,12 @@ interface Props {
   onRetry: () => void;
   onStop: () => void;
   busy?: boolean;
+  /** The steps to draw (default: the YouTube pipeline). */
+  steps?: ProgressStep[];
+  /** An ElevenLabs batch's facts: line counts, credits and why it paused. */
+  tts?: TtsBatch | null;
+  /** Resumes a paused batch, with the edited credit cap when it is a positive number. */
+  onResume?: (cap?: number) => void;
 }
 
 const MAX_TICKS = 120;
@@ -29,7 +36,14 @@ const HEADLINE: Record<string, string> = {
   running: "Preparing the dataset",
   failed: "Preparation failed",
   skipped: "Stopped",
+  paused: "Paused",
   done: "Dataset ready",
+};
+
+const PAUSE_TEXT: Record<string, string> = {
+  cap: "Credit cap reached.",
+  credits: "Out of ElevenLabs credits.",
+  key: "Key rejected: check ELEVENLABS_TTS_KEY.",
 };
 
 const STATE_TEXT: Record<StepState, string> = {
@@ -46,6 +60,13 @@ function clipTicks(kept: number, dropped: number): { kept: number; dropped: numb
   if (total <= MAX_TICKS) return { kept, dropped };
   const k = Math.round((kept / total) * MAX_TICKS);
   return { kept: k, dropped: MAX_TICKS - k };
+}
+
+/** The Generate sub-bar text: lines done of total, and the credits used of the cap. */
+function generateMeasure(v: VideoState, tts: TtsBatch): string {
+  const p = v.progress.generate;
+  const lines = `${p?.done ?? tts.lines.done} / ${p?.total ?? tts.lines.total} lines`;
+  return `${lines} · ${tts.chars_used}${tts.credit_cap != null ? ` / ${tts.credit_cap}` : ""} credits`;
 }
 
 function Ring({ pct, tone }: { pct: number; tone: string }) {
@@ -80,15 +101,22 @@ function Ring({ pct, tone }: { pct: number; tone: string }) {
 }
 
 /** The Prepare step: overall ring, live stats, the six-step pipeline and the clip strip. */
-export function PrepareProgress({ video: v, onRetry, onStop, busy = false }: Props) {
-  const pct = overallPercent(v);
+export function PrepareProgress({ video: shown, onRetry, onStop, busy = false, steps = PROGRESS_STEPS, tts = null, onResume }: Props) {
+  // a batch's own line counts draw the Generate bar until live progress arrives
+  const v: VideoState =
+    tts && tts.lines.total > 0 && !shown.progress.generate
+      ? { ...shown, progress: { ...shown.progress, generate: { done: tts.lines.done, total: tts.lines.total } } }
+      : shown;
+  const [capText, setCapText] = useState(String(tts?.credit_cap ?? ""));
+  useEffect(() => setCapText(String(tts?.credit_cap ?? "")), [tts?.credit_cap]);
+  const pct = overallPercent(v, steps);
   const live = v.status === "running" || v.status === "queued";
   const tenant = v.status === "running" ? gpuTenant(v.currentStage, v) : null;
   const pieces = v.progress.transcribe_a?.total || v.progress.transcribe_b?.total || null;
   const eta = v.status === "running" && v.eta_s != null ? formatDuration(v.eta_s) : null;
   const tone =
-    v.status === "failed" ? "failed" : v.status === "skipped" ? "stopped" : pct === 100 ? "done" : "active";
-  const states = PROGRESS_STEPS.map((st) => stepState(v, st.key));
+    v.status === "failed" ? "failed" : v.status === "skipped" || v.status === "paused" ? "stopped" : pct === 100 ? "done" : "active";
+  const states = steps.map((st) => stepState(v, st.key, steps));
   const errorInStep = v.status === "failed" && states.includes("failed");
   const ticks = clipTicks(v.kept, v.dropped);
   const gpuModel = v.currentStage === "transcribe_a" ? " prep__gpu--a" : v.currentStage === "transcribe_b" ? " prep__gpu--b" : "";
@@ -110,18 +138,37 @@ export function PrepareProgress({ video: v, onRetry, onStop, busy = false }: Pro
             <p className="prep__hint muted">Resume continues from the last finished step.</p>
           )}
           <dl className="prep__stats" data-testid="prepare-stats">
-            <div>
-              <dt>Pieces</dt>
-              <dd className="num">{pieces ?? "–"}</dd>
-            </div>
-            <div className="prep__stat--kept">
-              <dt>Kept</dt>
-              <dd className="num">{v.kept}</dd>
-            </div>
-            <div>
-              <dt>Dropped</dt>
-              <dd className="num">{v.dropped}</dd>
-            </div>
+            {tts ? (
+              <>
+                <div>
+                  <dt>Lines</dt>
+                  <dd className="num">{tts.lines.done}/{tts.lines.total}</dd>
+                </div>
+                <div>
+                  <dt>Failed</dt>
+                  <dd className="num">{tts.lines.failed}</dd>
+                </div>
+                <div>
+                  <dt>Credits</dt>
+                  <dd className="num">{tts.chars_used}</dd>
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <dt>Pieces</dt>
+                  <dd className="num">{pieces ?? "–"}</dd>
+                </div>
+                <div className="prep__stat--kept">
+                  <dt>Kept</dt>
+                  <dd className="num">{v.kept}</dd>
+                </div>
+                <div>
+                  <dt>Dropped</dt>
+                  <dd className="num">{v.dropped}</dd>
+                </div>
+              </>
+            )}
             <div>
               <dt>Time left</dt>
               <dd className="num">{eta ?? "–"}</dd>
@@ -130,6 +177,22 @@ export function PrepareProgress({ video: v, onRetry, onStop, busy = false }: Pro
         </div>
       </div>
 
+      {v.status === "paused" && tts && (
+        <div className="notice prep__paused" role="status">
+          <p>{PAUSE_TEXT[tts.pause_reason ?? ""] ?? "The batch is paused."}</p>
+          <label className="prep__cap">
+            <span>Credit cap</span>
+            <input
+              type="number"
+              className="input num"
+              min={1}
+              value={capText}
+              onChange={(e) => setCapText(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+
       {v.status === "failed" && !errorInStep && (
         <p className="notice notice--error" role="alert">
           {v.error || "Processing failed."}
@@ -137,10 +200,10 @@ export function PrepareProgress({ video: v, onRetry, onStop, busy = false }: Pro
       )}
 
       <ol className="pipeline">
-        {PROGRESS_STEPS.map((st, i) => {
+        {steps.map((st, i) => {
           const state = states[i];
           const current = state === "active" || state === "failed" || state === "stopped";
-          const frac = stepFraction(v, st.key);
+          const frac = stepFraction(v, st.key, steps);
           const style = { "--step-fill": state === "done" ? 1 : current ? frac : 0 } as CSSProperties;
           return (
             <li
@@ -163,10 +226,10 @@ export function PrepareProgress({ video: v, onRetry, onStop, busy = false }: Pro
                 </div>
                 {current && (
                   <div className="pipeline__subs">
-                    {visibleStages(v, st.key).map((s) => {
+                    {visibleStages(v, st.key, steps).map((s) => {
                       const sp = Math.round(stageFraction(v, s) * 100);
                       const model = s === "transcribe_a" ? "model-a" : s === "transcribe_b" ? "model-b" : null;
-                      const measure = stageMeasure(v, s);
+                      const measure = s === "generate" && tts ? generateMeasure(v, tts) : stageMeasure(v, s);
                       return (
                         <div key={s} className={model ? `sub sub--${model}` : "sub"}>
                           <span className="sub__label">{subLabel(v, s)}</span>
@@ -199,6 +262,7 @@ export function PrepareProgress({ video: v, onRetry, onStop, busy = false }: Pro
       </ol>
 
       <footer className="prep__foot">
+        {!tts && (
         <div className="clipstrip">
           <span className="clipstrip__label">
             Clips{" "}
@@ -219,6 +283,7 @@ export function PrepareProgress({ video: v, onRetry, onStop, busy = false }: Pro
             <p className="clipstrip__empty muted">Clips show up here once they are built.</p>
           )}
         </div>
+        )}
         <div className="prep__actions">
           {live && (
             <button
@@ -236,6 +301,20 @@ export function PrepareProgress({ video: v, onRetry, onStop, busy = false }: Pro
             <button type="button" className="btn btn--primary" disabled={busy} onClick={onRetry}>
               <Icon name="refresh" />
               Retry
+            </button>
+          )}
+          {v.status === "paused" && (
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={busy}
+              onClick={() => {
+                const cap = Math.floor(Number(capText));
+                onResume?.(cap > 0 ? cap : undefined);
+              }}
+            >
+              <Icon name="play" />
+              Resume
             </button>
           )}
           {v.status === "skipped" && (

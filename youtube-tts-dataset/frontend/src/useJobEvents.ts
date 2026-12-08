@@ -36,8 +36,10 @@ export function applyEvent(videos: VideoState[], e: JobEvent): VideoState[] {
       case "stage_done": {
         if (!isStage(e.stage)) return v;
         const stages = { ...v.stages, [e.stage]: true };
-        return { ...v, stages, currentStage: STAGES.find((s) => !stages[s]) ?? null, eta_s: null };
+        return { ...v, stages, currentStage: ("parse" in stages ? EL_STAGES : STAGES).find((s) => !stages[s]) ?? null, eta_s: null };
       }
+      case "paused": // an ElevenLabs batch stopped on its cap, credits or key: not a failure
+        return { ...v, status: "paused", eta_s: null };
       case "stage_failed":
         return { ...v, status: "failed", error: e.error ?? "stage failed", eta_s: null };
       case "video_done":

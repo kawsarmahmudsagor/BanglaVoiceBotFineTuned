@@ -20,6 +20,10 @@ vi.mock("../api", async (orig) => {
     getVideoClips: vi.fn(),
     getStats: vi.fn(),
     deleteVideo: vi.fn(),
+    getPlan: vi.fn(),
+    getSubscription: vi.fn(),
+    startBatch: vi.fn(),
+    resumeBatch: vi.fn(),
   };
 });
 vi.mock("../components/Waveform", () => ({ Waveform: () => <div data-testid="waveform" /> }));
@@ -478,4 +482,77 @@ test("the video rail is two cards and collapses into a drawer from Prepare onwar
 test("the video rail stays in the layout while editing", async () => {
   const { container } = await openCut();
   expect(container.querySelector("#studio-rail")!.className).not.toContain("rail--collapsed");
+});
+
+// ElevenLabs datasets
+const elDataset: DatasetSummary = { ...dataset, kind: "elevenlabs", voice_id: "voice1", voice_name: "Farhan", tts_model: "eleven_v3" };
+const sheet = (over: Partial<StudioVideo> = {}): StudioVideo => ({
+  ...base, id: "b1", title: "orders.xlsx", url: "", source: "sheet", duration_s: 0, media_ready: false,
+  tts: { side: "seller", credit_cap: 500, chars_used: 120, pause_reason: null, pilot: false, parent: null, lines: { total: 40, done: 10, failed: 0, skipped: 0 } },
+  ...over,
+});
+const renderEl = () =>
+  render(<Studio dataset={elDataset} datasets={[elDataset]} onSelectDataset={() => {}} onDatasetCreated={() => {}} />);
+
+test("an ElevenLabs dataset shows four steps and the sheet import for a parsed batch", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([sheet({ status: "awaiting_cut" })]);
+  vi.mocked(api.getPlan).mockResolvedValue({ conversations: [{ conv: "Order", lines: 4, chars: 80, dup: 0, cut: 0 }], lines: 4, chars: 80, pilot: null });
+  vi.mocked(api.getSubscription).mockResolvedValue({ remaining: 1000, limit: 2000, used: 1000, reset_unix: null, tier: "creator" });
+  const { container } = renderEl();
+  expect(await screen.findByRole("button", { name: "Generate all (80 credits)" })).toBeTruthy();
+  const steps = within(screen.getByRole("navigation", { name: "Steps" }));
+  expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["1Import", "2Generate", "3Review", "4Export"]);
+  expect(currentStep(container)).toBe("1Import");
+});
+
+test("a running batch shows Generate, with Stop; a paused one shows Resume and calls resumeBatch with the cap", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([sheet({ status: "running", stages: { parse: true } as StudioVideo["stages"] })]);
+  const { container, unmount } = renderEl();
+  expect(await screen.findByRole("button", { name: "Stop" })).toBeTruthy();
+  expect(currentStep(container)).toBe("2Generate");
+  expect(screen.getByText("10 / 40 lines · 120 / 500 credits")).toBeTruthy();
+  unmount();
+  vi.mocked(api.resumeBatch).mockResolvedValue({ video_id: "b1", credit_cap: 800 });
+  vi.mocked(api.listStudioVideos).mockResolvedValue([
+    sheet({ status: "paused", stages: { parse: true } as StudioVideo["stages"], tts: { ...sheet().tts!, pause_reason: "cap" } }),
+  ]);
+  renderEl();
+  expect(await screen.findByText("Credit cap reached.")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Credit cap"), { target: { value: "800" } });
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  await waitFor(() => expect(api.resumeBatch).toHaveBeenCalledWith("d1", "b1", 800));
+});
+
+test("a done batch is the Review step, and the rail shows lines and Paused", async () => {
+  vi.mocked(api.getVideoClips).mockResolvedValue([]);
+  vi.mocked(api.listStudioVideos).mockResolvedValue([
+    sheet({ id: "b0", title: "old.xlsx", status: "paused", tts: { ...sheet().tts!, pause_reason: "credits" } }),
+    sheet({ status: "done", stages: { parse: true, generate: true } as StudioVideo["stages"] }),
+  ]);
+  const { container } = renderEl();
+  await waitFor(() => expect(currentStep(container)).toBe("3Review"));
+  const rail = within(screen.getByRole("complementary", { name: "Videos" }));
+  expect(rail.getAllByText("10 / 40 lines")).toHaveLength(2);
+  expect(rail.getByText("Paused")).toBeTruthy();
+});
+
+test("a done pilot offers Generate all with these settings above the review", async () => {
+  vi.mocked(api.getVideoClips).mockResolvedValue([]);
+  vi.mocked(api.startBatch).mockResolvedValue({ video_id: "b1", credit_cap: 500 });
+  vi.mocked(api.listStudioVideos).mockResolvedValue([
+    sheet({ id: "p1", status: "done", tts: { ...sheet().tts!, pilot: true, parent: "b1", credit_cap: 300 } }),
+  ]);
+  renderEl();
+  fireEvent.click(await screen.findByRole("button", { name: "Generate all with these settings" }));
+  await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 300, stability: 0.5, pilot: false }));
+});
+
+test("the sheet rail adds a sheet through the import panel", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([sheet({ status: "running", stages: { parse: true } as StudioVideo["stages"] })]);
+  renderEl();
+  await screen.findByRole("button", { name: "Stop" });
+  fireEvent.click(screen.getByRole("button", { name: "Videos" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add a sheet" }));
+  expect(await screen.findByLabelText("Choose a sheet")).toBeTruthy();
+  expect(screen.getByRole("radio", { name: "Customer" })).toBeTruthy();
 });

@@ -357,6 +357,7 @@ export type JobEventType =
   | "stage_done"
   | "stage_failed"
   | "video_done"
+  | "paused"
   | "log"
   | "llm_status";
 
@@ -373,6 +374,8 @@ export interface JobEvent {
   source?: "elevenlabs" | "local";
   message?: string | null;
   error?: string;
+  /** "paused" event: why the batch stopped ("cap", "credits" or "key"). */
+  reason?: string;
   summary?: Record<string, unknown>;
 }
 
