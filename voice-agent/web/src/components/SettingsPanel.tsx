@@ -34,7 +34,9 @@ const ALIGN_NOTE: Record<WordAlignState, string> = {
   error: "",
 };
 
-const label = (e: CatalogEntry) => `${e.slug} · ${e.device} · ${e.vram_mb} MB`;
+/** A model's dropdown text: its readable label from the server (runs: the MLOps name, then the run id), else
+ * the slug with device and VRAM (an older server). */
+export const optionLabel = (e: CatalogEntry) => e.label || `${e.slug} · ${e.device} · ${e.vram_mb} MB`;
 
 interface PickerProps {
   id: string;
@@ -52,7 +54,7 @@ function Picker({ id, title, value, options, withOff, disabled, onPick }: Picker
       <label htmlFor={id}>{title}</label>
       <select id={id} value={value} disabled={disabled} onChange={e => onPick(e.target.value)}>
         {withOff && <option value="off">off</option>}
-        {options.map(e => <option key={e.slug} value={e.slug}>{label(e)}</option>)}
+        {options.map(e => <option key={e.slug} value={e.slug} title={`${e.slug} · ${e.device} · ${e.vram_mb} MB`}>{optionLabel(e)}</option>)}
       </select>
     </div>
   );

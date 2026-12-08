@@ -15,7 +15,9 @@ export type Role = "stt_final" | "stt_realtime" | "tts";
 export interface CatalogEntry { slug: string; kind: "stt" | "tts"; role: "final" | "realtime" | null; device: "cpu" | "cuda";
   vram_mb: number; runtime: "inprocess" | "worker"; streaming: boolean;
   /** TTS engine family (f5 | chatterbox | cosyvoice); absent on an older server. */
-  family?: string }
+  family?: string;
+  /** Display name: base models "Base · …"; runs their MLOps name then "(r-…)". Absent on an older server. */
+  label?: string | null }
 /** seconds: clip length (null until a docs clip downloads); warning: set for an F5 clip over 12 s (F5 garbles it). */
 export interface TtsRef { id: string; label: string; seconds?: number | null; warning?: string | null }
 /** v2 fields (stt_final … llm_vram_mb) are absent when the server runs without a model catalog. */

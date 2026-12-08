@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SettingsPanel, NfeInput } from "./SettingsPanel";
+import { SettingsPanel, NfeInput, optionLabel } from "./SettingsPanel";
 import type { Defaults, ServerConfig, CatalogEntry, TtsRef } from "../protocol";
 import { reducer, initialState } from "../state";
 import type { AppState } from "../state";
@@ -171,5 +171,13 @@ describe("SettingsPanel Bangla TTS controls", () => {
     let s = reducer(initialState, { kind: "server", event: { type: "config", ...cfg("a") } });
     s = reducer(s, { kind: "server", event: { type: "config", ...cfg("z") } });
     expect(s.settings?.tts_ref).toBe("z");
+  });
+});
+
+describe("model dropdown labels", () => {
+  it("shows the run's readable name, not its id; the id-only fallback stays for entries without a label", () => {
+    const named: CatalogEntry = { ...e("r-75723c83", "tts", "f5"), label: "Farhan + Sonya · IndicF5 · from base · Dec 7 (r-75723c83)" };
+    expect(optionLabel(named)).toBe("Farhan + Sonya · IndicF5 · from base · Dec 7 (r-75723c83)");
+    expect(optionLabel(e("w", "stt"))).toBe("w · cuda · 100 MB");
   });
 });
