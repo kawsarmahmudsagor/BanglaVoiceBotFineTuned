@@ -159,6 +159,16 @@ describe("a generated batch", () => {
     expect(screen.getByLabelText("Original line").textContent).toBe("line1");
   });
 
+  test("a decided mismatch clip is not in Needs review but stays under Mismatch", async () => {
+    vi.mocked(api.getVideoClips).mockResolvedValue([
+      ...batch,
+      gen(5, { status: "approved", flag: "mismatch", cer: 0.3 }),
+    ]);
+    render(<StudioReview datasetId="d1" videoId="v1" />);
+    await screen.findByRole("button", { name: "Needs review (2)" });
+    expect(screen.getByRole("button", { name: "Mismatch (2)" })).toBeTruthy();
+  });
+
   test("the Failed filter opens the failed line with its error and no audio", async () => {
     vi.mocked(api.getVideoClips).mockResolvedValue(batch);
     const { container } = render(<StudioReview datasetId="d1" videoId="v1" />);

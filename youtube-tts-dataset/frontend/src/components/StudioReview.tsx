@@ -25,6 +25,9 @@ const DROP_LABEL: Record<string, string> = {
 };
 const ATTENTION = ["flagged", "needs_review", "pending_llm"];
 
+/** Generated batches: the flag stays on a clip after it is decided, so Needs review looks at the status only. */
+const needsGenerated = (c: StudioClip) => c.status != null && ATTENTION.includes(c.status);
+
 const PREDICATE: Record<Filter, (c: StudioClip) => boolean> = {
   needs: (c) => (c.status != null && ATTENTION.includes(c.status)) || c.flag != null,
   all: () => true,
@@ -119,11 +122,15 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
 
   const generated = (clips ?? []).some((c) => c.text_src != null);
   const order = generated ? GENERATED_ORDER : ORDER;
+  const predicate = useMemo(
+    () => (generated ? { ...PREDICATE, needs: needsGenerated } : PREDICATE),
+    [generated],
+  );
   const counts = useMemo(() => {
     const out = {} as Record<Filter, number>;
-    for (const f of GENERATED_ORDER.concat(ORDER)) out[f] = (clips ?? []).filter(PREDICATE[f]).length;
+    for (const f of GENERATED_ORDER.concat(ORDER)) out[f] = (clips ?? []).filter(predicate[f]).length;
     return out;
-  }, [clips]);
+  }, [clips, predicate]);
   const reviewable = clips ? clips.length - counts.dropped - counts.failed : 0;
 
   const countsRef = useRef(onCounts);
@@ -134,10 +141,10 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
 
   const active: Filter = filter ?? (counts.needs > 0 ? "needs" : "all");
   const shown = useMemo(() => {
-    const rows = (clips ?? []).filter(PREDICATE[active]);
+    const rows = (clips ?? []).filter(predicate[active]);
     // stable sort: mismatched lines first, the sheet order otherwise
     return generated ? [...rows].sort((a, b) => Number(b.flag === "mismatch") - Number(a.flag === "mismatch")) : rows;
-  }, [clips, active, generated]);
+  }, [clips, active, generated, predicate]);
   const current = shown.find((c) => c.id === selected) ?? shown[0] ?? null;
 
   // keep what the reviewer looks at on screen: the card after a tile click, the tile after J/K

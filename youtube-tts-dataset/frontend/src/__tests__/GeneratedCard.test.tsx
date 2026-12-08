@@ -143,3 +143,15 @@ test("the dataset text autosaves after a pause", async () => {
   await waitFor(() => expect(api.patchClip).toHaveBeenCalledWith("ds1", "b1_0002", { text_final: "x" }));
   await waitFor(() => expect(p.onChanged).toHaveBeenCalledWith({ id: "b1_0002", text_final: "x" }));
 });
+
+test("an edit typed just before Use this take is saved first", async () => {
+  const calls: string[] = [];
+  vi.mocked(api.patchClip).mockImplementation(async () => { calls.push("patch"); return { ...base, text_final: "x" }; });
+  vi.mocked(api.chooseTake).mockImplementation(async () => { calls.push("take"); return base; });
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "Previous take" }));
+  fireEvent.change(screen.getByLabelText(/Dataset text/), { target: { value: "x" } });
+  fireEvent.click(screen.getByRole("button", { name: "Use this take" }));
+  await waitFor(() => expect(calls).toEqual(["patch", "take"]));
+  expect(api.patchClip).toHaveBeenCalledWith("ds1", "b1_0002", { text_final: "x" });
+});

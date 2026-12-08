@@ -3,16 +3,11 @@ import { ApiError, chooseTake, clipAudioUrl, getSubscription, patchClip, regener
 import type { ReviewClip } from "../types";
 import { Icon } from "./Icon";
 import { formatDuration } from "./ProgressRow";
-import { SAVE_DEBOUNCE_MS, origOf, wordDiff } from "./ReviewCard";
+import { type Cut, SAVE_DEBOUNCE_MS, origOf, wordDiff } from "./ReviewCard";
 import { type Handle, TrimBar } from "./TrimBar";
 import type { Span } from "./trimModel";
 import { Waveform } from "./Waveform";
 
-/** New bounds sent with an approval when the cut was not saved yet. */
-export interface Cut {
-  start_s: number;
-  end_s: number;
-}
 
 /** What the card reports back: a whole clip after a server action, or just the saved text after an autosave. */
 export type ClipUpdate = ReviewClip | { id: string; text_final: string | null };
@@ -141,6 +136,13 @@ export function GeneratedCard({ clip, datasetId, onApprove, onReject, onChanged 
     setBusy(true);
     setError(null);
     try {
+      if (unsaved.current !== null) {
+        // a text edit still inside the debounce window must reach the server before its answer replaces the text
+        const pending = unsaved.current;
+        clearTimeout(timer.current);
+        unsaved.current = null;
+        await patchClip(datasetId, clip.id, { text_final: pending });
+      }
       const res = await action();
       if (res && mounted.current) applyServer(res);
     } catch (e) {
