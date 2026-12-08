@@ -30,11 +30,11 @@ vi.mock("../useJobEvents", () => ({
   }),
 }));
 
-const dataset: DatasetSummary = { id: "d1", name: "D", speaker: "s", created: 0, videos: 1 };
+const dataset: DatasetSummary = { id: "d1", name: "D", speaker: "s", created: 0, kind: "youtube", voice_id: null, voice_name: null, tts_model: null, videos: 1 };
 const stages = {} as StudioVideo["stages"];
 const base: StudioVideo = {
   id: "v1", title: "Video one", url: "u", source: "youtube", status: "awaiting_cut", error: null, warning: null,
-  duration_s: 100, media_ready: true, cuts: null, removed: null, stages, clips: { total: 0, kept: 0, flagged: 0, dropped: 0 },
+  duration_s: 100, media_ready: true, cuts: null, removed: null, stages, clips: { total: 0, kept: 0, flagged: 0, dropped: 0 }, tts: null,
 };
 
 function renderStudio() {

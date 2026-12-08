@@ -13,13 +13,16 @@ export const STAGES = [
   "select",
   "punctuate",
 ] as const;
-export type Stage = (typeof STAGES)[number];
+/** Stages of an ElevenLabs TTS batch (pipeline/__init__.py EL_STAGES). */
+export const EL_STAGES = ["parse", "generate", "prepare", "check", "transliterate"] as const;
+export type Stage = (typeof STAGES)[number] | (typeof EL_STAGES)[number];
 
 export type VideoStatus =
   | "fetching"
   | "awaiting_cut"
   | "queued"
   | "running"
+  | "paused"
   | "done"
   | "failed"
   | "skipped";
@@ -33,15 +36,24 @@ export type ClipStatus =
   | "rejected";
 export type TextSource = "stt" | "translated";
 export type DropReason = "length" | "dnsmos" | "other_speaker" | "bad_stt";
-export type ClipFlag = "incomplete_sentence" | "unsplit" | "disagree";
+export type ClipFlag = "incomplete_sentence" | "unsplit" | "disagree" | "mismatch" | "not_checked" | "script_guard";
+export type GenState = "pending" | "done" | "failed" | "skipped_dup" | "skipped_cut";
 /** "review": a clip of the new pipeline (nothing is auto-accepted); "cer"/"auto": legacy clips. */
 export type ReviewReason = "cer" | "translated" | "pending_llm" | "auto" | "disagree" | "review";
+
+export type DatasetKind = "youtube" | "elevenlabs";
+export type TtsModel = "eleven_v3" | "eleven_v4";
 
 export interface Dataset {
   id: string;
   name: string;
   speaker: string;
   created: number;
+  kind: DatasetKind;
+  /** The cloned voice of an ElevenLabs dataset; null on YouTube ones. */
+  voice_id: string | null;
+  voice_name: string | null;
+  tts_model: TtsModel | null;
 }
 
 /** GET /api/datasets row. */
@@ -80,6 +92,11 @@ export interface CreateDatasetBody {
   urls: string;
   /** Studio: create the dataset with no videos yet (urls must be empty). */
   allow_empty?: boolean;
+  /** Default "youtube"; an ElevenLabs dataset also needs voice_id and tts_model. */
+  kind?: DatasetKind;
+  voice_id?: string;
+  voice_name?: string;
+  tts_model?: TtsModel;
 }
 
 export interface UrlError {
@@ -122,6 +139,24 @@ export interface Clip {
   cut_from_start_s?: number | null;
   cut_from_end_s?: number | null;
   cut_from_text?: string | null;
+  /** Generated (ElevenLabs) clips only: the sheet line, its context, where it sits and how generation went. */
+  text_src?: string | null;
+  text_auto?: string | null;
+  context_prev?: string | null;
+  conv?: string | null;
+  turn?: number | null;
+  gen_state?: GenState | null;
+  gen_error?: string | null;
+  checked?: number | null;
+  takes?: Take[];
+}
+
+/** One generated audio of a line; the chosen one is the clip's audio. */
+export interface Take {
+  take: number;
+  seed: number;
+  chosen: boolean;
+  cer: number | null;
 }
 
 export interface ReviewClip extends Clip {
@@ -265,6 +300,7 @@ export interface AppSettings {
   models: StageModels;
   transcription: { a: ModelSlotInfo; b: ModelSlotInfo };
   stt: SttStatus;
+  tts: { key_set: boolean; model_choices: TtsModel[] };
 }
 
 export type SttProvider = "local" | "elevenlabs";
@@ -359,7 +395,7 @@ export interface StudioVideo {
   id: string;
   title: string | null;
   url: string;
-  source: "youtube" | "local";
+  source: "youtube" | "local" | "sheet";
   status: VideoStatus;
   error: string | null;
   warning: string | null;
@@ -371,4 +407,42 @@ export interface StudioVideo {
   removed: [number, number][] | null;
   stages: Record<Stage, boolean>;
   clips: { total: number; kept: number; flagged: number; dropped: number };
+  /** Batch facts of an ElevenLabs sheet; null for YouTube and local videos. */
+  tts: TtsBatch | null;
+}
+
+export interface TtsBatch {
+  side: "seller" | "customer" | null;
+  credit_cap: number | null;
+  chars_used: number;
+  pause_reason: string | null;
+  pilot: boolean;
+  /** The batch a pilot was cut from. */
+  parent: string | null;
+  lines: { total: number; done: number; failed: number; skipped: number };
+}
+
+/** GET /api/elevenlabs/voices row (cloned voices first). */
+export interface Voice {
+  id: string;
+  name: string;
+  category: string;
+  languages: string[];
+}
+
+/** GET /api/elevenlabs/subscription. */
+export interface Subscription {
+  remaining: number;
+  limit: number;
+  used: number;
+  reset_unix: number | null;
+  tier: string;
+}
+
+/** GET .../videos/{id}/plan: what a start would generate (skipped lines excluded). */
+export interface SheetPlan {
+  conversations: { conv: string; lines: number; chars: number; dup: number; cut: number }[];
+  lines: number;
+  chars: number;
+  pilot: { conv: string; lines: number; chars: number } | null;
 }

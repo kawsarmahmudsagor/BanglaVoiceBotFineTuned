@@ -21,7 +21,7 @@ vi.mock("../useJobEvents", () => ({
   }),
 }));
 
-const dataset: DatasetSummary = { id: "d1", name: "বাংলা", speaker: "s", created: 0, videos: 2 };
+const dataset: DatasetSummary = { id: "d1", name: "বাংলা", speaker: "s", created: 0, kind: "youtube", voice_id: null, voice_name: null, tts_model: null, videos: 2 };
 const split = { clips: 0, hours: 0 };
 const stats: DatasetStats = {
   clips_kept: 42,

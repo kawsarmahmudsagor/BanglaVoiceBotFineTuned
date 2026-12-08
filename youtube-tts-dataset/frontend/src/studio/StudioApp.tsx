@@ -13,7 +13,7 @@ import {
 import { Icon } from "../components/Icon";
 import { formatDuration } from "../components/ProgressRow";
 import { StudioReview, type ReviewCounts } from "../components/StudioReview";
-import { STAGES, type DatasetSummary, type StudioVideo, type VideoState } from "../types";
+import type { DatasetSummary, StudioVideo, VideoState } from "../types";
 import { useDatasets } from "../useDatasets";
 import { useJobEvents } from "../useJobEvents";
 import { EditStage } from "./EditStage";
@@ -21,8 +21,8 @@ import { ExportPanel } from "./ExportPanel";
 import { PrepareProgress } from "./PrepareProgress";
 import { prepareState } from "./progressModel";
 import { StepHeader } from "./StepHeader";
-import { studioStep, type CutView, type Step } from "./steps";
-import { TopBar } from "./TopBar";
+import { stepOrder, studioStep, type CutView, type Step } from "./steps";
+import { TopBar, type NewDatasetBody } from "./TopBar";
 import { VideoRail, type Upload } from "./VideoRail";
 
 const POLL_MS = 5000;
@@ -100,7 +100,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
   }, [reload]);
 
   // Refresh when a stage finishes or a video completes (seen as a change in the live snapshot).
-  const liveSig = live.map((v) => `${v.id}:${v.status}:${STAGES.filter((s) => v.stages[s]).length}`).join("|");
+  const liveSig = live.map((v) => `${v.id}:${v.status}:${Object.values(v.stages).filter(Boolean).length}`).join("|");
   const firstSig = useRef(true);
   useEffect(() => {
     if (firstSig.current) {
@@ -125,11 +125,12 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
   const liveById = useMemo(() => new Map<string, VideoState>(live.map((v) => [v.id, v])), [live]);
   const current = rows.find((r) => r.id === selected) ?? null;
   const lastDone = [...rows].reverse().find((r) => r.status === "done") ?? null;
-  const step = studioStep(current, upload !== null, view, wantExport);
+  const kind = dataset?.kind ?? "youtube";
+  const step = studioStep(current, upload !== null, view, wantExport, kind);
 
   const closeRail = useCallback(() => setRailOpen(false), []);
   // From Prepare onward the video gets the full width; the list stays reachable as a drawer.
-  const railCollapsed = current !== null && (step === "prepare" || step === "review" || step === "export");
+  const railCollapsed = current !== null && (step === "prepare" || step === "generate" || step === "review" || step === "export");
 
   function selectVideo(id: string) {
     setSelected(id);
@@ -146,8 +147,15 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
     setWantExport(true);
   }
 
-  async function createNew(name: string, speaker: string) {
-    const r = await createDataset({ name, speaker: speaker || undefined, urls: "", allow_empty: true });
+  async function createNew({ name, speaker, kind: newKind, ...voice }: NewDatasetBody) {
+    const r = await createDataset({
+      name,
+      speaker: speaker || undefined,
+      urls: "",
+      allow_empty: true,
+      // a YouTube dataset is sent as before: the kind is the backend's default
+      ...(newKind === "elevenlabs" ? { kind: newKind, ...voice } : {}),
+    });
     await onDatasetCreated(r.dataset_id);
   }
 
@@ -358,7 +366,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
         railCollapsed={railCollapsed}
         onToggleRail={() => setRailOpen((o) => !o)}
       />
-      <StepHeader current={step} onGo={go} />
+      <StepHeader current={step} order={stepOrder(kind)} onGo={go} />
       {loadError && (
         <div className="banner studio-banner" role="alert">
           <Icon name="alert" />

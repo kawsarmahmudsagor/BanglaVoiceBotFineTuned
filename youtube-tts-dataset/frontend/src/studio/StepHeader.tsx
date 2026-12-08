@@ -3,17 +3,19 @@ import { STEP_LABEL, STEP_ORDER, type Step } from "./steps";
 
 interface Props {
   current: Step;
+  /** The steps of this dataset's kind (stepOrder(kind)); the YouTube six by default. */
+  order?: Step[];
   /** Steps the user may move to from here (Edit/Preview while awaiting_cut, Review/Export when done). */
   onGo?: Partial<Record<Step, () => void>>;
 }
 
-/** The six steps as one connected sequence: done in --ok, the current one in accent, the rest muted. */
-export function StepHeader({ current, onGo = {} }: Props) {
-  const at = STEP_ORDER.indexOf(current);
+/** The steps as one connected sequence: done in --ok, the current one in accent, the rest muted. */
+export function StepHeader({ current, order = STEP_ORDER, onGo = {} }: Props) {
+  const at = order.indexOf(current);
   return (
     <nav className="steps" aria-label="Steps">
       <ol className="steps__list">
-        {STEP_ORDER.map((s, i) => {
+        {order.map((s, i) => {
           const state = i < at ? "done" : i === at ? "current" : "next";
           const go = s !== current ? onGo[s] : undefined;
           const body = (

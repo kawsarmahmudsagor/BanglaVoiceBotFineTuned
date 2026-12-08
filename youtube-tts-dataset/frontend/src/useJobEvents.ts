@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { eventsUrl, getDataset } from "./api";
-import { STAGES, type ExportState, type ExportSummary, type JobEvent, type Stage, type VideoDetail, type VideoState } from "./types";
+import { EL_STAGES, STAGES, type ExportState, type ExportSummary, type JobEvent, type Stage, type VideoDetail, type VideoState } from "./types";
 
 const BACKOFF_S = [1, 2, 4, 8, 10];
 const LOG_MAX = 500;
 
 export function toVideoState(v: VideoDetail): VideoState {
-  return { ...v, progress: {}, currentStage: STAGES.find((s) => !v.stages[s]) ?? null, eta_s: null };
+  return { ...v, progress: {}, currentStage: ("parse" in v.stages ? EL_STAGES : STAGES).find((s) => !v.stages[s]) ?? null, eta_s: null };
 }
 
-const isStage = (s: unknown): s is Stage => STAGES.includes(s as Stage);
+const isStage = (s: unknown): s is Stage => (STAGES as readonly unknown[]).includes(s) || (EL_STAGES as readonly unknown[]).includes(s);
 
 /** ElevenLabs once seen stays seen; a local event after it means the local models took over. */
 function nextStt(prev: VideoState["stt"], source: "elevenlabs" | "local"): NonNullable<VideoState["stt"]> {

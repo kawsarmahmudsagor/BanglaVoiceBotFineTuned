@@ -12,6 +12,9 @@ const FLAG_LABEL: Record<ClipFlag, string> = {
   incomplete_sentence: "Incomplete sentence",
   unsplit: "Not split by LLM",
   disagree: "Models disagree",
+  mismatch: "Heard text differs from the line",
+  not_checked: "Not checked",
+  script_guard: "Script changed by the guard",
 };
 const DROP_LABEL: Record<string, string> = {
   bad_stt: "Broken transcript",

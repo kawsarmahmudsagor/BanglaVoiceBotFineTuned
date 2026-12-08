@@ -28,6 +28,7 @@ const settings: AppSettings = {
     },
   },
   stt: { provider: "local", keys: 3, exhausted: 1, dead: 0, model: "scribe_v3" },
+  tts: { key_set: false, model_choices: ["eleven_v3", "eleven_v4"] },
 };
 
 beforeEach(() => {

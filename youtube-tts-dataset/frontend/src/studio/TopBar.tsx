@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { ApiError, getVoices } from "../api";
 import { Icon } from "../components/Icon";
 import { SystemLoad } from "../components/SystemLoad";
-import type { DatasetSummary } from "../types";
+import type { DatasetKind, DatasetSummary, TtsModel, Voice } from "../types";
 import { THEME_ICON, useTheme } from "../useTheme";
 
 /** Open/close state for a popover that closes on Escape (returning focus to its button) or an outside press. */
@@ -55,11 +56,29 @@ function StudioMenu() {
   );
 }
 
-/** "New dataset" popover: name and speaker, the same create call as before (it throws to show its error here). */
-function NewDataset({ onCreate }: { onCreate: (name: string, speaker: string) => Promise<void> }) {
+export interface NewDatasetBody {
+  name: string;
+  speaker: string;
+  kind: DatasetKind;
+  voice_id?: string;
+  voice_name?: string;
+  tts_model?: TtsModel;
+}
+
+const TTS_MODELS: TtsModel[] = ["eleven_v3", "eleven_v4"];
+const KEY_HINT = "Set ELEVENLABS_TTS_KEY in youtube-tts-dataset/.env and restart.";
+
+/** "New dataset" popover: name, speaker and the source (YouTube/local video, or an ElevenLabs cloned voice and model).
+ * The create call throws to show its error here. */
+function NewDataset({ onCreate }: { onCreate: (body: NewDatasetBody) => Promise<void> }) {
   const [open, setOpen, wrap, button] = usePopover();
   const [name, setName] = useState("");
   const [speaker, setSpeaker] = useState("");
+  const [kind, setKind] = useState<DatasetKind>("youtube");
+  const [voices, setVoices] = useState<Voice[] | null>(null);
+  const [voiceId, setVoiceId] = useState("");
+  const [model, setModel] = useState<TtsModel>("eleven_v3");
+  const [voicesError, setVoicesError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const first = useRef<HTMLInputElement>(null);
@@ -69,12 +88,40 @@ function NewDataset({ onCreate }: { onCreate: (name: string, speaker: string) =>
     else setError(null);
   }, [open]);
 
+  // The voice list is fetched when the popover is open on ElevenLabs (again on every open: the key may have been fixed).
+  useEffect(() => {
+    if (!open || kind !== "elevenlabs") return;
+    let live = true;
+    setVoices(null);
+    setVoicesError(null);
+    void (async () => {
+      try {
+        const list = await getVoices();
+        if (!live) return;
+        setVoices(list);
+        setVoiceId((cur) => (list.some((v) => v.id === cur) ? cur : (list[0]?.id ?? "")));
+      } catch (e) {
+        if (!live) return;
+        const keyProblem = e instanceof ApiError && e.status === 400;
+        setVoicesError(keyProblem ? KEY_HINT : e instanceof Error ? e.message : String(e));
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [open, kind]);
+
+  const voice = voices?.find((v) => v.id === voiceId);
+  const ready = name.trim() !== "" && (kind === "youtube" || (voice !== undefined && voicesError === null));
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await onCreate(name.trim(), speaker.trim());
+      const body: NewDatasetBody = { name: name.trim(), speaker: speaker.trim(), kind };
+      if (kind === "elevenlabs" && voice) Object.assign(body, { voice_id: voice.id, voice_name: voice.name, tts_model: model });
+      await onCreate(body);
       setName("");
       setSpeaker("");
       setOpen(false);
@@ -103,6 +150,49 @@ function NewDataset({ onCreate }: { onCreate: (name: string, speaker: string) =>
             <input className="input" value={speaker} onChange={(e) => setSpeaker(e.target.value)} />
             <span className="field__hint">Optional. Used to label the voice in the export.</span>
           </label>
+          <fieldset className="field">
+            <legend>Source</legend>
+            <label>
+              <input type="radio" name="dataset-kind" checked={kind === "youtube"} onChange={() => setKind("youtube")} />
+              {" "}YouTube / local video
+            </label>
+            <label>
+              <input type="radio" name="dataset-kind" checked={kind === "elevenlabs"} onChange={() => setKind("elevenlabs")} />
+              {" "}ElevenLabs voice
+            </label>
+          </fieldset>
+          {kind === "elevenlabs" && (
+            <>
+              <label className="field">
+                Voice
+                <select className="select" value={voiceId} disabled={voices === null || voices.length === 0}
+                  onChange={(e) => setVoiceId(e.target.value)}>
+                  {voices === null && <option value="">{voicesError ? "No voices" : "Loading voices"}</option>}
+                  {voices?.length === 0 && <option value="">No voices in this account</option>}
+                  {voices?.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Model
+                <select className="select" value={model} onChange={(e) => setModel(e.target.value as TtsModel)}>
+                  {TTS_MODELS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {voicesError && (
+                <p className="notice notice--error" role="alert">
+                  {voicesError}
+                </p>
+              )}
+            </>
+          )}
           {error && (
             <p className="notice notice--error" role="alert">
               {error}
@@ -112,7 +202,7 @@ function NewDataset({ onCreate }: { onCreate: (name: string, speaker: string) =>
             <button type="button" className="btn btn--ghost" onClick={() => setOpen(false)}>
               Cancel
             </button>
-            <button type="submit" className="btn btn--primary" disabled={busy || !name.trim()}>
+            <button type="submit" className="btn btn--primary" disabled={busy || !ready}>
               Create dataset
             </button>
           </div>
@@ -126,7 +216,7 @@ interface Props {
   datasets: DatasetSummary[];
   datasetId: string | null;
   onSelectDataset: (id: string | null) => void;
-  onCreateDataset: (name: string, speaker: string) => Promise<void>;
+  onCreateDataset: (body: NewDatasetBody) => Promise<void>;
   /** Opens the Export step; disabled when the dataset has no done video. */
   onExport: () => void;
   canExport: boolean;

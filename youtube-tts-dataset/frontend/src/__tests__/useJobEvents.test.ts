@@ -33,6 +33,10 @@ const snapshot: DatasetDetail = {
   name: "news",
   speaker: "",
   created: 0,
+  kind: "youtube",
+  voice_id: null,
+  voice_name: null,
+  tts_model: null,
   videos: [
     {
       dataset_id: "ds1",

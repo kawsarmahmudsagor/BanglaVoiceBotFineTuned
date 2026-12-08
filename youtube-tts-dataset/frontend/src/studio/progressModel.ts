@@ -111,6 +111,11 @@ export const SUB_LABEL: Record<Stage, string> = {
   quality: "Quality",
   select: "Pick text",
   punctuate: "Punctuate clips",
+  parse: "Read sheet",
+  generate: "Generate voice",
+  prepare: "Prepare audio",
+  check: "Check speech",
+  transliterate: "Transliterate",
 };
 
 /** A sub-bar's label: ElevenLabs Scribe, or the local models marked as the fallback after it. */

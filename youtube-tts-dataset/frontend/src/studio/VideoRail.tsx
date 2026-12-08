@@ -15,6 +15,11 @@ export const STAGE_LABELS: Record<Stage, string> = {
   quality: "Quality checks",
   select: "Pick best text",
   punctuate: "Punctuate clips",
+  parse: "Read sheet",
+  generate: "Generate voice",
+  prepare: "Prepare audio",
+  check: "Check speech",
+  transliterate: "Transliterate",
 };
 
 export interface Upload {
@@ -28,6 +33,7 @@ const STATUS_TEXT: Record<StudioVideo["status"], string> = {
   awaiting_cut: "Ready to edit",
   queued: "Queued",
   running: "Preparing",
+  paused: "Paused",
   done: "Done",
   failed: "Failed",
   skipped: "Stopped",
