@@ -6,9 +6,11 @@ overrides it at runtime. Text containing FAIL gets a 500."""
 from __future__ import annotations
 
 import argparse
+import io
 import os
 
 import numpy as np
+import soundfile as sf
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
@@ -20,11 +22,30 @@ VOICES = [
 ]
 
 app = FastAPI(title="Fake ElevenLabs")
-_state: dict = {"served": 0, "last_text": "", "credits": None}
+_state: dict = {"served": 0, "texts": [], "credits": None}
+BASE_HZ, STEP_HZ, N_TONES = 220.0, 7.0, 500  # tones stay below 3.8 kHz, safe at 16 kHz sampling
 
 
 def reset() -> None:
-    _state.update(served=0, last_text="", credits=None)
+    _state.update(served=0, texts=[], credits=None)
+
+
+def _freq(text: str) -> float:
+    """Each distinct text gets its own tone, so Scribe can tell clips apart after trimming and resampling."""
+    texts = _state["texts"]
+    if text not in texts:
+        texts.append(text)
+    return BASE_HZ + STEP_HZ * (texts.index(text) % N_TONES)
+
+
+def _upload(body: bytes, content_type: str) -> bytes:
+    """The file part of a multipart/form-data body."""
+    boundary = content_type.split("boundary=")[1].split(";")[0].strip('"').encode()
+    for part in body.split(b"--" + boundary):
+        head, _, data = part.partition(b"\r\n\r\n")
+        if b'name="file"' in head:
+            return data[:-2] if data.endswith(b"\r\n") else data
+    return b""
 
 
 def _credits() -> float:
@@ -34,9 +55,9 @@ def _credits() -> float:
     return float(raw) if raw else float("inf")
 
 
-def _tone(seconds: float) -> bytes:
+def _tone(seconds: float, hz: float) -> bytes:
     t = np.arange(int(round(seconds * SR))) / SR
-    return (0.3 * 32767 * np.sin(2 * np.pi * 220 * t)).astype("<i2").tobytes()
+    return (0.3 * 32767 * np.sin(2 * np.pi * hz * t)).astype("<i2").tobytes()
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
@@ -68,17 +89,25 @@ async def speak(voice_id: str, request: Request, output_format: str = "pcm_24000
     if _state["served"] + len(text) > _credits():
         return _error(402, "quota_exceeded", "This request exceeds your quota (fake).")
     _state["served"] += len(text)
-    _state["last_text"] = text
-    return Response(_tone(max(0.5, 0.07 * len(text))), media_type="application/octet-stream",
+    return Response(_tone(max(0.5, 0.07 * len(text)), _freq(text)), media_type="application/octet-stream",
                     headers={"character-cost": str(len(text))})
 
 
 @app.post("/v1/speech-to-text")
-async def transcribe():
-    """Words of the last synthesized text, spread evenly over its audio length."""
-    text = _state["last_text"]
+async def transcribe(request: Request):
+    """Words of the synthesized text whose tone is nearest the uploaded audio's dominant frequency, spread evenly
+    over the uploaded audio's length."""
+    audio, sr = sf.read(io.BytesIO(_upload(await request.body(), request.headers["content-type"])))
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+    texts = _state["texts"]
+    if not texts or len(audio) == 0:
+        return {"language_code": "ben", "text": "", "words": []}
+    spec = np.abs(np.fft.rfft(audio * np.hanning(len(audio)), n=max(len(audio), sr * 4)))
+    hz = np.fft.rfftfreq(max(len(audio), sr * 4), 1 / sr)[int(spec.argmax())]
+    text = min(texts, key=lambda t: abs(BASE_HZ + STEP_HZ * (texts.index(t) % N_TONES) - hz))
     words = text.split()
-    dur = max(0.5, 0.07 * len(text))
+    dur = len(audio) / sr
     step = dur / max(len(words), 1)
     return {"language_code": "ben", "text": text,
             "words": [{"type": "word", "text": w, "start": round(i * step, 3), "end": round((i + 1) * step, 3)}
