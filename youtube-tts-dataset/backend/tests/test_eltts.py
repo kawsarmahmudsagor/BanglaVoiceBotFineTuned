@@ -137,3 +137,9 @@ def test_key_never_in_errors():
         with pytest.raises(Exception) as ei:
             speak(c)
         assert KEY not in str(ei.value)
+
+
+def test_close_closes_http_client():
+    c, _ = make(lambda req: httpx.Response(200, json={}))
+    c.close()
+    assert c._http.is_closed

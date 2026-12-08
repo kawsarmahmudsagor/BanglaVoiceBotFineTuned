@@ -59,6 +59,10 @@ class TtsClient:
     def available(self) -> bool:
         return bool(self._key)
 
+    def close(self) -> None:
+        """Close the HTTP connections (the runner makes one client per batch run)."""
+        self._http.close()
+
     def _redact(self, text: str) -> str:
         return text.replace(self._key, "***") if self._key else text
 

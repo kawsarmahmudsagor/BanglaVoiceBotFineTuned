@@ -247,7 +247,8 @@ def _kept(c):
 def test_stage_constants():
     assert STAGES == ("download", "cut", "separate", "pieces", "transcribe_a", "transcribe_b",
                       "punctuate_pieces", "group", "quality", "select", "punctuate")
-    assert GPU_STAGES == ("separate", "transcribe_a", "transcribe_b", "punctuate_pieces", "quality", "punctuate")
+    assert GPU_STAGES == ("separate", "transcribe_a", "transcribe_b", "punctuate_pieces", "quality", "punctuate",
+                          "transliterate")  # transliterate: ElevenLabs TTS batches only
 
 
 def test_runs_all_stages_in_order(env):

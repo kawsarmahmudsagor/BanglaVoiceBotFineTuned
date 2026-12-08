@@ -15,6 +15,9 @@ A stage is marked done only after its outputs are persisted, so a restart reruns
 
 Studio videos (origin="studio") start as `fetching`, run `download` only and stop at `awaiting_cut`;
 `start_video` writes the keep ranges and queues the rest. Dashboard videos run straight through.
+
+ElevenLabs TTS batches (origin="elevenlabs") run EL_STAGES instead (see eltts_runner.py): parse, then
+`awaiting_cut` until the user starts them with a credit cap; generate may stop the batch as `paused`.
 """
 from __future__ import annotations
 
@@ -29,8 +32,10 @@ from typing import Any, Callable
 
 from .config import elevenlabs_keys
 from .gpu import run_with_oom_retry
-from .pipeline import STAGES
+from .eltts_runner import BatchPaused, ElevenLabsStages
+from .pipeline import STAGES, stages_of
 from .pipeline.elevenlabs import ElevenLabsClient
+from .pipeline.eltts import TtsClient
 from .pipeline.group import gaps_after, group_pieces
 from .pipeline.punct import PAUSE_MARK, punctuate_in_context, strip_pauses
 from .pipeline.routing import route
@@ -38,8 +43,10 @@ from .pipeline.select import a_side, b_side, pick, score, select_clip
 from .pipeline.sentsplit import split_piece
 from .pipeline.translit import has_latin
 
-GPU_STAGES = ("separate", "transcribe_a", "transcribe_b", "punctuate_pieces", "quality", "punctuate")
-LLM_STAGES = ("punctuate_pieces", "punctuate")  # GPU-thread stages whose GPU tenant is the Ollama model
+GPU_STAGES = ("separate", "transcribe_a", "transcribe_b", "punctuate_pieces", "quality", "punctuate",
+              "transliterate")
+# GPU-thread stages whose GPU tenant is the Ollama model (transliterate: ElevenLabs TTS batches)
+LLM_STAGES = ("punctuate_pieces", "punctuate", "transliterate")
 FINALIZE = "finalize"
 PUNCT_RETRY = "punctuate_retry"
 REGROUP_STAGES = ("punctuate_pieces", "group", "quality", "select", "punctuate")  # rerun by a regroup
@@ -195,12 +202,18 @@ class StageCancelled(Exception):
     """Raised from a progress callback when the user stopped the video while its stage was running."""
 
 
-class JobRunner:
-    def __init__(self, store, bus, gpu, llm, settings, stages: StageFns | None = None):
+class JobRunner(ElevenLabsStages):
+    def __init__(self, store, bus, gpu, llm, settings, stages: StageFns | None = None,
+                 tts_factory: Callable[[], Any] | None = None):
         self.store, self.bus, self.gpu, self.llm, self.settings = store, bus, gpu, llm, settings
         self.stages = stages or StageFns.default()
-        # ElevenLabs Scribe (provider "elevenlabs"): its key state lives here until the app restarts
-        self.eleven = ElevenLabsClient(elevenlabs_keys(settings), settings.elevenlabs_model)
+        # ElevenLabs Scribe (provider "elevenlabs", and the check of TTS batches): its key state lives here
+        # until the app restarts
+        self.eleven = ElevenLabsClient(elevenlabs_keys(settings), settings.elevenlabs_model,
+                                       base_url=settings.elevenlabs_base_url)
+        # ElevenLabs TTS: a new client per generate stage or regenerate (its format/context fallbacks are per batch)
+        self._tts_factory = tts_factory or (
+            lambda: TtsClient(settings.elevenlabs_tts_key, settings.elevenlabs_base_url))
         self._lock = threading.Lock()
         self._cv = threading.Condition(self._lock)
         self._stop = threading.Event()
@@ -262,10 +275,13 @@ class JobRunner:
         unfinished, and to `awaiting_cut` (not queued) when the user never started it with ranges."""
         with self._lock:
             self._cancel.discard((dataset_id, video_id))
-        step = self._next_step(dataset_id, video_id)
+        v = self._video(dataset_id, video_id)
+        step = self._next_step(dataset_id, video_id, v)
+        if v is not None and v.get("origin") == "elevenlabs" and step == "generate":
+            self.resume_batch(dataset_id, video_id, None)
+            return
         if step != FINALIZE:
             self.store.mark_stage(dataset_id, video_id, step, False)
-        v = self._video(dataset_id, video_id)
         studio = v is not None and v.get("origin") == "studio"
         if studio and step == "cut" and v.get("cuts") is None:
             self.store.update_video(dataset_id, video_id, status="awaiting_cut", error=None)
@@ -329,8 +345,10 @@ class JobRunner:
             active = list(self._active)
         return not any(self._schedulable(ds, v) for ds in active for v in self.store.list_videos(ds))
 
-    def _next_step(self, ds: str, vid: str) -> str:
-        for s in STAGES:
+    def _next_step(self, ds: str, vid: str, video: dict | None = None) -> str:
+        """The video's first unfinished stage (in its origin's stage list), or FINALIZE."""
+        video = video or self._video(ds, vid) or {}
+        for s in stages_of(video):
             if not self.store.stage_done(ds, vid, s):
                 return s
         return FINALIZE
@@ -341,7 +359,7 @@ class JobRunner:
         for ds in sorted(self._active):
             for v in self.store.list_videos(ds):
                 if (ds, v["id"]) not in self._inflight and self._schedulable(ds, v):
-                    out.append((ds, v["id"], self._next_step(ds, v["id"])))
+                    out.append((ds, v["id"], self._next_step(ds, v["id"], v)))
         return out
 
     def _kick(self) -> None:
@@ -460,6 +478,14 @@ class JobRunner:
                 self._publish(type="stage_done", dataset_id=ds, video_id=vid, stage=step)
                 if step == "download":
                     self._after_download(ds, vid)
+                elif step == "parse":
+                    self._after_parse(ds, vid)
+        except BatchPaused as e:  # an ElevenLabs batch stops without failing; no stage mark
+            if self._cancelled(ds, vid):
+                self._publish(type="stage_cancelled", dataset_id=ds, video_id=vid, stage=step)
+            elif self._status(ds, vid) not in ("skipped", None):
+                self.store.update_video(ds, vid, status="paused", pause_reason=e.reason)
+                self._publish(type="paused", dataset_id=ds, video_id=vid, stage=step, reason=e.reason)
         except Exception as e:
             if self._cancelled(ds, vid):  # stopped by the user: not a failure, whatever the stage raised
                 self._publish(type="stage_cancelled", dataset_id=ds, video_id=vid, stage=step)
@@ -524,7 +550,7 @@ class JobRunner:
             pass  # a closed event loop must not fail a stage
 
     def _progress(self, ds: str, vid: str, stage: str, **extra: Any) -> Callable[[int, int], None]:
-        def cb(done: int, total: int) -> None:
+        def cb(done: int, total: int, **more: Any) -> None:
             if self._cancelled(ds, vid):
                 raise StageCancelled()
             eta = None
@@ -532,7 +558,7 @@ class JobRunner:
             if t0 is not None and done > 0 and total > done:
                 eta = (time.monotonic() - t0) / done * (total - done)
             self._publish(type="progress", dataset_id=ds, video_id=vid, stage=stage,
-                          done=done, total=total, eta_s=eta, **extra)
+                          done=done, total=total, eta_s=eta, **extra, **more)
         return cb
 
     def _vocals(self, ds: str, vid: str) -> Path:
@@ -808,6 +834,10 @@ class JobRunner:
             cb(i, len(clips))
 
     def _finalize(self, ds: str, vid: str) -> None:
+        v = self._video(ds, vid)
+        if v is not None and v.get("origin") == "elevenlabs":
+            self._finalize_batch(ds, vid)
+            return
         clips = self.store.clips(ds, video_id=vid)
         live = [c for c in clips if c["status"] != "dropped"]
         kept_s = sum(c["end_s"] - c["start_s"] for c in live)
