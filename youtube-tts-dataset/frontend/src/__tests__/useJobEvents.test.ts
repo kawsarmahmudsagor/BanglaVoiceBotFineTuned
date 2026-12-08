@@ -164,3 +164,13 @@ test("a paused event pauses an ElevenLabs batch without failing it, and stage_do
   expect(paused.status).toBe("paused");
   expect(paused.error).toBe(null);
 });
+
+test("a generate progress event keeps the credits used", () => {
+  const batch = toVideoState({
+    dataset_id: "d1", id: "b1", url: "", title: "t", duration_s: 0, license: null, status: "running", error: null, warning: null,
+    kept: 0, dropped: 0, channel: null, upload_date: null,
+    stages: { parse: true, generate: false, prepare: false, check: false, transliterate: false },
+  } as unknown as VideoDetail);
+  const [v] = applyEvent([batch], { type: "progress", dataset_id: "d1", video_id: "b1", stage: "generate", done: 3, total: 9, chars_used: 120 });
+  expect(v.progress.generate).toEqual({ done: 3, total: 9, chars_used: 120 });
+});

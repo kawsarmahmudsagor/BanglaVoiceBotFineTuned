@@ -353,7 +353,7 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
                   <button type="button" className={`rtile${c.status ? ` rtile--${c.status}` : ""}`} data-clip={c.id}
                     aria-current={current.id === c.id} onClick={() => open(c.id)}>
                     <span className="rtile__top">
-                      <span className="num rtile__time">{`${formatOrig(c.orig_start_s)}–${formatOrig(c.orig_end_s)}`}</span>
+                      <span className="num rtile__time">{c.text_src != null ? `Line ${c.idx + 1}` : `${formatOrig(c.orig_start_s)}–${formatOrig(c.orig_end_s)}`}</span>
                       {c.text_pick && (
                         <span className={`rtile__model rtile__model--${c.text_pick}`}>
                           <span className="visually-hidden">Model </span>

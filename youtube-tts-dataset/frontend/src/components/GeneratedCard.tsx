@@ -205,9 +205,9 @@ export function GeneratedCard({ clip, datasetId, onApprove, onReject, onChanged 
         <div className="rcard__title">
           <h2 id={titleId}>
             Line {clip.idx + 1}
-            {clip.conv && <span className="rcard__time num"> {clip.conv}</span>}
+            {clip.conv && <span className="rcard__conv"> {clip.conv}</span>}
           </h2>
-          {!failed && <span className="num">{formatDuration(span.end - span.start)}</span>}
+          {!failed && <span className="num rcard__dur">{formatDuration(span.end - span.start)}</span>}
         </div>
         <div className="rcard__tags">
           {flag && <span className={`pill pill--flag-${flag}`}>{FLAG_BADGE[flag]}</span>}
@@ -285,16 +285,18 @@ export function GeneratedCard({ clip, datasetId, onApprove, onReject, onChanged 
 
       {takes.length > 0 && (
         <div className="rcard__takes">
-          <button type="button" className="btn btn--ghost btn--small" aria-label="Previous take"
-            disabled={viewed === 0} onClick={() => setViewed(viewed - 1)}>
-            <Icon name="chevronLeft" size={16} />
-          </button>
-          <span className="num">Take {viewed + 1} of {takes.length}</span>
-          <button type="button" className="btn btn--ghost btn--small" aria-label="Next take"
-            disabled={viewed === takes.length - 1} onClick={() => setViewed(viewed + 1)}>
-            <Icon name="chevronRight" size={16} />
-          </button>
-          {view?.cer != null && <span className="muted num">Take CER {Math.round(view.cer * 100)}%</span>}
+          <div className="rcard__takenav">
+            <button type="button" className="btn btn--ghost btn--icon btn--small" aria-label="Previous take"
+              disabled={viewed === 0} onClick={() => setViewed(viewed - 1)}>
+              <Icon name="chevronLeft" size={16} />
+            </button>
+            <span className="rcard__take">Take {viewed + 1} of {takes.length}</span>
+            <button type="button" className="btn btn--ghost btn--icon btn--small" aria-label="Next take"
+              disabled={viewed === takes.length - 1} onClick={() => setViewed(viewed + 1)}>
+              <Icon name="chevronRight" size={16} />
+            </button>
+          </div>
+          {view?.cer != null && <span className="muted rcard__takecer">Take CER {Math.round(view.cer * 100)}%</span>}
           <button type="button" className="btn btn--small" disabled={busy || view?.chosen} onClick={() => void useTake()}>
             Use this take
           </button>
@@ -305,7 +307,7 @@ export function GeneratedCard({ clip, datasetId, onApprove, onReject, onChanged 
         <button type="button" className="btn btn--small" disabled={busy} onClick={() => void regenerate()}>
           Regenerate ({credits} credits)
         </button>
-        <label>
+        <label className="rcard__check">
           <input type="checkbox" checked={resetText} onChange={(e) => setResetText(e.target.checked)} />
           Reset text from new take
         </label>

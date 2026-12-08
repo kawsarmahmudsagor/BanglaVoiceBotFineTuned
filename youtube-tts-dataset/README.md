@@ -47,6 +47,8 @@ Open a new terminal after installing so PATH is refreshed. Optional settings go 
 | `WHISPER_FT1_PATH` | `C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1` | The earlier Whisper fine-tune `r-854260e0` (CT2 export), a model A option on the Settings page. |
 | `ELEVENLABS_API_KEYS` | empty | Comma-separated ElevenLabs API keys for the ElevenLabs STT provider, used in turn. Never commit them. |
 | `ELEVENLABS_MODEL` | `scribe_v3` | The ElevenLabs batch speech-to-text model. |
+| `ELEVENLABS_TTS_KEY` | empty | Key of the account with the cloned voice, for ElevenLabs TTS datasets. See [ElevenLabs TTS batches](docs/elevenlabs-tts.md). |
+| `ELEVENLABS_BASE_URL` | `https://api.elevenlabs.io` | Set to the fake server for credit-free checks. |
 
 The LLM host and model can also be changed on the Settings page ("Test connection" checks them).
 

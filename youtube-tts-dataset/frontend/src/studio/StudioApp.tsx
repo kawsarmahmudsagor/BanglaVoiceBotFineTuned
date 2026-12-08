@@ -379,7 +379,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
             onRetry={() => void act(() => retryVideo(dataset.id, id))}
           />
         )}
-        {step === "review" && current.tts?.pilot && (
+        {step === "review" && current.tts?.pilot && rows.find((r) => r.id === current.tts?.parent)?.status === "awaiting_cut" && (
           <SheetImport datasetId={dataset.id} video={current} onUploaded={() => {}} onStarted={(id) => void openBatch(id)} />
         )}
         {step === "review" && (

@@ -540,11 +540,23 @@ test("a done pilot offers Generate all with these settings above the review", as
   vi.mocked(api.getVideoClips).mockResolvedValue([]);
   vi.mocked(api.startBatch).mockResolvedValue({ video_id: "b1", credit_cap: 500 });
   vi.mocked(api.listStudioVideos).mockResolvedValue([
+    sheet({ status: "awaiting_cut" }),
     sheet({ id: "p1", status: "done", tts: { ...sheet().tts!, pilot: true, parent: "b1", credit_cap: 300 } }),
   ]);
   renderEl();
   fireEvent.click(await screen.findByRole("button", { name: "Generate all with these settings" }));
   await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 300, stability: 0.5, pilot: false }));
+});
+
+test("a pilot whose sheet already started does not offer Generate all again", async () => {
+  vi.mocked(api.getVideoClips).mockResolvedValue([]);
+  vi.mocked(api.listStudioVideos).mockResolvedValue([
+    sheet({ status: "paused", stages: { parse: true } as StudioVideo["stages"], tts: { ...sheet().tts!, pause_reason: "credits" } }),
+    sheet({ id: "p1", status: "done", stages: { parse: true, generate: true } as StudioVideo["stages"], tts: { ...sheet().tts!, pilot: true, parent: "b1", credit_cap: 300 } }),
+  ]);
+  const { container } = renderEl();
+  await waitFor(() => expect(currentStep(container)).toBe("3Review"));
+  expect(screen.queryByRole("button", { name: "Generate all with these settings" })).toBeNull();
 });
 
 test("the sheet rail adds a sheet through the import panel", async () => {

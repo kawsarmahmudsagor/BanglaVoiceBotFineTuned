@@ -29,7 +29,10 @@ export function applyEvent(videos: VideoState[], e: JobEvent): VideoState[] {
           ...v,
           status: v.status === "queued" ? "running" : v.status,
           currentStage: e.stage,
-          progress: { ...v.progress, [e.stage]: { done: e.done ?? 0, total: e.total ?? 0 } },
+          progress: {
+            ...v.progress,
+            [e.stage]: { done: e.done ?? 0, total: e.total ?? 0, ...(e.chars_used != null ? { chars_used: e.chars_used } : {}) },
+          },
           eta_s: e.eta_s ?? null,
           stt: e.source ? nextStt(v.stt, e.source) : v.stt,
         };

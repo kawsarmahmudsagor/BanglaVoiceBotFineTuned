@@ -376,12 +376,16 @@ export interface JobEvent {
   error?: string;
   /** "paused" event: why the batch stopped ("cap", "credits" or "key"). */
   reason?: string;
+  /** generate progress: credits used so far. */
+  chars_used?: number;
   summary?: Record<string, unknown>;
 }
 
 export interface StageProgress {
   done: number;
   total: number;
+  /** Generate progress of an ElevenLabs batch: credits used so far. */
+  chars_used?: number;
 }
 
 /** A video in the Jobs table: the REST snapshot plus live progress from events. */

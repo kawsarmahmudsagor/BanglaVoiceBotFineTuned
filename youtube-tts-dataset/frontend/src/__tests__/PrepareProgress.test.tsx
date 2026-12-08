@@ -171,3 +171,19 @@ test("a running batch shows Stop and no cap editor", () => {
   expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   expect(screen.queryByLabelText("Credit cap")).toBeNull();
 });
+
+test("while a batch runs, the stats and the Generate bar follow live progress and its credits", () => {
+  renderEl(generating({ progress: { generate: { done: 30, total: 40, chars_used: 400 } } }), tts());
+  const stats = within(screen.getByTestId("prepare-stats"));
+  expect(stats.getByText("30/40")).toBeTruthy();
+  expect(stats.getByText("400")).toBeTruthy();
+  expect(screen.getByText("30 / 40 lines · 400 / 500 credits")).toBeTruthy();
+});
+
+test("a paused batch shows its stored counts, not stale live progress", () => {
+  renderEl(generating({ status: "paused", progress: { generate: { done: 5, total: 40, chars_used: 60 } } }), tts({ pause_reason: "credits" }));
+  const stats = within(screen.getByTestId("prepare-stats"));
+  expect(stats.getByText("10/40")).toBeTruthy();
+  expect(stats.getByText("120")).toBeTruthy();
+  expect(screen.getByText("10 / 40 lines · 120 / 500 credits")).toBeTruthy();
+});

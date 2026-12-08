@@ -75,18 +75,20 @@ function SheetUpload({ datasetId, onUploaded }: { datasetId: string; onUploaded:
   }
 
   return (
-    <div className="import sheet-import">
+    <div className="import sheet-import sheet-import--upload">
       <h3 className="stage__title">Import a script sheet</h3>
-      <fieldset className="sheet-import__side">
+      <fieldset className="seg sheet-import__side">
         <legend>Side to generate</legend>
-        <label>
-          <input type="radio" name="sheet-side" checked={side === "seller"} onChange={() => setSide("seller")} />
-          Seller (বিক্রেতা)
-        </label>
-        <label>
-          <input type="radio" name="sheet-side" checked={side === "customer"} onChange={() => setSide("customer")} />
-          Customer
-        </label>
+        <div className="seg__options">
+          <label>
+            <input type="radio" name="sheet-side" checked={side === "seller"} onChange={() => setSide("seller")} />
+            Seller (বিক্রেতা)
+          </label>
+          <label>
+            <input type="radio" name="sheet-side" checked={side === "customer"} onChange={() => setSide("customer")} />
+            Customer
+          </label>
+        </div>
       </fieldset>
       <div
         className={dragOver ? "dropzone dropzone--over" : "dropzone"}
@@ -208,71 +210,89 @@ function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: 
     }
   }
 
+  const n = (x: number) => x.toLocaleString("en-US");
+  const covered = plan.chars > 0 ? Math.min(1, cap / plan.chars) : 0;
+
   return (
     <div className="import sheet-import">
-      <table className="sheet-import__table">
-        <thead>
-          <tr>
-            <th scope="col">Sheet</th>
-            <th scope="col">Lines</th>
-            <th scope="col">Characters</th>
-            <th scope="col">Duplicates</th>
-            <th scope="col">Cut off</th>
-          </tr>
-        </thead>
-        <tbody>
-          {plan.conversations.map((c) => (
-            <tr key={c.conv}>
-              <th scope="row">{c.conv}</th>
-              <td className="num">{c.lines}</td>
-              <td className="num">{c.chars}</td>
-              <td className="num">{c.dup}</td>
-              <td className="num">{c.cut}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="num">{`${plan.lines} lines · ${plan.chars} characters planned`}</p>
-      {sub && <p className="muted num">{`Credits left: ${sub.remaining}${resets ? ` · resets ${resets}` : ""}`}</p>}
+      <div className="sheet-plan">
+        <div className="table-wrap">
+          <table className="table table--compact sheet-import__table">
+            <thead>
+              <tr>
+                <th scope="col">Sheet</th>
+                <th scope="col">Lines</th>
+                <th scope="col">Characters</th>
+                <th scope="col">Duplicates</th>
+                <th scope="col">Cut off</th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.conversations.map((c) => (
+                <tr key={c.conv}>
+                  <th scope="row">{c.conv}</th>
+                  <td className="num">{n(c.lines)}</td>
+                  <td className="num">{n(c.chars)}</td>
+                  <td className={c.dup ? "num" : "num sheet-plan__zero"}>{c.dup}</td>
+                  <td className={c.cut ? "num" : "num sheet-plan__zero"}>{c.cut}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
-      <div className="field">
-        <label htmlFor="sheet-cap">Credit cap</label>
-        <input
-          id="sheet-cap"
-          type="number"
-          className="input num"
-          min={0}
-          max={max ?? undefined}
-          value={capText ?? String(cap)}
-          onChange={(e) => editCap(e.target.value)}
-        />
-      </div>
-      {plan.chars > cap && <p className="notice">{`Generation stops after about ${stopsAfter} lines.`}</p>}
+        <div className="sheet-plan__cost">
+          <p className="sheet-plan__total">{`${n(plan.lines)} lines · ${n(plan.chars)} characters planned`}</p>
+          {sub && <p className="sheet-plan__left muted">{`Credits left: ${n(sub.remaining)}${resets ? ` · resets ${resets}` : ""}`}</p>}
 
-      <fieldset className="sheet-import__stability">
-        <legend>Stability</legend>
-        {STABILITY.map((s) => (
-          <label key={s.label}>
-            <input type="radio" name="sheet-stability" checked={stability === s.value} onChange={() => setStability(s.value)} />
-            {s.label}
-          </label>
-        ))}
-      </fieldset>
+          <div className="field sheet-plan__cap">
+            <label htmlFor="sheet-cap">Credit cap</label>
+            <input
+              id="sheet-cap"
+              type="number"
+              className="input num"
+              min={0}
+              max={max ?? undefined}
+              value={capText ?? String(cap)}
+              onChange={(e) => editCap(e.target.value)}
+            />
+            <div className={plan.chars > cap ? "capmeter capmeter--short" : "capmeter"} aria-hidden="true">
+              <span className="capmeter__fill" style={{ width: `${Math.round(covered * 100)}%` }} />
+            </div>
+          </div>
+          {plan.chars > cap && <p className="notice">{`Generation stops after about ${stopsAfter} lines.`}</p>}
 
-      {error && (
-        <p className="notice notice--error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="sheet-import__actions">
-        {plan.pilot && (
-          <button type="button" className="btn" disabled={busy || cap <= 0} onClick={() => void start(true)}>
-            {`Generate pilot (${plan.pilot.chars} credits)`}
-          </button>
-        )}
-        <button type="button" className="btn btn--primary" disabled={busy || cap <= 0} onClick={() => void start(false)}>
-          {`Generate all (${plan.chars} credits)`}
-        </button>
+          <fieldset className="seg sheet-import__stability">
+            <legend>Stability</legend>
+            <div className="seg__options">
+              {STABILITY.map((s) => (
+                <label key={s.label}>
+                  <input type="radio" name="sheet-stability" checked={stability === s.value} onChange={() => setStability(s.value)} />
+                  {s.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          {error && (
+            <p className="notice notice--error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="sheet-plan__actions">
+            <button type="button" className="btn btn--primary" disabled={busy || cap <= 0} onClick={() => void start(false)}>
+              {`Generate all (${n(plan.chars)} credits)`}
+            </button>
+            {plan.pilot && (
+              <>
+                <button type="button" className="btn" disabled={busy || cap <= 0} onClick={() => void start(true)}>
+                  {`Generate pilot (${n(plan.pilot.chars)} credits)`}
+                </button>
+                <p className="field__hint">{`The pilot generates the first sheet only (${plan.pilot.conv}, ${plan.pilot.lines} lines), so you can listen before spending the rest.`}</p>
+              </>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

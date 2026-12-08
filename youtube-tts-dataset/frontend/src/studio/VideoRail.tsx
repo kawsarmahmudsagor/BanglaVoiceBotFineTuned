@@ -137,7 +137,7 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
                         {lines && <Icon name="sheet" size={14} />} {r.title || r.id}
                       </span>
                       <span className="studio__meta">
-                        <span className={`pill pill--${r.status}`}>{STATUS_TEXT[r.status]}</span>
+                        <span className={`pill pill--${r.status}`}>{sheets && r.status === "awaiting_cut" ? "Ready to generate" : STATUS_TEXT[r.status]}</span>
                         {lines ? (
                           <span className="studio__count num muted">{`${lines.done} / ${lines.total} lines`}</span>
                         ) : (

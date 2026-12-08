@@ -63,10 +63,10 @@ function clipTicks(kept: number, dropped: number): { kept: number; dropped: numb
 }
 
 /** The Generate sub-bar text: lines done of total, and the credits used of the cap. */
-function generateMeasure(v: VideoState, tts: TtsBatch): string {
+function generateMeasure(v: VideoState, tts: TtsBatch, credits: number): string {
   const p = v.progress.generate;
   const lines = `${p?.done ?? tts.lines.done} / ${p?.total ?? tts.lines.total} lines`;
-  return `${lines} · ${tts.chars_used}${tts.credit_cap != null ? ` / ${tts.credit_cap}` : ""} credits`;
+  return `${lines} · ${credits}${tts.credit_cap != null ? ` / ${tts.credit_cap}` : ""} credits`;
 }
 
 function Ring({ pct, tone }: { pct: number; tone: string }) {
@@ -102,15 +102,18 @@ function Ring({ pct, tone }: { pct: number; tone: string }) {
 
 /** The Prepare step: overall ring, live stats, the six-step pipeline and the clip strip. */
 export function PrepareProgress({ video: shown, onRetry, onStop, busy = false, steps = PROGRESS_STEPS, tts = null, onResume }: Props) {
-  // a batch's own line counts draw the Generate bar until live progress arrives
+  // live Generate progress is fresher while the batch runs; once it stops, the batch's stored counts are the truth
+  const live = shown.status === "running" || shown.status === "queued";
+  const liveGen = live ? shown.progress.generate : undefined;
   const v: VideoState =
-    tts && tts.lines.total > 0 && !shown.progress.generate
+    tts && tts.lines.total > 0 && !liveGen
       ? { ...shown, progress: { ...shown.progress, generate: { done: tts.lines.done, total: tts.lines.total } } }
       : shown;
+  const credits = liveGen?.chars_used ?? tts?.chars_used ?? 0;
+  const gen = v.progress.generate;
   const [capText, setCapText] = useState(String(tts?.credit_cap ?? ""));
   useEffect(() => setCapText(String(tts?.credit_cap ?? "")), [tts?.credit_cap]);
   const pct = overallPercent(v, steps);
-  const live = v.status === "running" || v.status === "queued";
   const tenant = v.status === "running" ? gpuTenant(v.currentStage, v) : null;
   const pieces = v.progress.transcribe_a?.total || v.progress.transcribe_b?.total || null;
   const eta = v.status === "running" && v.eta_s != null ? formatDuration(v.eta_s) : null;
@@ -142,7 +145,7 @@ export function PrepareProgress({ video: shown, onRetry, onStop, busy = false, s
               <>
                 <div>
                   <dt>Lines</dt>
-                  <dd className="num">{tts.lines.done}/{tts.lines.total}</dd>
+                  <dd className="num">{gen?.done ?? tts.lines.done}/{gen?.total ?? tts.lines.total}</dd>
                 </div>
                 <div>
                   <dt>Failed</dt>
@@ -150,7 +153,7 @@ export function PrepareProgress({ video: shown, onRetry, onStop, busy = false, s
                 </div>
                 <div>
                   <dt>Credits</dt>
-                  <dd className="num">{tts.chars_used}</dd>
+                  <dd className="num">{credits}</dd>
                 </div>
               </>
             ) : (
@@ -176,22 +179,6 @@ export function PrepareProgress({ video: shown, onRetry, onStop, busy = false, s
           </dl>
         </div>
       </div>
-
-      {v.status === "paused" && tts && (
-        <div className="notice prep__paused" role="status">
-          <p>{PAUSE_TEXT[tts.pause_reason ?? ""] ?? "The batch is paused."}</p>
-          <label className="prep__cap">
-            <span>Credit cap</span>
-            <input
-              type="number"
-              className="input num"
-              min={1}
-              value={capText}
-              onChange={(e) => setCapText(e.target.value)}
-            />
-          </label>
-        </div>
-      )}
 
       {v.status === "failed" && !errorInStep && (
         <p className="notice notice--error" role="alert">
@@ -229,7 +216,7 @@ export function PrepareProgress({ video: shown, onRetry, onStop, busy = false, s
                     {visibleStages(v, st.key, steps).map((s) => {
                       const sp = Math.round(stageFraction(v, s) * 100);
                       const model = s === "transcribe_a" ? "model-a" : s === "transcribe_b" ? "model-b" : null;
-                      const measure = s === "generate" && tts ? generateMeasure(v, tts) : stageMeasure(v, s);
+                      const measure = s === "generate" && tts ? generateMeasure(v, tts, credits) : stageMeasure(v, s);
                       return (
                         <div key={s} className={model ? `sub sub--${model}` : "sub"}>
                           <span className="sub__label">{subLabel(v, s)}</span>
@@ -283,6 +270,21 @@ export function PrepareProgress({ video: shown, onRetry, onStop, busy = false, s
             <p className="clipstrip__empty muted">Clips show up here once they are built.</p>
           )}
         </div>
+        )}
+        {v.status === "paused" && tts && (
+          <div className="notice prep__paused" role="status">
+            <p>{PAUSE_TEXT[tts.pause_reason ?? ""] ?? "The batch is paused."}</p>
+            <label className="prep__cap">
+              <span>Credit cap</span>
+              <input
+                type="number"
+                className="input num"
+                min={1}
+                value={capText}
+                onChange={(e) => setCapText(e.target.value)}
+              />
+            </label>
+          </div>
         )}
         <div className="prep__actions">
           {live && (
