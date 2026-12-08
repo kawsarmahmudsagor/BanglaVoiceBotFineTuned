@@ -19,7 +19,9 @@ export interface CatalogEntry { slug: string; kind: "stt" | "tts"; role: "final"
   /** Display name: base models "Base · …"; runs their MLOps name then "(r-…)". Absent on an older server. */
   label?: string | null }
 /** seconds: clip length (null until a docs clip downloads); warning: set for an F5 clip over 12 s (F5 garbles it). */
-export interface TtsRef { id: string; label: string; seconds?: number | null; warning?: string | null }
+export interface TtsRef { id: string; label: string; seconds?: number | null; warning?: string | null;
+  /** "model": a voice the run ships (Chatterbox voices/<speaker>.pt), shown as Voice; "clip": a reference clip. */
+  kind?: "model" | "clip" }
 /** v2 fields (stt_final … llm_vram_mb) are absent when the server runs without a model catalog. */
 export interface ServerConfig { llm_backend: "transformers" | "llamacpp"; audio_io: "browser" | "server"; model_label: string;
   voices: string[]; output_format: OutputFormat | null; defaults: Defaults;

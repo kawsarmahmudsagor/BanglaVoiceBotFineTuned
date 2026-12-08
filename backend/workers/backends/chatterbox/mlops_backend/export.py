@@ -1,5 +1,6 @@
 """Chatterbox export: `chatterbox-dir` = the model files of final/ + the train refs/, checked against the base T3 keys
-and loaded once with the kit (the playground's loader) before it is listed."""
+and loaded once with the kit (the playground's loader) before it is listed; that load also writes the built-in voices
+(voices/<speaker>.pt, mlops_backend.voices)."""
 from __future__ import annotations
 
 import json
@@ -13,6 +14,7 @@ from app.core.contract import RunConfig, RunDir
 
 from .code import base_dir, import_kit
 from .files import link_or_copy
+from .voices import write_voices
 from .train import MODEL_FILES, T3_FILE, prepared_dir
 
 SERVE_WITH = "chatterbox"
@@ -43,7 +45,9 @@ def _require_final(rd: RunDir) -> Path:
 
 
 def _default_loader(out: Path) -> None:
-    import_kit().ChatterboxTTS.from_local(out, device="cpu")
+    """Load the export once with the kit (proves it loads), then write its built-in voices from refs/."""
+    model = import_kit().ChatterboxTTS.from_local(out, device="cpu")
+    write_voices(model, out)
 
 
 def chatterbox_exporters(rd: RunDir, cfg: RunConfig, loader=None) -> dict:

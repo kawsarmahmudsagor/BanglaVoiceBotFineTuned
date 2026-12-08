@@ -1,3 +1,4 @@
+from pathlib import Path
 from dataclasses import replace
 """Task 5: Bangla TTS through the tts-playground workers. A fake WorkerClient stands in for the worker process."""
 import threading, time
@@ -144,7 +145,7 @@ def test_refs_own_clip_first_and_builtin_for_chatterbox(tmp_path):
     assert refs[0]["id"] == str(tmp_path / run.slug / "export" / "model" / "refs" / "spk1.wav")
     assert refs[0]["text"] == "আমি ভাত খাই।" and "spk1" in refs[0]["label"]
     assert any(r["id"] == "builtin" for r in refs)
-    assert {"id", "label", "wav", "text", "seconds", "warning"} == set(refs[0])
+    assert {"id", "label", "wav", "text", "seconds", "warning", "kind"} == set(refs[0]) and refs[0]["kind"] == "clip"
     base = list_refs(BASE_CB, [BASE_CB, run])
     assert base[0]["id"] == "builtin" and base[-1]["id"] == refs[0]["id"]   # base: docs voices, then the runs' clips
     f5 = list_refs(run_entry(tmp_path, family="f5", run="r-00000003"), [])
@@ -536,3 +537,28 @@ def test_switch_stops_old_worker_and_drops_its_audio(tmp_path):
     assert PCM[:2] in heard and LATE[:2] not in heard                # nothing from the old worker after the switch
     assert old.engine.take_crash() is None                           # closing it is not a crash
     assert new.engine is not old.engine and new.tts_ref == list_refs(run, [])[0]["id"]
+
+
+# ---- built-in voices (Chatterbox voices/<speaker>.pt) ---------------------------------------------------------------
+
+def _with_voices(tmp_path, *names):
+    run = run_entry(tmp_path, family="chatterbox", run="r-00000009")
+    (Path(run.model) / "voices").mkdir()
+    for n in names:
+        (Path(run.model) / "voices" / f"{n}.pt").write_bytes(b"c")
+    return run
+
+
+def test_model_voices_come_first_with_kind(tmp_path):
+    run = _with_voices(tmp_path, "Sonya", "spk1")
+    refs = list_refs(run, [BASE_CB, run])
+    assert [(r["label"], r["kind"]) for r in refs[:3]] == [
+        ("Model voice · Sonya", "model"), ("Model voice · spk1", "model"), (refs[2]["label"], "clip")]
+    assert refs[0]["id"].endswith("voices/Sonya.pt") or refs[0]["id"].endswith("voices\Sonya.pt")
+    assert all(r["kind"] == "clip" for r in list_refs(run_entry(tmp_path, family="f5", run="r-0000000a"), []))
+
+
+def test_tts_ref_names_the_model_voice_over_the_clip(tmp_path):
+    from voicebot.bn.tts_worker import startup_refs
+    run = _with_voices(tmp_path, "spk1")
+    assert Path(startup_refs(run, "spk1")[0].wav).suffix == ".pt"
