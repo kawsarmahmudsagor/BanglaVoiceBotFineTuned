@@ -17,7 +17,8 @@ The data teaches the user's IndicF5 / Chatterbox models **prosody and intonation
 | 2 | The neighbouring turn (the customer line before a seller line) is sent as **context and not spoken**. |
 | 3 | Input is the source **`.xlsx`** (one sheet per conversation, header `ক্রেতা` / `বিক্রেতা`). `kreta.txt` / `bikreta.txt` are blocks of 3–5 lines that cross conversation boundaries, so they are not used. |
 | 4 | **Seller side** (বিক্রেতা) by default. A customer side can be picked per batch. |
-| 5 | First input: `TTS-elevenlabs-data/ecommerce_seller_variety_25k.xlsx`. It has 30 conversations, 393 seller lines and 24,749 characters (≤ 25k credits), with customer lines kept as context. |
+| 4b | **One prosody-first dataset** (`lina`) fed by two sheets, as two batches (§1.1). It is not two datasets, and not whole conversations. |
+| 5 | Inputs: `TTS-elevenlabs-data/lina_prosody_from_conversations_17k.xlsx` and `TTS-elevenlabs-data/lina_prosody_written_9k.xlsx` (§1.1). The earlier `ecommerce_seller_variety_25k.xlsx` (whole conversations) is superseded. |
 | 6 | Account: Starter, 30,018 credits/month (29,947 left on 2026-12-08), resets 2027-01-08. The key is `ELEVENLABS_TTS_KEY` in `youtube-tts-dataset/.env`. It was removed from `ELEVENLABS_API_KEYS`, which now holds 6 Scribe keys, so Scribe never spends TTS credits. |
 | 7 | A Scribe mismatch **only flags the clip for review**. It never regenerates automatically. |
 | 8 | The dataset text (`text_final`) is in **Bangla script**: Latin words are rewritten by the existing translit LLM step. ElevenLabs gets the line as written. |
@@ -25,6 +26,18 @@ The data teaches the user's IndicF5 / Chatterbox models **prosody and intonation
 | 10 | A **new dataset kind** `elevenlabs` holds only generated batches. It is never mixed with YouTube videos. |
 | 11 | **Approach 1:** a generated batch is a row in `videos` with its own stage list. Review, stats and export are reused. |
 | 12 | **No ElevenLabs credits are spent on tests or checks** (TTS or Scribe, any key) unless the user explicitly asks. Free GETs (voices, subscription) are allowed. |
+
+### 1.1 Input sheets and credit plan (decided 2026-12-08)
+
+The dataset is **prosody-first**. Lines are chosen for the intonation pattern they teach, not for whole conversations, so each credit buys as much variety as possible.
+
+| Sheet | Lines | Chars (≈ credits) | Content |
+|---|---|---|---|
+| `lina_prosody_from_conversations_17k.xlsx` | 282 | 16,984 | Real seller lines from 219 of the 500 source conversations. One sheet per pattern: questions (all 21 that exist), apology (all 24), confirming back, thanks and closing, conditionals, contrast, exclamations, lists, prices and totals, long, short replies, statements. Each row keeps its real customer line as context. Stock phrases and duplicates are excluded, and at most 3 lines come from any one conversation. |
+| `lina_prosody_written_9k.xlsx` | 280 | 8,876 | Lines written for patterns the conversations lack: yes/no questions 45, wh-questions 35, confirming back 40, statement-vs-question pairs 26 (52 lines), choice questions 28, emphasis/correction 25, apology/empathy 30, polite requests 25. Each row has a short customer prompt as context. The user reviews it before generating. |
+| Reserve | — | ~4,000 | Pilot (~800) plus regenerating flagged clips. |
+
+The total planned is 25,860 against 29,947 left. Both sheets use the same `ক্রেতা` / `বিক্রেতা` header, plus a third `source` column (source file, or `written`) that the parser ignores. Each sheet becomes one batch with its own credit cap: 17,000 and 9,000.
 
 ## 2. Data model (additive migration)
 
@@ -209,7 +222,7 @@ All HTTP is faked with `httpx.MockTransport` in the backend and mocked fetch in 
 
 **Backend (pytest)**
 - **eltts:** each status in §3, retries, out-of-credits / key exceptions, context-field fallback, `pcm_24000` → mp3 fallback, cost header vs length, key redaction.
-- **parse:** a small fixture `.xlsx` built in the test (two sheets, duplicates, `.`→`।`, `৬.৫` kept, a `�` line, a wrong header). An optional test on `TTS-elevenlabs-data/ecommerce_seller_variety_25k.xlsx` expects 30 sheets / 393 lines / 24,749 chars and is skipped when the file is absent.
+- **parse:** a small fixture `.xlsx` built in the test (two sheets, duplicates, `.`→`।`, `৬.৫` kept, a `�` line, a wrong header). Optional tests on the two §1.1 sheets expect 12 sheets / 282 lines / 16,984 chars and 9 sheets / 280 lines / 8,876 chars, and are skipped when the files are absent.
 - **prepare:** synthetic tones with silence: leading trim, an exact 0.3 s tail, < 1 s dropped.
 - **check:** CER normalization, the 0.15 flag, not_checked when Scribe is exhausted.
 - **runner:** an ElevenLabs batch follows `ELEVENLABS_STAGES` and YouTube follows `STAGES`; cap pause and resume at the right line; out-of-credits pause; transliterate on the LLM thread.
