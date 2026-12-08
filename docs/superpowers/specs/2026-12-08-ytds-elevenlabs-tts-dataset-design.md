@@ -100,7 +100,7 @@ The client uses only `ELEVENLABS_TTS_KEY`. It reuses the Scribe client's `_detai
      - Trim and collapse whitespace.
      - A sentence-final Latin `.` after Bangla or Latin text becomes `।`. Decimals like `৬.৫` and abbreviations like `R/A` are left alone.
      - If a line has no final `।?!`, `।` is added.
-   - Lines containing `�` or ending without a sentence word, e.g. a dangling conjunction, are marked `skipped_cut`.
+   - Lines containing the replacement character `�` (U+FFFD, text lost in an export) are marked `skipped_cut`. No other heuristic is applied.
    - **Duplicates:** a line whose normalized text is already in this dataset (any batch, with `gen_state = done`) is `skipped_dup`, and so is a repeat earlier in the same batch.
    - The planned characters (lines still `pending`) are saved on the batch for the preview.
 2. **generate** (network)
