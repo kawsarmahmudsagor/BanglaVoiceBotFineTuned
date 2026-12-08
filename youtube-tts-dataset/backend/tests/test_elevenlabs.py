@@ -207,3 +207,16 @@ def test_chunk_log_line_names_chunk_and_key(tmp_path, caplog):
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("ElevenLabs chunk")]
     assert lines == ["ElevenLabs chunk 1/2 done (key 2 of 2)", "ElevenLabs chunk 2/2 done (key 2 of 2)"]
     assert not any("k1" in r.getMessage() or "k2" in r.getMessage().split("(")[0] for r in caplog.records)
+
+
+def test_client_uses_base_url():
+    urls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        urls.append(str(req.url))
+        return httpx.Response(200, json=OK)
+
+    c = ElevenLabsClient(["k1"], transport=httpx.MockTransport(handler), sleep=lambda s: None,
+                         base_url="http://fake")
+    c.transcribe(b"flac")
+    assert urls == ["http://fake/v1/speech-to-text"]

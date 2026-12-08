@@ -370,3 +370,63 @@ def test_pieces_gain_words(store):
                                     {"idx": 1, "range_idx": 0, "start_s": 1.0, "end_s": 2.0}])
     got = store.pieces(ds, "v1")
     assert got[0]["words"] == words and got[1]["words"] is None  # JSON in, list out
+
+
+def test_migration_adds_tts_schema_to_old_db(tmp_path):
+    import sqlite3
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(str(path))
+    db.executescript(
+        "CREATE TABLE datasets(id TEXT PRIMARY KEY, name TEXT UNIQUE, speaker TEXT, created REAL);"
+        "CREATE TABLE videos(dataset_id TEXT, id TEXT, url TEXT, title TEXT, channel TEXT, upload_date TEXT,"
+        " duration_s REAL, license TEXT, status TEXT DEFAULT 'queued', error TEXT, warning TEXT,"
+        " origin TEXT, source TEXT, cuts TEXT, media TEXT, model_a TEXT, model_b TEXT, removed TEXT,"
+        " PRIMARY KEY(dataset_id, id));"
+        "INSERT INTO datasets VALUES('d1','old','spk',1.0);"
+        "INSERT INTO videos(dataset_id, id, url) VALUES('d1','v1','u');"
+    )
+    db.commit()
+    db.close()
+    s = Store(path)
+    assert s.get_dataset("d1")["kind"] == "youtube"
+    assert s.takes("d1", "v1_0001") == []
+    s.update_video("d1", "v1", side="seller", chars_used=5)
+    v = s.list_videos("d1")[0]
+    assert (v["side"], v["chars_used"], v["pilot"]) == ("seller", 5, 0)
+
+
+def test_takes_choose_and_delete(store):
+    ds = store.create_dataset("d", "spk")
+    store.add_video(ds, "b1", "u")
+    cid = "b1_0001"
+    assert store.chosen_take(ds, cid) is None
+    assert store.add_take(ds, cid, seed=1, raw_file="a.pcm", fmt="pcm_24000", chars=10) == 1
+    assert store.add_take(ds, cid, seed=2, raw_file="b.pcm", fmt="pcm_24000", chars=10) == 2
+    assert [t["chosen"] for t in store.takes(ds, cid)] == [0, 1]
+    assert store.chosen_take(ds, cid)["take"] == 2
+    store.update_take(ds, cid, 2, wav_file="b.wav", scribe_text="x", cer=0.1)
+    assert store.chosen_take(ds, cid)["wav_file"] == "b.wav"
+    with pytest.raises(ValueError):
+        store.update_take(ds, cid, 2, seed=5)
+    assert store.choose_take(ds, cid, 1) is True
+    assert [t["chosen"] for t in store.takes(ds, cid)] == [1, 0]
+    assert store.choose_take(ds, cid, 9) is False
+    assert store.chosen_take(ds, cid)["take"] == 1
+    store.delete_video(ds, "b1")
+    assert store.takes(ds, cid) == []
+
+
+def test_create_dataset_elevenlabs_fields(store):
+    ds = store.create_dataset("el", "lina", kind="elevenlabs", voice_id="vid", voice_name="Lina", tts_model="eleven_v3")
+    d = store.get_dataset(ds)
+    assert (d["kind"], d["voice_id"], d["voice_name"], d["tts_model"]) == ("elevenlabs", "vid", "Lina", "eleven_v3")
+    d2 = store.get_dataset(store.create_dataset("yt", "spk"))
+    assert d2["kind"] == "youtube" and d2["voice_id"] is None
+
+
+def test_stages_of():
+    from ytds.pipeline import EL_STAGES, STAGES, stages_of
+    assert EL_STAGES == ("parse", "generate", "prepare", "check", "transliterate")
+    assert stages_of({"origin": "elevenlabs"}) == EL_STAGES
+    assert stages_of({"origin": "dashboard"}) == STAGES
+    assert stages_of({}) == STAGES
