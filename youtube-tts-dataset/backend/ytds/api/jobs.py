@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from ..pipeline import STAGES
+from ..pipeline import stages_of
 from ..pipeline.download import expand_urls
 from ..runner import video_dir
 
@@ -20,8 +20,12 @@ _BAD_NAME = re.compile(r'[<>:"|?*/\\\x00-\x1f]')
 class CreateDataset(BaseModel):
     name: str
     speaker: str | None = None
-    urls: str
+    urls: str = ""
     allow_empty: bool = False  # Studio: create the dataset with no videos yet
+    kind: str = "youtube"  # "youtube" or "elevenlabs" (cloned-voice TTS batches)
+    voice_id: str | None = None
+    voice_name: str | None = None
+    tts_model: str | None = None  # eleven_v3 | eleven_v4
 
 
 class AddVideos(BaseModel):
@@ -81,6 +85,24 @@ def _add(request: Request, dataset_id: str, pairs: list[tuple[str, str]], errors
     return {"dataset_id": dataset_id, "added": added, "duplicates": len(pairs) - added, "errors": errors}
 
 
+def _create_elevenlabs(body: CreateDataset, name: str, request: Request) -> dict:
+    """An ElevenLabs dataset starts empty: batches come from uploaded sheets."""
+    from .elevenlabs import require_tts_key
+    from .settings import TTS_MODELS
+
+    if body.urls.strip():
+        raise HTTPException(422, "an ElevenLabs dataset takes no URLs; upload sheets instead")
+    if not (body.voice_id or "").strip():
+        raise HTTPException(422, "voice_id is required for an ElevenLabs dataset")
+    if body.tts_model not in TTS_MODELS:
+        raise HTTPException(422, f"tts_model must be one of {', '.join(TTS_MODELS)}")
+    require_tts_key(request)
+    dataset_id = request.app.state.store.create_dataset(
+        name, (body.speaker or "").strip(), kind="elevenlabs", voice_id=body.voice_id.strip(),
+        voice_name=(body.voice_name or "").strip() or None, tts_model=body.tts_model)
+    return _add(request, dataset_id, [], [])
+
+
 @router.post("")
 async def create_dataset(body: CreateDataset, request: Request) -> dict:
     store = request.app.state.store
@@ -89,6 +111,10 @@ async def create_dataset(body: CreateDataset, request: Request) -> dict:
         raise HTTPException(400, f"invalid dataset name {name!r}: use a plain folder name")
     if any(d["name"] == name for d in store.list_datasets()):
         raise HTTPException(409, f"dataset {name!r} already exists")
+    if body.kind not in ("youtube", "elevenlabs"):
+        raise HTTPException(422, f"unknown dataset kind: {body.kind}")
+    if body.kind == "elevenlabs":
+        return _create_elevenlabs(body, name, request)
     pairs, errors = await run_in_threadpool(_expand, body.urls)
     if not pairs and not (body.allow_empty and not body.urls.strip()):
         raise HTTPException(400, {"error": "no usable URL", "errors": errors})
@@ -113,7 +139,7 @@ def get_dataset(dataset_id: str, request: Request) -> dict:
         dropped = sum(1 for c in mine if c["status"] in ("dropped", "rejected"))
         videos.append({
             **v,
-            "stages": {s: store.stage_done(dataset_id, v["id"], s) for s in STAGES},
+            "stages": {s: store.stage_done(dataset_id, v["id"], s) for s in stages_of(v)},
             "kept": len(mine) - dropped,
             "dropped": dropped,
         })

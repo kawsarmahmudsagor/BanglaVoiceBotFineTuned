@@ -1,0 +1,263 @@
+"""ElevenLabs TTS routes (spec 2026-12-08): voices and credits, sheet upload, plan, start (with pilot), resume.
+
+The key comes from Settings.elevenlabs_tts_key and never appears in a response: a client is made per request
+(app.state.tts_factory when set, as tests do) and closed after it. Errors carry `detail: {error, ...}`.
+"""
+from __future__ import annotations
+
+import shutil
+import uuid
+from collections import Counter
+from pathlib import Path, PureWindowsPath
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ValidationError, field_validator
+from starlette.requests import ClientDisconnect
+
+from ..pipeline.eltts import TtsClient, TtsFailed, TtsKeyRejected, TtsOutOfCredits
+from ..runner import video_dir
+from .jobs import _video_or_404, dataset_or_404
+from .settings import TTS_MODELS
+from .studio import _err, _exists, _receive
+
+router = APIRouter(prefix="/api")
+
+STABILITIES = (0.0, 0.5, 1.0)  # Creative, Natural, Robust
+SIDES = ("seller", "customer")
+KEY_MISSING = "ELEVENLABS_TTS_KEY is not set: add it to .env and restart the backend"
+KEY_REJECTED = "ElevenLabs rejected ELEVENLABS_TTS_KEY: fix the key in .env and restart the backend"
+
+
+class StartBatch(BaseModel):
+    credit_cap: int
+    stability: float
+    pilot: bool = False
+
+    @field_validator("credit_cap")
+    @classmethod
+    def _cap(cls, v: int) -> int:
+        if v < 1:
+            raise ValueError("credit_cap must be at least 1")
+        return v
+
+    @field_validator("stability")
+    @classmethod
+    def _stability(cls, v: float) -> float:
+        if v not in STABILITIES:
+            raise ValueError("stability must be 0.0, 0.5 or 1.0")
+        return v
+
+
+class ResumeBatch(BaseModel):
+    credit_cap: int | None = None
+
+
+def tts_key_set(request: Request) -> bool:
+    return bool(getattr(request.app.state, "tts_factory", None) or request.app.state.settings.elevenlabs_tts_key)
+
+
+def require_tts_key(request: Request) -> None:
+    if not tts_key_set(request):
+        raise _err(400, "tts_key_missing", message=KEY_MISSING)
+
+
+def _client(request: Request):
+    require_tts_key(request)
+    factory = getattr(request.app.state, "tts_factory", None)
+    if factory is not None:
+        return factory()
+    s = request.app.state.settings
+    return TtsClient(s.elevenlabs_tts_key, s.elevenlabs_base_url)
+
+
+def _ask(request: Request, call: str) -> Any:
+    """Run one TtsClient call (`voices` or `subscription`) with a client that is closed afterwards."""
+    tts = _client(request)
+    try:
+        return getattr(tts, call)()
+    except TtsKeyRejected as e:
+        raise _err(400, "tts_key_rejected", message=KEY_REJECTED) from e
+    except TtsOutOfCredits as e:
+        raise _err(400, "tts_out_of_credits", message="the ElevenLabs key has no characters left") from e
+    except TtsFailed as e:
+        raise _err(502, "tts_failed", message=str(e)) from e
+    finally:
+        close = getattr(tts, "close", None)
+        if close is not None:
+            close()
+
+
+def check_kind(request: Request, dataset_id: str, kind: str) -> dict:
+    """The dataset, or 400 wrong_dataset_kind when it is not of `kind`."""
+    ds = dataset_or_404(request, dataset_id)
+    if (ds.get("kind") or "youtube") != kind:
+        raise _err(400, "wrong_dataset_kind", kind=ds.get("kind") or "youtube",
+                   message=f"this is a {ds.get('kind') or 'youtube'} dataset; the action needs a {kind} one")
+    return ds
+
+
+def _batch_or_400(request: Request, dataset_id: str, video_id: str) -> dict:
+    v = _video_or_404(request, dataset_id, video_id)
+    if v.get("origin") != "elevenlabs":
+        raise _err(400, "wrong_dataset_kind", message="this video is not an ElevenLabs batch")
+    return v
+
+
+@router.get("/elevenlabs/voices")
+def voices(request: Request) -> list[dict]:
+    return _ask(request, "voices")
+
+
+@router.get("/elevenlabs/subscription")
+def subscription(request: Request) -> dict:
+    return _ask(request, "subscription")
+
+
+# --- sheet upload
+@router.post("/datasets/{dataset_id}/studio/sheets")
+async def upload_sheet(dataset_id: str, request: Request, filename: str | None = None, side: str = "seller") -> dict:
+    """Body = the .xlsx bytes; `?filename=` its name (title); `?side=` the speaker to generate."""
+    check_kind(request, dataset_id, "elevenlabs")
+    name = PureWindowsPath((filename or "").strip()).name.strip()
+    if not name:
+        raise _err(400, "filename query parameter is required")
+    if Path(name).suffix.lower() != ".xlsx":
+        raise _err(400, "the sheet must be an .xlsx file")
+    if side not in SIDES:
+        raise _err(422, "side must be seller or customer")
+    store, data_dir = request.app.state.store, request.app.state.settings.data_dir
+    tmp = Path(data_dir) / "videos" / dataset_id / f".upload-{uuid.uuid4().hex}"
+    done = False
+    try:
+        try:
+            sha1, size = await _receive(request, tmp / "sheet.xlsx")
+        except ClientDisconnect as e:
+            raise _err(400, "upload interrupted") from e
+        except Exception as e:
+            raise _err(500, f"upload failed: {e}") from e
+        if size == 0:
+            raise _err(400, "the uploaded file is empty")
+        vid = "sheet_" + sha1[:11]
+        # no await from here to add_video: concurrent uploads of the same bytes cannot both pass the check
+        if _exists(store, dataset_id, vid):
+            raise _err(409, "this sheet is already in the dataset", video_id=vid)
+        dest = video_dir(data_dir, dataset_id, vid)
+        if dest.exists():  # leftovers of a deleted batch whose folder could not be removed
+            shutil.rmtree(dest)
+        tmp.rename(dest)
+        store.add_video(dataset_id, vid, f"sheet:{name}", origin="elevenlabs", source="sheet", status="queued")
+        store.update_video(dataset_id, vid, title=name, side=side)
+        done = True
+    finally:
+        if not done:
+            shutil.rmtree(tmp, ignore_errors=True)
+    request.app.state.runner.enqueue(dataset_id)
+    return {"video_id": vid}
+
+
+# --- plan
+def _pending(clips: list[dict]) -> list[dict]:
+    return [c for c in clips if c.get("gen_state") == "pending"]
+
+
+def _chars(clips: list[dict]) -> int:
+    return sum(len(c["text_src"] or "") for c in clips)
+
+
+def _conversations(clips: list[dict]) -> list[tuple[str, list[dict]]]:
+    """(conv, its clips) in sheet order."""
+    out: dict[str, list[dict]] = {}
+    for c in clips:
+        out.setdefault(c["conv"], []).append(c)
+    return list(out.items())
+
+
+def _pilot_conv(clips: list[dict]) -> tuple[str, list[dict]] | None:
+    """The first conversation that has a line to generate."""
+    return next(((conv, rows) for conv, rows in _conversations(clips) if _pending(rows)), None)
+
+
+@router.get("/datasets/{dataset_id}/videos/{video_id}/plan")
+def plan(dataset_id: str, video_id: str, request: Request) -> dict:
+    _batch_or_400(request, dataset_id, video_id)
+    store = request.app.state.store
+    if not store.stage_done(dataset_id, video_id, "parse"):
+        raise _err(409, "plan_not_ready", message="the sheet is still being read")
+    clips = store.clips(dataset_id, video_id=video_id)
+    convs = []
+    for conv, rows in _conversations(clips):
+        mine = _pending(rows)
+        states = Counter(c["gen_state"] for c in rows)
+        convs.append({"conv": conv, "lines": len(mine), "chars": _chars(mine),
+                      "dup": states["skipped_dup"], "cut": states["skipped_cut"]})
+    pend = _pending(clips)
+    first = _pilot_conv(clips)
+    pilot = None
+    if first is not None:
+        mine = _pending(first[1])
+        pilot = {"conv": first[0], "lines": len(mine), "chars": _chars(mine)}
+    return {"conversations": convs, "lines": len(pend), "chars": _chars(pend), "pilot": pilot}
+
+
+# --- start, resume
+def _clamp(request: Request, cap: int) -> int:
+    return min(cap, int(_ask(request, "subscription")["remaining"]))
+
+
+def start_batch(request: Request, dataset_id: str, video_id: str, raw: dict) -> dict:
+    """POST .../start for an ElevenLabs batch (called by studio.start_video, which dispatches on origin)."""
+    v = _batch_or_400(request, dataset_id, video_id)
+    try:
+        body = StartBatch.model_validate(raw)
+    except ValidationError as e:
+        raise HTTPException(422, e.errors(include_url=False, include_context=False, include_input=False)) from e
+    if v["status"] != "awaiting_cut":
+        raise _err(409, f"batch is {v['status']}, not awaiting_cut")
+    store = request.app.state.store
+    clips = store.clips(dataset_id, video_id=video_id)
+    pend = _pending(clips)
+    if not pend:
+        raise _err(409, "no_lines", message="the batch has no line to generate")
+    cap = _clamp(request, body.credit_cap)
+    if cap < len(pend[0]["text_src"] or ""):
+        raise _err(400, "cap_below_first_line", credit_cap=cap,
+                   message="the credit cap is smaller than the first line: raise it")
+    target = video_id
+    if body.pilot:
+        target = _make_pilot(store, dataset_id, v, clips, cap, body.stability)
+    else:
+        store.update_video(dataset_id, video_id, credit_cap=cap, stability=body.stability)
+    request.app.state.runner.start_batch(dataset_id, target)
+    return {"video_id": target, "credit_cap": cap}
+
+
+def _make_pilot(store, dataset_id: str, parent: dict, clips: list[dict], cap: int, stability: float) -> str:
+    """A batch of the first conversation's rows, parse done; the parent stays awaiting_cut."""
+    pid = f"{parent['id']}-pilot"
+    if not store.add_video(dataset_id, pid, parent["url"], origin="elevenlabs", source="sheet", status="awaiting_cut"):
+        raise _err(409, "pilot_exists", video_id=pid, message="this batch already has a pilot")
+    store.update_video(dataset_id, pid, title=f"{parent.get('title') or parent['id']} (pilot)", side=parent.get("side"),
+                       pilot=1, parent=parent["id"], credit_cap=cap, stability=stability)
+    rows = _pilot_conv(clips)[1]
+    store.replace_clips(dataset_id, pid, [
+        {"id": f"{pid}_{i:04d}", "idx": i, "status": None, "start_s": 0.0, "end_s": 0.0,
+         "text_src": c["text_src"], "context_prev": c["context_prev"], "conv": c["conv"], "turn": c["turn"],
+         "gen_state": c["gen_state"]}
+        for i, c in enumerate(rows)])
+    store.mark_stage(dataset_id, pid, "parse", True)
+    return pid
+
+
+@router.post("/datasets/{dataset_id}/videos/{video_id}/resume")
+def resume(dataset_id: str, video_id: str, body: ResumeBatch, request: Request) -> dict:
+    v = _batch_or_400(request, dataset_id, video_id)
+    if v["status"] not in ("paused", "failed"):
+        raise _err(409, f"batch is {v['status']}, not paused or failed")
+    cap = None
+    if body.credit_cap is not None:
+        if body.credit_cap < 1:
+            raise _err(422, "credit_cap must be at least 1")
+        cap = _clamp(request, body.credit_cap)
+    request.app.state.runner.resume_batch(dataset_id, video_id, cap)
+    return {"video_id": video_id, "credit_cap": cap}

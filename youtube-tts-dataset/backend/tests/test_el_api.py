@@ -1,0 +1,321 @@
+import io
+
+import httpx
+import openpyxl
+import pytest
+from fastapi.testclient import TestClient
+
+from test_api import FakeLlm, FakeRunner
+from ytds.api import create_app
+from ytds.config import Settings
+from ytds.events import EventBus
+from ytds.pipeline.eltts import TtsClient
+from ytds.runner import video_dir
+from ytds.store import Store
+
+CUST, SELL = "ক্রেতা", "বিক্রেতা"
+KEY = "sk-very-secret-key"
+SUB = {"character_limit": 10000, "character_count": 2000, "tier": "starter", "next_character_count_reset_unix": 1}
+VOICES = {"voices": [{"voice_id": "v1", "name": "Farhan", "category": "cloned"},
+                     {"voice_id": "v2", "name": "Stock", "category": "premade"}]}
+
+
+def handler(request: httpx.Request) -> httpx.Response:
+    if request.headers.get("xi-api-key") != KEY:
+        return httpx.Response(401, json={"detail": {"status": "invalid_api_key", "message": "bad key"}})
+    if request.url.path == "/v2/voices":
+        return httpx.Response(200, json=VOICES)
+    if request.url.path == "/v1/user/subscription":
+        return httpx.Response(200, json=SUB)
+    return httpx.Response(404)
+
+
+class Factory:
+    def __init__(self, key=KEY):
+        self.key, self.clients = key, []
+
+    def __call__(self):
+        c = TtsClient(self.key, transport=httpx.MockTransport(handler), sleep=lambda s: None)
+        self.clients.append(c)
+        return c
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setattr("ytds.api.settings.OllamaClient", FakeLlm)
+    settings = Settings(data_dir=tmp_path / "var", export_dir=tmp_path / "import", elevenlabs_tts_key=KEY)
+    store, runner = Store(tmp_path / "ytds.db"), FakeRunner()
+    app = create_app(settings, runner=runner, store=store, bus=EventBus(min_interval_s=0))
+    app.state.tts_factory = Factory()
+    with TestClient(app) as client:
+        yield client, store, runner, settings
+
+
+def _book(sheets) -> bytes:
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    for title, rows in sheets.items():
+        ws = wb.create_sheet(title)
+        ws.append([CUST, SELL])
+        for r in rows:
+            ws.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+BOOK = _book({"c1": [["a", "s1"], ["b", "s2"]], "c2": [["c", "t1"]]})
+
+
+def _el_ds(store, name="lina"):
+    return store.create_dataset(name, "", kind="elevenlabs", voice_id="v1", voice_name="Farhan", tts_model="eleven_v3")
+
+
+def _batch(store, ds, vid="sheet_x", lines=None, status="awaiting_cut", **fields):
+    """lines: [(conv, text, gen_state)] in order."""
+    store.add_video(ds, vid, "sheet:x.xlsx", origin="elevenlabs", source="sheet", status=status)
+    store.update_video(ds, vid, side="seller", **fields)
+    store.mark_stage(ds, vid, "parse", True)
+    lines = lines if lines is not None else [("c1", "এক।", "pending"), ("c1", "দুই।", "pending"),
+                                             ("c1", "তিন।", "skipped_dup"), ("c2", "চার।", "pending"),
+                                             ("c2", "পাঁচ?", "skipped_cut")]
+    store.replace_clips(ds, vid, [
+        {"id": f"{vid}_{i:04d}", "idx": i, "status": None, "start_s": 0.0, "end_s": 0.0, "text_src": t,
+         "context_prev": "ctx", "conv": conv, "turn": i + 1, "gen_state": g}
+        for i, (conv, t, g) in enumerate(lines)])
+    return vid
+
+
+def _video(store, ds, vid):
+    return next(v for v in store.list_videos(ds) if v["id"] == vid)
+
+
+# --- datasets
+def test_create_elevenlabs_dataset_requires_voice_and_key(env, tmp_path):
+    client, store, _, settings = env
+    r = client.post("/api/datasets", json={"name": "a", "kind": "elevenlabs", "tts_model": "eleven_v3"})
+    assert r.status_code == 422
+    r = client.post("/api/datasets", json={"name": "a", "kind": "elevenlabs", "voice_id": "v1"})
+    assert r.status_code == 422
+    r = client.post("/api/datasets", json={"name": "a", "kind": "elevenlabs", "voice_id": "v1", "tts_model": "eleven_v9"})
+    assert r.status_code == 422
+    r = client.post("/api/datasets", json={"name": "a", "kind": "nope", "urls": ""})
+    assert r.status_code == 422
+    r = client.post("/api/datasets", json={"name": "lina", "kind": "elevenlabs", "voice_id": "v1",
+                                           "voice_name": "Farhan", "tts_model": "eleven_v4"})
+    assert r.status_code == 200
+    ds = store.get_dataset(r.json()["dataset_id"])
+    assert (ds["kind"], ds["voice_id"], ds["voice_name"], ds["tts_model"]) == ("elevenlabs", "v1", "Farhan", "eleven_v4")
+
+    # no key (and no test factory): 400 tts_key_missing naming the variable
+    app = create_app(Settings(data_dir=tmp_path / "v2"), runner=FakeRunner(), store=Store(tmp_path / "d2.db"))
+    with TestClient(app) as c2:
+        r = c2.post("/api/datasets", json={"name": "b", "kind": "elevenlabs", "voice_id": "v1", "tts_model": "eleven_v3"})
+        assert r.status_code == 400
+        assert r.json()["detail"]["error"] == "tts_key_missing"
+        assert "ELEVENLABS_TTS_KEY" in r.json()["detail"]["message"]
+
+
+def test_voices_and_subscription_routes(env, tmp_path):
+    client, store, _, settings = env
+    r = client.get("/api/elevenlabs/voices")
+    assert r.status_code == 200 and [v["id"] for v in r.json()] == ["v1"]
+    r = client.get("/api/elevenlabs/subscription")
+    assert r.status_code == 200 and r.json()["remaining"] == 8000
+    assert KEY not in client.get("/api/elevenlabs/voices").text
+    assert all(c._http.is_closed for c in client.app.state.tts_factory.clients)
+
+    client.app.state.tts_factory = Factory("wrong")
+    for path in ("voices", "subscription"):
+        r = client.get(f"/api/elevenlabs/{path}")
+        assert r.status_code == 400 and r.json()["detail"]["error"] == "tts_key_rejected"
+        assert "ELEVENLABS_TTS_KEY" in r.json()["detail"]["message"]
+
+    app = create_app(Settings(data_dir=tmp_path / "v2"), runner=FakeRunner(), store=Store(tmp_path / "d2.db"))
+    with TestClient(app) as c2:
+        for path in ("voices", "subscription"):
+            r = c2.get(f"/api/elevenlabs/{path}")
+            assert r.status_code == 400 and r.json()["detail"]["error"] == "tts_key_missing"
+            assert "ELEVENLABS_TTS_KEY" in r.json()["detail"]["message"]
+
+
+# --- sheets
+def _upload(client, ds, body=BOOK, filename="calls.xlsx", side="seller"):
+    return client.post(f"/api/datasets/{ds}/studio/sheets", params={"filename": filename, "side": side}, content=body)
+
+
+def test_sheet_upload_creates_batch_and_enqueues(env):
+    client, store, runner, settings = env
+    ds = _el_ds(store)
+    r = _upload(client, ds)
+    assert r.status_code == 200
+    vid = r.json()["video_id"]
+    assert vid.startswith("sheet_") and len(vid) == len("sheet_") + 11
+    v = _video(store, ds, vid)
+    assert (v["origin"], v["source"], v["status"], v["side"], v["title"]) == (
+        "elevenlabs", "sheet", "queued", "seller", "calls.xlsx")
+    assert (video_dir(settings.data_dir, ds, vid) / "sheet.xlsx").read_bytes() == BOOK
+    assert ("enqueue", ds) in runner.calls
+    assert not list((settings.data_dir / "videos" / ds).glob(".upload-*"))
+
+    assert _upload(client, ds, filename="a.csv").status_code == 400
+    assert _upload(client, ds, body=b"", filename="e.xlsx").status_code == 400
+    assert _upload(client, ds, side="both").status_code == 422
+    assert client.post(f"/api/datasets/{ds}/studio/sheets", params={"side": "seller"}, content=BOOK).status_code == 400
+
+
+def test_sheet_upload_dedupes_same_file(env):
+    client, store, runner, settings = env
+    ds = _el_ds(store)
+    first = _upload(client, ds).json()["video_id"]
+    r = _upload(client, ds, filename="copy.xlsx")
+    assert r.status_code == 409 and r.json()["detail"]["video_id"] == first
+    assert len(store.list_videos(ds)) == 1
+    assert not list((settings.data_dir / "videos" / ds).glob(".upload-*"))
+
+
+def test_wrong_kind_refused_both_ways(env):
+    client, store, _, _ = env
+    el, yt = _el_ds(store), store.create_dataset("spk", "")
+    for path, kw in ((f"/api/datasets/{el}/studio/videos", {"json": {"url": "https://y/vid1"}}),
+                     (f"/api/datasets/{el}/studio/upload?filename=a.wav", {"content": b"abc"}),
+                     (f"/api/datasets/{yt}/studio/sheets?filename=a.xlsx&side=seller", {"content": BOOK})):
+        r = client.post(path, **kw)
+        assert r.status_code == 400 and r.json()["detail"]["error"] == "wrong_dataset_kind", path
+    assert store.list_videos(el) == [] and store.list_videos(yt) == []
+
+
+# --- plan
+def test_plan_counts_and_pilot(env):
+    client, store, _, _ = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds)
+    r = client.get(f"/api/datasets/{ds}/videos/{vid}/plan")
+    assert r.status_code == 200
+    plan = r.json()
+    c1, c2 = (len("এক।") + len("দুই।")), len("চার।")
+    assert plan["conversations"] == [{"conv": "c1", "lines": 2, "chars": c1, "dup": 1, "cut": 0},
+                                     {"conv": "c2", "lines": 1, "chars": c2, "dup": 0, "cut": 1}]
+    assert (plan["lines"], plan["chars"]) == (3, c1 + c2)
+    assert plan["pilot"] == {"conv": "c1", "lines": 2, "chars": c1}
+
+    store.mark_stage(ds, vid, "parse", False)
+    assert client.get(f"/api/datasets/{ds}/videos/{vid}/plan").status_code == 409
+    assert client.get(f"/api/datasets/{ds}/videos/nope/plan").status_code == 404
+
+
+# --- start
+def _start(client, ds, vid, **body):
+    return client.post(f"/api/datasets/{ds}/videos/{vid}/start", json={"credit_cap": 5000, "stability": 0.5, **body})
+
+
+def test_start_clamps_cap_and_calls_runner(env):
+    client, store, runner, _ = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds)
+    r = _start(client, ds, vid, credit_cap=50000, stability=1.0)
+    assert r.status_code == 200 and r.json() == {"video_id": vid, "credit_cap": 8000}
+    v = _video(store, ds, vid)
+    assert (v["credit_cap"], v["stability"]) == (8000, 1.0)
+    assert ("start_batch", ds, vid) in runner.calls
+    assert all(c._http.is_closed for c in client.app.state.tts_factory.clients)
+
+    # validation and state
+    assert _start(client, ds, vid, stability=0.3).status_code == 422
+    assert _start(client, ds, vid, credit_cap="many").status_code == 422
+    store.update_video(ds, vid, status="running")
+    assert _start(client, ds, vid).status_code == 409
+
+
+def test_start_rejects_cap_below_first_line(env):
+    client, store, runner, _ = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds)
+    r = _start(client, ds, vid, credit_cap=len("এক।") - 1)
+    assert r.status_code == 400 and r.json()["detail"]["error"] == "cap_below_first_line"
+    assert _video(store, ds, vid)["credit_cap"] is None and not any(c[0] == "start_batch" for c in runner.calls)
+    assert _start(client, ds, vid, credit_cap=len("এক।")).status_code == 200
+
+
+def test_start_pilot_splits_first_conversation(env):
+    client, store, runner, _ = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds, lines=[("c1", "এক।", "skipped_dup"), ("c1", "দুই।", "pending"), ("c1", "তিন।", "pending"),
+                                   ("c2", "চার।", "pending")])
+    r = _start(client, ds, vid, pilot=True, stability=0.0)
+    assert r.status_code == 200 and r.json() == {"video_id": f"{vid}-pilot", "credit_cap": 5000}
+    pilot = _video(store, ds, f"{vid}-pilot")
+    assert (pilot["pilot"], pilot["parent"], pilot["title"] is not None, pilot["origin"]) == (1, vid, True, "elevenlabs")
+    assert pilot["title"].endswith(" (pilot)") and pilot["side"] == "seller"
+    assert (pilot["credit_cap"], pilot["stability"]) == (5000, 0.0)
+    assert store.stage_done(ds, pilot["id"], "parse")
+    rows = store.clips(ds, video_id=pilot["id"])
+    assert [(c["id"], c["idx"], c["conv"], c["text_src"], c["gen_state"], c["context_prev"]) for c in rows] == [
+        (f"{vid}-pilot_0000", 0, "c1", "এক।", "skipped_dup", "ctx"),
+        (f"{vid}-pilot_0001", 1, "c1", "দুই।", "pending", "ctx"),
+        (f"{vid}-pilot_0002", 2, "c1", "তিন।", "pending", "ctx")]
+    assert ("start_batch", ds, f"{vid}-pilot") in runner.calls
+    parent = _video(store, ds, vid)
+    assert parent["status"] == "awaiting_cut" and parent["credit_cap"] is None
+    assert len(store.clips(ds, video_id=vid)) == 4
+    # a second pilot is refused
+    assert _start(client, ds, vid, pilot=True).status_code == 409
+
+
+# --- resume
+def test_resume_requires_paused(env):
+    client, store, runner, _ = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds, status="running", credit_cap=100)
+    url = f"/api/datasets/{ds}/videos/{vid}/resume"
+    assert client.post(url, json={}).status_code == 409
+    store.update_video(ds, vid, status="paused", pause_reason="cap")
+    r = client.post(url, json={"credit_cap": 99999})
+    assert r.status_code == 200 and r.json() == {"video_id": vid, "credit_cap": 8000}
+    assert ("resume_batch", ds, vid, 8000) in runner.calls
+    store.update_video(ds, vid, status="failed")
+    assert client.post(url, json={}).status_code == 200
+    assert ("resume_batch", ds, vid, None) in runner.calls
+    yt = store.create_dataset("spk", "")
+    store.add_video(yt, "v", "u", status="failed")
+    assert client.post(f"/api/datasets/{yt}/videos/v/resume", json={}).status_code == 400
+
+
+# --- settings, lists
+def test_settings_reports_tts_key_set_without_key(env, tmp_path):
+    client, *_ = env
+    r = client.get("/api/settings")
+    assert r.json()["tts"] == {"key_set": True, "model_choices": ["eleven_v3", "eleven_v4"]}
+    assert KEY not in r.text
+    app = create_app(Settings(data_dir=tmp_path / "v2"), runner=FakeRunner(), store=Store(tmp_path / "d2.db"))
+    with TestClient(app) as c2:
+        assert c2.get("/api/settings").json()["tts"]["key_set"] is False
+
+
+def test_studio_list_includes_batches_with_tts_block(env):
+    client, store, _, _ = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds, credit_cap=900, chars_used=40, pause_reason="cap", status="paused")
+    store.update_clip(ds, f"{vid}_0000", gen_state="done")
+    store.update_clip(ds, f"{vid}_0001", gen_state="failed")
+    rows = client.get(f"/api/datasets/{ds}/studio/videos").json()
+    assert len(rows) == 1
+    b = rows[0]
+    assert (b["id"], b["source"], b["status"]) == (vid, "sheet", "paused")
+    assert list(b["stages"]) == ["parse", "generate", "prepare", "check", "transliterate"]
+    assert b["stages"]["parse"] is True
+    assert b["tts"] == {"side": "seller", "credit_cap": 900, "chars_used": 40, "pause_reason": "cap", "pilot": False,
+                        "parent": None, "lines": {"total": 3, "done": 1, "failed": 1, "skipped": 2}}
+    yt = store.create_dataset("spk", "")
+    store.add_video(yt, "vid1", "u", origin="studio", status="awaiting_cut")
+    assert client.get(f"/api/datasets/{yt}/studio/videos").json()[0]["tts"] is None
+
+
+def test_get_dataset_stages_use_batch_list(env):
+    client, store, _, _ = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds)
+    body = client.get(f"/api/datasets/{ds}").json()
+    assert body["kind"] == "elevenlabs"
+    assert list(body["videos"][0]["stages"]) == ["parse", "generate", "prepare", "check", "transliterate"]
+    assert body["videos"][0]["stages"]["parse"] is True

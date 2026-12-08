@@ -19,14 +19,14 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import soundfile as sf
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from starlette.requests import ClientDisconnect
 
 from .. import models
-from ..pipeline import STAGES
+from ..pipeline import stages_of
 from ..pipeline.cut import BadCuts, keep_from_removed, to_orig
 from ..pipeline.download import expand_urls
 from ..runner import audio_path, cut_dir, video_dir
@@ -51,6 +51,13 @@ def _err(status: int, error: str, **extra: Any) -> HTTPException:
     return HTTPException(status, {"error": error, **extra})
 
 
+def _require_youtube(request: Request, dataset_id: str) -> dict:
+    """The dataset, or 400 wrong_dataset_kind when it holds ElevenLabs batches."""
+    from .elevenlabs import check_kind
+
+    return check_kind(request, dataset_id, "youtube")
+
+
 def _exists(store, dataset_id: str, video_id: str) -> bool:
     return any(v["id"] == video_id for v in store.list_videos(dataset_id))
 
@@ -58,7 +65,7 @@ def _exists(store, dataset_id: str, video_id: str) -> bool:
 # --- add by URL
 @router.post("/{dataset_id}/studio/videos")
 async def add_url(dataset_id: str, body: AddUrl, request: Request) -> dict:
-    dataset_or_404(request, dataset_id)
+    _require_youtube(request, dataset_id)
     url = body.url.strip()
     if not url:
         raise _err(400, "no URL")
@@ -121,7 +128,7 @@ async def _receive(request: Request, target: Path) -> tuple[str, int]:
 @router.post("/{dataset_id}/studio/upload")
 async def upload(dataset_id: str, request: Request, filename: str | None = None) -> dict:
     """Body = the file's bytes (any Content-Type); `?filename=` = its original name (title, suffix)."""
-    dataset_or_404(request, dataset_id)
+    _require_youtube(request, dataset_id)
     name = PureWindowsPath((filename or "").strip()).name.strip()
     if not name:
         raise _err(400, "filename query parameter is required")
@@ -174,6 +181,19 @@ def _media_path(data_dir: Path, dataset_id: str, v: dict) -> Path | None:
     return path
 
 
+SKIPPED = ("skipped_dup", "skipped_cut")
+
+
+def _tts_block(v: dict, lines: list[dict], skipped: list[dict]) -> dict | None:
+    """Batch facts for the Studio list (None for a YouTube video); `lines` excludes the skipped ones."""
+    if v.get("origin") != "elevenlabs":
+        return None
+    return {"side": v.get("side"), "credit_cap": v.get("credit_cap"), "chars_used": v.get("chars_used") or 0,
+            "pause_reason": v.get("pause_reason"), "pilot": bool(v.get("pilot")), "parent": v.get("parent"),
+            "lines": {"total": len(lines), "done": sum(c["gen_state"] == "done" for c in lines),
+                      "failed": sum(c["gen_state"] == "failed" for c in lines), "skipped": len(skipped)}}
+
+
 def _attention(c: dict) -> bool:
     return c["status"] in QUEUE_STATUSES or c.get("flag") is not None
 
@@ -185,9 +205,11 @@ def list_studio_videos(dataset_id: str, request: Request) -> list[dict]:
     clips = store.clips(dataset_id)
     out = []
     for v in store.list_videos(dataset_id):
-        if v.get("origin") != "studio":
+        if v.get("origin") not in ("studio", "elevenlabs"):
             continue
         mine = [c for c in clips if c["video_id"] == v["id"]]
+        skipped = [c for c in mine if c.get("gen_state") in SKIPPED]
+        mine = [c for c in mine if c not in skipped]  # skipped lines never reach review
         dropped = [c for c in mine if c["status"] in ("dropped", "rejected")]
         out.append({
             "id": v["id"], "title": v["title"], "url": v["url"], "source": v["source"], "status": v["status"],
@@ -195,7 +217,8 @@ def list_studio_videos(dataset_id: str, request: Request) -> list[dict]:
             "media_ready": _media_path(data_dir, dataset_id, v) is not None,
             "cuts": _cuts(v.get("cuts")),  # kept parts the pipeline ran on
             "removed": _cuts(v.get("removed")),  # what the user deleted
-            "stages": {s: store.stage_done(dataset_id, v["id"], s) for s in STAGES},
+            "stages": {s: store.stage_done(dataset_id, v["id"], s) for s in stages_of(v)},
+            "tts": _tts_block(v, mine, skipped),
             "clips": {
                 "total": len(mine),
                 "kept": len(mine) - len(dropped),
@@ -246,13 +269,18 @@ def _duration(data_dir: Path, dataset_id: str, v: dict) -> float | None:
 
 
 @router.post("/{dataset_id}/videos/{video_id}/start")
-def start_video(dataset_id: str, video_id: str, body: StartBody, request: Request) -> dict:
+def start_video(dataset_id: str, video_id: str, request: Request, body: dict[str, Any] = Body(...)) -> dict:
     """`cuts` = the ranges to DELETE (CapCut style; none = the whole video). The rest is joined into one
-    continuous recording; the runner gets the kept parts."""
+    continuous recording; the runner gets the kept parts. An ElevenLabs batch takes {credit_cap, stability,
+    pilot} instead."""
     v = _video_or_404(request, dataset_id, video_id)
+    if v.get("origin") == "elevenlabs":
+        from .elevenlabs import start_batch
+
+        return start_batch(request, dataset_id, video_id, body)
     if v["status"] != "awaiting_cut":
         raise _err(409, f"video is {v['status']}, not awaiting_cut")
-    removed = _check_cuts(body.cuts)
+    removed = _check_cuts(StartBody(**body).cuts)
     store, settings = request.app.state.store, request.app.state.settings
     keep: list[list[float]] = []
     if removed:
