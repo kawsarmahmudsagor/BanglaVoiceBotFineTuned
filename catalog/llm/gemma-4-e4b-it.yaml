@@ -1,0 +1,80 @@
+id: gemma-4-e4b-it
+task: llm-sft
+name: Gemma 4 E4B-it
+hf_repo: google/gemma-4-E4B-it
+params: 8B total (about 4B effective)
+role: comparison
+license:
+  id: apache-2.0
+  commercial_ok: true
+  url: https://www.apache.org/licenses/LICENSE-2.0
+  notes: |
+    Gemma 4 is released under Apache 2.0 (the Hugging Face repo is tagged apache-2.0 and is not gated), so no
+    terms need accepting and no use policy has to be passed on, unlike Gemma 3.
+bangla:
+  status: related
+  evidence: >-
+    Google describes Gemma 4 as multilingual, and Gemma 4 31B led every language of the L3Cube IndicQuest v2
+    benchmark, but no published Bangla score for E4B was found. Test Bangla quality before relying on it.
+  url: https://huggingface.co/google/gemma-4-E4B-it
+runtime:
+  engine: llama-server
+  convert: gguf
+  streaming: true
+description: |
+  Google's small Gemma 4 model: per-layer embeddings make it 8B parameters on disk but about 4B effective per
+  token, so it answers faster than an 8-9B dense model. Multimodal (text, image, audio in; text out), 128K context.
+  Here it is a candidate voice-agent LLM, fine-tuned on Bangla customer-service conversations.
+dataset:
+  format: llm-sft
+  required_fields: [messages]
+  optional_fields: [tools, tags]
+  example: >-
+    {"messages": [{"role": "system", "content": "তুমি একটি অনলাইন দোকানের সহকারী।"},
+    {"role": "user", "content": "আমার অর্ডার কবে আসবে? অর্ডার নম্বর ১২৩৪৫।"},
+    {"role": "assistant", "content": "আপনার অর্ডার ১২৩৪৫ আগামীকাল বিকেলের মধ্যে পৌঁছে যাবে।"}]}
+  recommended:
+    conversations: "1k-20k"
+    turns: "1-8"
+    language: "bn (Bangla script), code-mixed allowed"
+  notes: |
+    Use the voice agent's own system prompt and RAG layout in the training conversations, so training matches serving.
+    Normalise Bangla text to Unicode NFC and use one digit style (Bangla or Latin) consistently.
+    Replies are spoken by TTS, so assistant turns must be plain text: no markdown, lists or emoji.
+finetune:
+  methods: [lora, qlora, full]
+  frameworks: [unsloth, transformers]
+  targets:
+    - "LoRA adapters on the language model's attention and MLP projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj`); these names match no vision or audio layer."
+    - "Compute the loss on assistant turns only; mask system and user tokens."
+    - "Train and serve with thinking off (the non-thinking `gemma-4` template); train on the final visible answer only."
+  hyperparams:
+    learning_rate: 2.0e-4
+    epochs: 2
+    max_seq_len: 4096
+    lora_r: 16
+    lora_alpha: 32
+  metrics: [eval_loss, judge_score, refusal_rate]
+  pitfalls:
+    - "Unsloth reports a training loss of 13-15 as normal for Gemma 4 E2B/E4B; compare runs by eval loss and listening, not by the absolute value."
+    - "E4B shares KV state across layers; use_cache=False gave garbage output before Unsloth's fix, so keep Unsloth current."
+    - "A llama-server reply may carry an empty thought block (<|channel>thought ... <channel|>) that the voice agent's speech filter does not strip yet."
+    - "Catastrophic forgetting of instruction following when epochs or learning rate are too high; keep 10-20% general instruction data in the mix."
+recipe_template:
+  backend: unsloth
+  method: {type: lora}
+  hparams:
+    learning_rate: 2.0e-4
+    epochs: 2
+    max_seq_len: 4096
+    lora_r: 16
+    lora_alpha: 32
+  export: [gguf, merged-safetensors]
+sources:
+  - title: Gemma 4 E4B-it model card
+    url: https://huggingface.co/google/gemma-4-E4B-it
+  - title: Unsloth Gemma 4 fine-tuning guide
+    url: https://unsloth.ai/docs/models/gemma-4/train
+  - title: L3Cube-IndicQuest v2 (arXiv 2608.15535)
+    url: https://arxiv.org/abs/2608.15535
+verified: 2026-12-08

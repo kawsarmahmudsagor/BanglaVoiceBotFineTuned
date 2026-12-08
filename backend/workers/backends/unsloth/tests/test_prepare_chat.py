@@ -217,6 +217,12 @@ def test_chat_spec():
                            "max_seq_len": 512}
 
 
+def test_chat_spec_gemma4_e4b():
+    cfg = type("C", (), {"base_model": "google/gemma-4-E4B-it", "hparams": {}})()
+    assert chat_spec(cfg).params == {"base_model": "google/gemma-4-E4B-it", "chat_template": "gemma-4",
+                                     "max_seq_len": 2048}
+
+
 def test_prepare_llm_writes_refs(run_dir, monkeypatch):
     from app.core.contract import read_prepared_refs
 
@@ -247,4 +253,24 @@ def test_qwen3_real_template_masks_assistant_only(tmp_path):
     assert text.index("hello friend") < text.index("second reply")
     assert text.count("<|im_end|>") == 2
     for bad in ("<|im_start|>user", "SYSTEMTEXT", "hi there", "and again"):
+        assert bad not in text
+
+
+@pytest.mark.heavy
+def test_gemma4_e4b_real_template_masks_assistant_only(tmp_path):
+    from transformers import AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained("google/gemma-4-E4B-it")
+    msgs = [{"role": "system", "content": "তুমি একটি দোকানের সহকারী। SYSTEMTEXT"},
+            {"role": "user", "content": "পাঞ্জাবির দাম কত?"},
+            {"role": "assistant", "content": "বারোশো টাকা। কোন সাইজ লাগবে?"},
+            {"role": "user", "content": "এক্সএল আছে?"},
+            {"role": "assistant", "content": "জি, এক্সএল আছে।"}]
+    res = build_chat(tok, 512)({"train": [_row(msgs)]}, tmp_path)
+    assert res.counts == {"train": 1}  # the non-thinking template is prefix-stable: nothing skipped
+    rec = _read(tmp_path)[0]
+    text = tok.decode([t for t in rec["labels"] if t != -100])
+    assert text.index("বারোশো টাকা") < text.index("জি, এক্সএল আছে")
+    assert text.count("<turn|>") == 2
+    for bad in ("<|turn>user", "<|turn>model", "SYSTEMTEXT", "পাঞ্জাবির দাম কত", "এক্সএল আছে?", "thought"):
         assert bad not in text

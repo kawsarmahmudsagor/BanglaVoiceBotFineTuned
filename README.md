@@ -97,7 +97,7 @@ Real training runs in six backends under `backend/workers/backends/`, each with 
 
 | Backend | Tasks and models |
 |---|---|
-| `unsloth` | LLM SFT (Qwen3, Gemma 3, TituLM Llama 3.2; lora, qlora, full) and Whisper LoRA |
+| `unsloth` | LLM SFT (Qwen3, Gemma 3, Gemma 4 E4B, TituLM Llama 3.2; lora, qlora, full) and Whisper LoRA |
 | `hf` | Whisper full or adapter, wav2vec2 and MMS CTC, Indic Parler-TTS |
 | `nemo` | ASR (IndicConformer, BanglaConformer, Bengali FastConformer hybrid) |
 | `f5` | TTS (IndicF5) |
