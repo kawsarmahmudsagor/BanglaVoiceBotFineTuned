@@ -37,7 +37,8 @@ export type ClipStatus =
 export type TextSource = "stt" | "translated";
 export type DropReason = "length" | "dnsmos" | "other_speaker" | "bad_stt";
 export type ClipFlag = "incomplete_sentence" | "unsplit" | "disagree" | "mismatch" | "not_checked" | "script_guard";
-export type GenState = "pending" | "done" | "failed" | "skipped_dup" | "skipped_cut";
+/** skipped_cap: left out when a paused batch was finished with the lines it had (a later sheet can generate it). */
+export type GenState = "pending" | "done" | "failed" | "skipped_dup" | "skipped_cut" | "skipped_cap";
 /** "review": a clip of the new pipeline (nothing is auto-accepted); "cer"/"auto": legacy clips. */
 export type ReviewReason = "cer" | "translated" | "pending_llm" | "auto" | "disagree" | "review";
 

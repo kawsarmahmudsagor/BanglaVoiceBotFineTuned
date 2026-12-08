@@ -128,7 +128,7 @@ test("a done pilot without a stability falls back to Natural", async () => {
   const pilot = batch({ id: "p1", status: "done", tts: { ...batch().tts!, pilot: true, parent: "b1", credit_cap: 80, stability: null } });
   render(<SheetImport datasetId="d1" video={pilot} onUploaded={() => {}} onStarted={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: "Generate all with these settings" }));
-  await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 80, stability: 0.5, pilot: false }));
+  await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 150, stability: 0.5, pilot: false }));
 });
 
 test("a failed start shows its error", async () => {
@@ -153,7 +153,40 @@ test("a done pilot offers Generate all with these settings, starting the parent"
   });
   render(<SheetImport datasetId="d1" video={pilot} onUploaded={() => {}} onStarted={onStarted} />);
   fireEvent.click(screen.getByRole("button", { name: "Generate all with these settings" }));
-  await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 120, stability: 1, pilot: false }));
+  // the cap covers the rest of the sheet (the parent's plan), up to the credits left; not the pilot's cap
+  await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 150, stability: 1, pilot: false }));
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith("b1"));
-  expect(api.getPlan).not.toHaveBeenCalled();
+  expect(api.getPlan).toHaveBeenCalledWith("d1", "b1");
+});
+
+test("with credits to spare, Generate all with these settings caps at the parent's plan", async () => {
+  vi.mocked(api.getSubscription).mockResolvedValue(sub(5000));
+  const pilot = batch({ id: "p1", status: "done", tts: { ...batch().tts!, pilot: true, parent: "b1", credit_cap: 80, stability: 0 } });
+  render(<SheetImport datasetId="d1" video={pilot} onUploaded={() => {}} onStarted={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Generate all with these settings" }));
+  await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 200, stability: 0, pilot: false }));
+});
+
+test("clearing the cap keeps the field empty and disables the generate buttons", async () => {
+  render(<SheetImport datasetId="d1" video={batch()} onUploaded={() => {}} onStarted={() => {}} />);
+  const cap = (await screen.findByLabelText("Credit cap")) as HTMLInputElement;
+  fireEvent.change(cap, { target: { value: "" } });
+  expect(cap.value).toBe("");
+  const all = screen.getByRole("button", { name: "Generate all (200 credits)" }) as HTMLButtonElement;
+  const pilot = screen.getByRole("button", { name: "Generate pilot (100 credits)" }) as HTMLButtonElement;
+  expect(all.disabled).toBe(true);
+  expect(pilot.disabled).toBe(true);
+  fireEvent.click(all);
+  expect(api.startBatch).not.toHaveBeenCalled();
+  fireEvent.change(cap, { target: { value: "120" } });
+  expect(all.disabled).toBe(false);
+  fireEvent.click(all);
+  await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 120, stability: 0.5, pilot: false }));
+});
+
+test("no credits left says so and blocks generating", async () => {
+  vi.mocked(api.getSubscription).mockResolvedValue(sub(0));
+  render(<SheetImport datasetId="d1" video={batch()} onUploaded={() => {}} onStarted={() => {}} />);
+  expect(await screen.findByText("No credits left.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Generate all (200 credits)" }) as HTMLButtonElement).disabled).toBe(true);
 });

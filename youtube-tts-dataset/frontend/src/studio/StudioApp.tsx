@@ -7,6 +7,7 @@ import {
   deleteVideo,
   listStudioVideos,
   resumeBatch,
+  finishBatch,
   retryVideo,
   skipVideo,
   uploadStudioFile,
@@ -369,6 +370,7 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
             onStop={() => void act(() => skipVideo(dataset.id, id))}
             onRetry={() => void act(() => retryVideo(dataset.id, id))}
             onResume={(cap) => void act(() => resumeBatch(dataset.id, id, cap))}
+            onFinish={() => void act(() => finishBatch(dataset.id, id))}
           />
         )}
         {step === "prepare" && (

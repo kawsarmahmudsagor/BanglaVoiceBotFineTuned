@@ -67,6 +67,7 @@ export interface NewDatasetBody {
 
 const TTS_MODELS: TtsModel[] = ["eleven_v3", "eleven_v4"];
 const KEY_HINT = "Set ELEVENLABS_TTS_KEY in youtube-tts-dataset/.env and restart.";
+const KEY_REJECTED = "ElevenLabs rejected the key. Check ELEVENLABS_TTS_KEY in youtube-tts-dataset/.env and restart.";
 
 /** "New dataset" popover: name, speaker and the source (YouTube/local video, or an ElevenLabs cloned voice and model).
  * The create call throws to show its error here. */
@@ -103,7 +104,8 @@ function NewDataset({ onCreate }: { onCreate: (body: NewDatasetBody) => Promise<
       } catch (e) {
         if (!live) return;
         const keyProblem = e instanceof ApiError && e.status === 400;
-        setVoicesError(keyProblem ? KEY_HINT : e instanceof Error ? e.message : String(e));
+        const rejected = keyProblem && (e.body as { detail?: { error?: unknown } } | null)?.detail?.error === "tts_key_rejected";
+        setVoicesError(rejected ? KEY_REJECTED : keyProblem ? KEY_HINT : e instanceof Error ? e.message : String(e));
       }
     })();
     return () => {

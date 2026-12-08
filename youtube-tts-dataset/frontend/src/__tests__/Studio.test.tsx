@@ -543,9 +543,12 @@ test("a done pilot offers Generate all with these settings above the review", as
     sheet({ status: "awaiting_cut" }),
     sheet({ id: "p1", status: "done", tts: { ...sheet().tts!, pilot: true, parent: "b1", credit_cap: 300 } }),
   ]);
+  vi.mocked(api.getPlan).mockResolvedValue({ conversations: [], lines: 5, chars: 400, pilot: null });
+  vi.mocked(api.getSubscription).mockResolvedValue({ remaining: 1000, limit: 2000, used: 1000, reset_unix: 0, tier: "creator" });
   renderEl();
   fireEvent.click(await screen.findByRole("button", { name: "Generate all with these settings" }));
-  await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 300, stability: 0.5, pilot: false }));
+  // the cap covers the parent's plan (not the pilot's cap of 300), up to the credits left
+  await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 400, stability: 0.5, pilot: false }));
 });
 
 test("a pilot whose sheet already started does not offer Generate all again", async () => {

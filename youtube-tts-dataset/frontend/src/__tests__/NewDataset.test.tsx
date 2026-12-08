@@ -72,3 +72,12 @@ test("a voices error shows the key message and disables Create", async () => {
   expect((screen.getByRole("button", { name: "Create dataset" }) as HTMLButtonElement).disabled).toBe(true);
   expect(onCreate).not.toHaveBeenCalled();
 });
+
+test("a rejected key says the key was rejected", async () => {
+  vi.mocked(api.getVoices).mockRejectedValue(new api.ApiError(400, { detail: { error: "tts_key_rejected", message: "x" } }));
+  setup();
+  fireEvent.click(screen.getByLabelText("ElevenLabs voice"));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "ElevenLabs rejected the key. Check ELEVENLABS_TTS_KEY in youtube-tts-dataset/.env and restart.",
+  );
+});

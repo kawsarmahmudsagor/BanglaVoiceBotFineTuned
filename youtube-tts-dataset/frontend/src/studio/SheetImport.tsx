@@ -188,11 +188,18 @@ function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: 
   }
 
   const max = sub?.remaining ?? null;
-  const cap = capText === null ? Math.min(plan.chars, max ?? plan.chars) : Math.floor(Number(capText)) || 0;
+  // capText "" (the user cleared the field): no cap yet, and nothing can start until a number is typed
+  const cap = capText === null ? Math.min(plan.chars, max ?? plan.chars) : capText.trim() === "" ? 0 : Math.floor(Number(capText)) || 0;
+  const noCredits = max !== null && max <= 0;
+  const canStart = !busy && cap >= 1 && !noCredits;
   const stopsAfter = plan.chars > 0 ? Math.floor((plan.lines * cap) / plan.chars) : 0;
   const resets = sub?.reset_unix ? new Date(sub.reset_unix * 1000).toLocaleDateString() : null;
 
   function editCap(text: string) {
+    if (text.trim() === "") {
+      setCapText("");
+      return;
+    }
     const n = Math.max(0, Math.floor(Number(text)) || 0);
     setCapText(String(max !== null ? Math.min(n, max) : n));
   }
@@ -244,6 +251,7 @@ function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: 
         <div className="sheet-plan__cost">
           <p className="sheet-plan__total">{`${n(plan.lines)} lines · ${n(plan.chars)} characters planned`}</p>
           {sub && <p className="sheet-plan__left muted">{`Credits left: ${n(sub.remaining)}${resets ? ` · resets ${resets}` : ""}`}</p>}
+          {noCredits && <p className="notice notice--error" role="alert">No credits left.</p>}
 
           <div className="field sheet-plan__cap">
             <label htmlFor="sheet-cap">Credit cap</label>
@@ -260,7 +268,7 @@ function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: 
               <span className="capmeter__fill" style={{ width: `${Math.round(covered * 100)}%` }} />
             </div>
           </div>
-          {plan.chars > cap && <p className="notice">{`Generation stops after about ${stopsAfter} lines.`}</p>}
+          {plan.chars > cap && cap >= 1 && <p className="notice">{`Generation stops after about ${stopsAfter} lines.`}</p>}
 
           <fieldset className="seg sheet-import__stability">
             <legend>Stability</legend>
@@ -280,12 +288,12 @@ function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: 
             </p>
           )}
           <div className="sheet-plan__actions">
-            <button type="button" className="btn btn--primary" disabled={busy || cap <= 0} onClick={() => void start(false)}>
+            <button type="button" className="btn btn--primary" disabled={!canStart} onClick={() => void start(false)}>
               {`Generate all (${n(plan.chars)} credits)`}
             </button>
             {plan.pilot && (
               <>
-                <button type="button" className="btn" disabled={busy || cap <= 0} onClick={() => void start(true)}>
+                <button type="button" className="btn" disabled={!canStart} onClick={() => void start(true)}>
                   {`Generate pilot (${n(plan.pilot.chars)} credits)`}
                 </button>
                 <p className="field__hint">{`The pilot generates the first sheet only (${plan.pilot.conv}, ${plan.pilot.lines} lines), so you can listen before spending the rest.`}</p>
@@ -298,7 +306,8 @@ function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: 
   );
 }
 
-/** A finished pilot: the rest of the sheet can start with the pilot's cap and stability. */
+/** A finished pilot: the rest of the sheet starts with the pilot's stability; the cap covers the rest of the sheet
+ * (the parent's plan), up to the credits left. */
 function PilotDone({ datasetId, pilot, onStarted }: { datasetId: string; pilot: StudioVideo; onStarted: (videoId: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -308,8 +317,14 @@ function PilotDone({ datasetId, pilot, onStarted }: { datasetId: string; pilot: 
     setBusy(true);
     setError(null);
     try {
+      const [plan, sub] = await Promise.all([getPlan(datasetId, tts.parent!), getSubscription()]);
+      const cap = Math.min(plan.chars, sub.remaining);
+      if (cap < 1) {
+        setError(sub.remaining <= 0 ? "No credits left." : "Nothing left to generate in this sheet.");
+        return;
+      }
       const r = await startBatch(datasetId, tts.parent!, {
-        credit_cap: tts.credit_cap ?? tts.chars_used,
+        credit_cap: cap,
         stability: tts.stability ?? DEFAULT_STABILITY,
         pilot: false,
       });

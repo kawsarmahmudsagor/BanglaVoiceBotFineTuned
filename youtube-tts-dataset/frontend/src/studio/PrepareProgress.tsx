@@ -25,8 +25,10 @@ interface Props {
   steps?: ProgressStep[];
   /** An ElevenLabs batch's facts: line counts, credits and why it paused. */
   tts?: TtsBatch | null;
-  /** Resumes a paused batch, with the edited credit cap when it is a positive number. */
+  /** Resumes a paused batch, with the credit cap only when the user changed it to a positive number. */
   onResume?: (cap?: number) => void;
+  /** Ends a paused batch with the lines generated so far (they go on to prepare, check and review). */
+  onFinish?: () => void;
 }
 
 const MAX_TICKS = 120;
@@ -101,7 +103,7 @@ function Ring({ pct, tone }: { pct: number; tone: string }) {
 }
 
 /** The Prepare step: overall ring, live stats, the six-step pipeline and the clip strip. */
-export function PrepareProgress({ video: shown, onRetry, onStop, busy = false, steps = PROGRESS_STEPS, tts = null, onResume }: Props) {
+export function PrepareProgress({ video: shown, onRetry, onStop, busy = false, steps = PROGRESS_STEPS, tts = null, onResume, onFinish }: Props) {
   // live Generate progress is fresher while the batch runs; once it stops, the batch's stored counts are the truth
   const live = shown.status === "running" || shown.status === "queued";
   const liveGen = live ? shown.progress.generate : undefined;
@@ -312,11 +314,27 @@ export function PrepareProgress({ video: shown, onRetry, onStop, busy = false, s
               disabled={busy}
               onClick={() => {
                 const cap = Math.floor(Number(capText));
-                onResume?.(cap > 0 ? cap : undefined);
+                const edited = capText !== String(tts?.credit_cap ?? "");
+                onResume?.(edited && cap > 0 ? cap : undefined);
               }}
             >
               <Icon name="play" />
               Resume
+            </button>
+          )}
+          {v.status === "paused" && tts && onFinish && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => {
+                const done = tts.lines.done;
+                const rest = Math.max(0, tts.lines.total - done - tts.lines.failed);
+                const ask = `Stop here and review the ${done} generated lines? The other ${rest} lines won't be generated in this batch.`;
+                if (window.confirm(ask)) onFinish();
+              }}
+            >
+              Finish with generated lines
             </button>
           )}
           {v.status === "skipped" && (

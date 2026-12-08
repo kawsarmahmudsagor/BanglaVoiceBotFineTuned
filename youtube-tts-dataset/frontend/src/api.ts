@@ -93,9 +93,10 @@ export const getClipWords = (id: string, clipId: string) =>
   request<{ words: TimedWord[] }>("GET", `${clip(id, clipId)}/words`);
 export const patchClip = (id: string, clipId: string, patch: ClipPatch) =>
   request<ReviewClip>("PATCH", clip(id, clipId), patch);
-/** URL for an <audio> element; the backend slices the vocals stem on demand. `orig`: the span before any trim. */
-export const clipAudioUrl = (id: string, clipId: string, orig = false) =>
-  `${clip(id, clipId)}/audio${orig ? "?span=orig" : ""}`;
+/** URL for an <audio> element; the backend slices the vocals stem on demand. `orig`: the span before any trim.
+ * `take` (generated clips): that take, whole and untrimmed. */
+export const clipAudioUrl = (id: string, clipId: string, orig = false, take?: number) =>
+  `${clip(id, clipId)}/audio${take != null ? `?take=${take}` : orig ? "?span=orig" : ""}`;
 /** The clip's WAV bytes, for drawing its waveform. */
 export async function getClipAudio(id: string, clipId: string, orig = false): Promise<ArrayBuffer> {
   const res = await fetch(clipAudioUrl(id, clipId, orig));
@@ -183,6 +184,9 @@ export const resumeBatch = (id: string, videoId: string, creditCap?: number) =>
   request<{ video_id: string; credit_cap: number | null }>("POST", `${vid(id, videoId)}/resume`, {
     credit_cap: creditCap,
   });
+/** A paused batch stops generating and goes on with the lines it has; the rest are left out of this batch. */
+export const finishBatch = (id: string, videoId: string) =>
+  request<{ video_id: string; skipped: number }>("POST", `${vid(id, videoId)}/finish`);
 /** A new take of the line (spends credits). 402 out_of_credits, 400 tts_key_rejected, 409 batch_busy, 502 tts_failed. */
 export const regenerateClip = (id: string, clipId: string, resetText: boolean) =>
   request<ReviewClip>("POST", `${clip(id, clipId)}/regenerate`, { reset_text: resetText });

@@ -77,10 +77,16 @@ export function GeneratedCard({ clip, datasetId, onApprove, onReject, onChanged 
     };
   }, [datasetId]);
 
+  // another take than the chosen one plays whole (?take=N); the trim belongs to the chosen take
+  const viewedTake = takes[viewed];
+  const other = viewedTake !== undefined && !viewedTake.chosen;
+  const otherRef = useRef(other);
+  otherRef.current = other;
+
   // play only the kept part: the <audio> holds the original span
   const rel = (t: number) => t - orig.start;
   useEffect(() => {
-    if (!audio || !playing) return;
+    if (!audio || !playing || other) return;
     let frame = 0;
     const tick = () => {
       if (audio.currentTime >= rel(spanRef.current.end)) {
@@ -92,11 +98,13 @@ export function GeneratedCard({ clip, datasetId, onApprove, onReject, onChanged 
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [audio, playing, orig.start]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [audio, playing, orig.start, other]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function togglePlay() {
     if (!audio) return;
-    if (audio.paused) {
+    if (audio.paused && otherRef.current) {
+      audio.play().catch((e: unknown) => setError(`Could not play the take: ${errorText(e)}`));
+    } else if (audio.paused) {
       if (audio.currentTime < rel(span.start) - 0.01 || audio.currentTime >= rel(span.end) - 0.01)
         audio.currentTime = rel(span.start);
       audio.play().catch((e: unknown) => setError(`Could not play the clip: ${errorText(e)}`));
@@ -222,11 +230,15 @@ export function GeneratedCard({ clip, datasetId, onApprove, onReject, onChanged 
           <button type="button" className="btn btn--play" onClick={togglePlay} aria-label={playing ? "Pause clip" : "Play clip"}>
             <Icon name={playing ? "pause" : "play"} className="icon--fill" />
           </button>
-          <Waveform datasetId={datasetId} clipId={clip.id} audio={audio} height={48} orig>
-            <TrimBar orig={orig} span={span} selected={selected} onSelect={setSelected}
-              onChange={(s) => { cutRef.current = true; setCutDirty(true); clearTimeout(timer.current); unsaved.current = null; setSpan(s); }} />
-          </Waveform>
-          <audio ref={setAudio} src={clipAudioUrl(datasetId, clip.id, true)} preload="auto"
+          {other ? (
+            <p className="muted rcard__takenote">{`Take ${viewedTake.take}, whole. Use this take to trim it.`}</p>
+          ) : (
+            <Waveform datasetId={datasetId} clipId={clip.id} audio={audio} height={48} orig>
+              <TrimBar orig={orig} span={span} selected={selected} onSelect={setSelected}
+                onChange={(s) => { cutRef.current = true; setCutDirty(true); clearTimeout(timer.current); unsaved.current = null; setSpan(s); }} />
+            </Waveform>
+          )}
+          <audio ref={setAudio} src={other ? clipAudioUrl(datasetId, clip.id, false, viewedTake.take) : clipAudioUrl(datasetId, clip.id, true)} preload="auto"
             onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
         </div>
       )}

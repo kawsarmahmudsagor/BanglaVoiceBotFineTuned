@@ -187,3 +187,30 @@ test("a paused batch shows its stored counts, not stale live progress", () => {
   expect(stats.getByText("120")).toBeTruthy();
   expect(screen.getByText("10 / 40 lines · 120 / 500 credits")).toBeTruthy();
 });
+
+test("Resume without an edit leaves the cap alone", () => {
+  const onResume = vi.fn();
+  renderEl(generating({ status: "paused" }), tts({ pause_reason: "cap" }), { onResume });
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  expect(onResume).toHaveBeenCalledWith(undefined);
+});
+
+test("Finish with generated lines asks first, then finishes", () => {
+  const onFinish = vi.fn();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  renderEl(generating({ status: "paused" }), tts({ pause_reason: "cap", lines: { total: 40, done: 10, failed: 2, skipped: 0 } }), { onFinish });
+  const button = screen.getByRole("button", { name: "Finish with generated lines" });
+  fireEvent.click(button);
+  expect(confirm).toHaveBeenLastCalledWith(
+    "Stop here and review the 10 generated lines? The other 28 lines won't be generated in this batch.",
+  );
+  expect(onFinish).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(onFinish).toHaveBeenCalledTimes(1);
+  confirm.mockRestore();
+});
+
+test("a running batch offers no Finish", () => {
+  renderEl(generating(), tts(), { onFinish: vi.fn() });
+  expect(screen.queryByRole("button", { name: "Finish with generated lines" })).toBeNull();
+});

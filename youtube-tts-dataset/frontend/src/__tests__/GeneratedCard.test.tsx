@@ -155,3 +155,15 @@ test("an edit typed just before Use this take is saved first", async () => {
   await waitFor(() => expect(calls).toEqual(["patch", "take"]));
   expect(api.patchClip).toHaveBeenCalledWith("ds1", "b1_0002", { text_final: "x" });
 });
+
+test("the take switcher plays the viewed take", () => {
+  const { container } = render(
+    <GeneratedCard clip={base} datasetId="ds1" onApprove={vi.fn()} onReject={vi.fn()} onChanged={vi.fn()} />,
+  );
+  const src = () => container.querySelector("audio")?.getAttribute("src") ?? "";
+  expect(src()).toBe("/api/datasets/ds1/clips/b1_0002/audio?span=orig");
+  fireEvent.click(screen.getByRole("button", { name: "Previous take" }));
+  expect(src()).toBe("/api/datasets/ds1/clips/b1_0002/audio?take=1");
+  fireEvent.click(screen.getByRole("button", { name: "Next take" }));
+  expect(src()).toBe("/api/datasets/ds1/clips/b1_0002/audio?span=orig");
+});
