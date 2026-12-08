@@ -1,15 +1,17 @@
 import io
 
 import httpx
+import numpy as np
 import openpyxl
 import pytest
+import soundfile as sf
 from fastapi.testclient import TestClient
 
 from test_api import FakeLlm, FakeRunner
 from ytds.api import create_app
 from ytds.config import Settings
 from ytds.events import EventBus
-from ytds.pipeline.eltts import TtsClient
+from ytds.pipeline.eltts import TtsClient, TtsKeyRejected, TtsOutOfCredits
 from ytds.runner import video_dir
 from ytds.store import Store
 
@@ -319,3 +321,119 @@ def test_get_dataset_stages_use_batch_list(env):
     assert body["kind"] == "elevenlabs"
     assert list(body["videos"][0]["stages"]) == ["parse", "generate", "prepare", "check", "transliterate"]
     assert body["videos"][0]["stages"]["parse"] is True
+
+
+# --- generated clips: audio, takes, regenerate, choose take
+def _wav(path, secs, tail=0.3, sr=24000):
+    t = np.arange(int(secs * sr)) / sr
+    y = np.concatenate([0.3 * np.sin(2 * np.pi * 220 * t), np.zeros(int(tail * sr))]).astype("float32")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(path, y, sr, subtype="PCM_16")
+    return len(y) / sr
+
+
+def _gen(env, status="done"):
+    """A done batch with one generated clip and two prepared takes (take 2 chosen, 2.3 s; take 1 is 1.5 s)."""
+    client, store, _, settings = env
+    ds = _el_ds(store)
+    vid = _batch(store, ds, status=status, lines=[("c1", "এক।", "done"), ("c1", "দুই।", "skipped_dup"),
+                                                  ("c1", "তিন।", "failed")])
+    vd = video_dir(settings.data_dir, ds, vid)
+    secs = {}
+    for n, (s, cer, heard) in enumerate([(1.2, 0.4, "ভুল"), (2.0, 0.0, "এক।")], 1):
+        t = store.add_take(ds, f"{vid}_0000", seed=n, raw_file=f"tts/{n}.pcm", fmt="pcm_24000", chars=3)
+        secs[n] = _wav(vd / f"clips/0000_c1_1_t{n}.wav", s)
+        store.update_take(ds, f"{vid}_0000", t, wav_file=f"clips/0000_c1_1_t{n}.wav", scribe_text=heard, cer=cer)
+    store.update_clip(ds, f"{vid}_0000", status="needs_review", end_s=secs[2], text_final="এক।", text_a="এক।",
+                      cer=0.0, checked=1)
+    return client, store, ds, vid, f"{vid}_0000", secs
+
+
+def _url(ds, cid, tail):
+    return f"/api/datasets/{ds}/clips/{cid}/{tail}"
+
+
+def test_clip_audio_serves_chosen_take(env):
+    client, store, ds, vid, cid, secs = _gen(env)
+    r = client.get(_url(ds, cid, "audio"))
+    assert r.status_code == 200
+    y, sr = sf.read(io.BytesIO(r.content))
+    assert sr == 24000 and len(y) / sr == pytest.approx(secs[2], abs=1e-3)
+    # a trim cuts the same file; the original span stays reachable
+    assert client.patch(f"/api/datasets/{ds}/clips/{cid}", json={"start_s": 0.5, "end_s": 1.8}).status_code == 200
+    y, _ = sf.read(io.BytesIO(client.get(_url(ds, cid, "audio")).content))
+    assert len(y) / 24000 == pytest.approx(1.3, abs=1e-3)
+    y, _ = sf.read(io.BytesIO(client.get(_url(ds, cid, "audio") + "?span=orig").content))
+    assert len(y) / 24000 == pytest.approx(secs[2], abs=1e-3)
+    # no prepared wav
+    store.update_take(ds, cid, 2, wav_file=None)
+    r = client.get(_url(ds, cid, "audio"))
+    assert r.status_code == 404 and r.json()["detail"] == "take not prepared yet"
+
+
+def test_video_clips_lists_takes_and_hides_skipped(env):
+    client, store, ds, vid, cid, secs = _gen(env)
+    rows = client.get(f"/api/datasets/{ds}/videos/{vid}/clips").json()
+    assert [c["id"] for c in rows] == [f"{vid}_0000", f"{vid}_0002"]  # skipped_dup is not reviewable, failed is
+    assert rows[0]["takes"] == [{"take": 1, "seed": 1, "chosen": False, "cer": 0.4},
+                                {"take": 2, "seed": 2, "chosen": True, "cer": 0.0}]
+    assert rows[1]["gen_state"] == "failed" and rows[1]["takes"] == []
+
+
+def test_choose_take_moves_clip_fields(env):
+    client, store, ds, vid, cid, secs = _gen(env)
+    store.update_clip(ds, cid, status="approved", start_s=0.2, end_s=1.0, cut_from_start_s=0.0,
+                      cut_from_end_s=secs[2], cut_from_text="এক। পুরো")
+    r = client.post(_url(ds, cid, "take"), json={"take": 1})
+    assert r.status_code == 200
+    c = r.json()
+    assert (c["start_s"], c["end_s"]) == (0.0, pytest.approx(secs[1], abs=1e-3))
+    assert (c["text_a"], c["cer"], c["flag"], c["status"]) == ("ভুল", 0.4, "mismatch", "flagged")
+    assert c["cut_from_start_s"] is None and c["cut_from_text"] is None and c["text_final"] == "এক। পুরো"
+    assert [t["chosen"] for t in c["takes"]] == [True, False]
+    assert store.chosen_take(ds, cid)["take"] == 1
+    # back to the clean take: no flag
+    c = client.post(_url(ds, cid, "take"), json={"take": 2}).json()
+    assert (c["cer"], c["flag"], c["status"]) == (0.0, None, "needs_review")
+    assert client.post(_url(ds, cid, "take"), json={"take": 9}).status_code == 404
+    assert client.post(_url(ds, f"{vid}_9999", "take"), json={"take": 1}).status_code == 404
+
+
+def test_regenerate_route_maps_errors(env):
+    client, store, ds, vid, cid, secs = _gen(env)
+    runner = client.app.state.runner
+    r = client.post(_url(ds, cid, "regenerate"), json={})
+    assert r.status_code == 200 and ("regenerate_clip", ds, cid, False) in runner.calls
+    assert r.json()["takes"][-1]["chosen"] is True  # the clip comes back with its takes
+    client.post(_url(ds, cid, "regenerate"), json={"reset_text": True})
+    assert ("regenerate_clip", ds, cid, True) in runner.calls
+
+    def boom(exc):
+        def f(*a):
+            raise exc
+        return f
+
+    runner.regenerate_clip = boom(TtsOutOfCredits("out"))
+    r = client.post(_url(ds, cid, "regenerate"), json={})
+    assert r.status_code == 402 and r.json()["detail"]["error"] == "out_of_credits"
+    runner.regenerate_clip = boom(TtsKeyRejected("bad"))
+    r = client.post(_url(ds, cid, "regenerate"), json={})
+    assert r.status_code == 400 and r.json()["detail"]["error"] == "tts_key_rejected"
+    assert KEY not in r.text
+    # a YouTube-style clip is not generated
+    yt = store.create_dataset("yt", "S")
+    store.add_video(yt, "v1", "http://x")
+    store.replace_clips(yt, "v1", [{"id": "v1_0000", "video_id": "v1", "idx": 0, "start_s": 0.0, "end_s": 3.0,
+                                    "status": "approved"}])
+    assert client.post(_url(yt, "v1_0000", "regenerate"), json={}).status_code == 400
+
+
+def test_regenerate_and_take_refused_while_batch_runs(env):
+    client, store, ds, vid, cid, secs = _gen(env)
+    runner = client.app.state.runner
+    for status in ("queued", "running"):
+        store.update_video(ds, vid, status=status)
+        for tail, body in (("regenerate", {}), ("take", {"take": 1})):
+            r = client.post(_url(ds, cid, tail), json=body)
+            assert r.status_code == 409 and r.json()["detail"]["error"] == "batch_busy"
+    assert not any(c[0] == "regenerate_clip" for c in runner.calls) and store.chosen_take(ds, cid)["take"] == 2

@@ -325,12 +325,17 @@ def video_clips(dataset_id: str, video_id: str, request: Request) -> list[dict]:
     except ValueError:
         cmap = None
     # to_orig maps a start in a splice or a legacy 2 s gap forward and an end backward: same path for both maps
+    from .elevenlabs import with_takes
+
     out = []
     for c in store.clips(dataset_id, video_id=video_id):
+        if c.get("gen_state") in SKIPPED:
+            continue  # skipped lines never reach review
         start, end = c["start_s"], c["end_s"]
         if cmap and start is not None and end is not None:
             o_start, o_end = to_orig(start, cmap), to_orig(end, cmap, end=True)
         else:
             o_start, o_end = start, end
-        out.append({**c, "reason": _reason(c), "orig_start_s": o_start, "orig_end_s": o_end})
+        out.append(with_takes(store, dataset_id, {**c, "reason": _reason(c), "orig_start_s": o_start,
+                                                  "orig_end_s": o_end}))
     return out

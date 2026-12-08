@@ -162,11 +162,21 @@ def clip_words(dataset_id: str, clip_id: str, request: Request) -> dict:
 def clip_audio(dataset_id: str, clip_id: str, request: Request, span: Literal["orig"] | None = None) -> FileResponse:
     clip = _clip_or_404(request, dataset_id, clip_id)
     data_dir = request.app.state.settings.data_dir
-    vocals = vocals_path(data_dir, dataset_id, clip["video_id"])
-    if not vocals.is_file():
-        raise HTTPException(404, "vocals stem not available yet")
+    stem = clip_id
+    if clip.get("text_src"):  # generated: the chosen take's prepared wav takes the place of the vocals stem
+        take = request.app.state.store.chosen_take(dataset_id, clip_id)
+        if take is None or not take["wav_file"]:
+            raise HTTPException(404, "take not prepared yet")
+        vocals = video_dir(data_dir, dataset_id, clip["video_id"]) / take["wav_file"]
+        stem = f"{clip_id}.t{take['take']}"  # a cached slice must not outlive a change of take
+        if not vocals.is_file():
+            raise HTTPException(404, "take not prepared yet")
+    else:
+        vocals = vocals_path(data_dir, dataset_id, clip["video_id"])
+        if not vocals.is_file():
+            raise HTTPException(404, "vocals stem not available yet")
     start, end = original_span(clip) if span == "orig" else (clip["start_s"], clip["end_s"])
-    name = f"{clip_id}.orig.wav" if span == "orig" else f"{clip_id}.wav"
+    name = f"{stem}.orig.wav" if span == "orig" else f"{stem}.wav"
     out = video_dir(data_dir, dataset_id, clip["video_id"]) / "clips" / name
     _write_slice(vocals, out, start, end)
     return FileResponse(out, media_type="audio/wav")
