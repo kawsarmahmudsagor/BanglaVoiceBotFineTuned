@@ -48,7 +48,8 @@ def safe(name: str) -> str:
 
 
 def take_stem(clip: dict, take: int) -> str:
-    return f"{safe(clip['conv'])}_{clip['turn']}_t{take}"
+    """File name of a take; idx (unique in the batch) first, since safe() can map two sheet names to one."""
+    return f"{clip['idx']:04d}_{safe(clip['conv'])}_{clip['turn']}_t{take}"
 
 
 def _heard(words: list[dict]) -> str:

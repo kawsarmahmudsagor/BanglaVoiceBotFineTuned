@@ -194,11 +194,26 @@ def test_el_batch_runs_its_own_stages(env):
     assert t["take"] == 1 and t["fmt"] == "pcm_24000" and t["chars"] == 6
     vdir = video_dir(settings.data_dir, ds, "b1")
     assert (vdir / t["raw_file"]).read_bytes() == tts.audio(line("ক", 6))
-    assert t["raw_file"] == "tts/conv_one_1_t1.pcm" and t["wav_file"] == "clips/conv_one_1_t1.wav"
+    assert t["raw_file"] == "tts/0000_conv_one_1_t1.pcm" and t["wav_file"] == "clips/0000_conv_one_1_t1.wav"
     assert (vdir / t["wav_file"]).is_file()
     assert clips[0]["start_s"] == 0 and clips[0]["end_s"] == pytest.approx(1.5, abs=0.02)
     assert video(store, ds, "b1")["chars_used"] == 6 + len("Facebook এ দেখুন।") + 8
     assert len(bus.of("video_done")) == 2
+
+
+def test_conversations_whose_names_collide_get_their_own_files(env):
+    store, bus, settings, make = env
+    ds = el_dataset(store)
+    a, b = line("ক", 6), line("খ", 6)
+    add_batch(store, settings, ds, "b1", {"কাল": seller(a), "কিল": seller(b)})  # safe(): both "ক_ল"
+    tts = FakeTts()
+    run(make(Fakes(), tts), ds)
+    t0, t1 = store.chosen_take(ds, "b1_0000"), store.chosen_take(ds, "b1_0001")
+    assert t0["raw_file"] != t1["raw_file"] and t0["wav_file"] != t1["wav_file"]
+    vdir = video_dir(settings.data_dir, ds, "b1")
+    assert (vdir / t0["raw_file"]).read_bytes() == tts.audio(a)
+    assert (vdir / t1["raw_file"]).read_bytes() == tts.audio(b)
+    assert [c["status"] for c in by_idx(store, ds, "b1")] == ["needs_review", "needs_review"]  # each heard its own
 
 
 def test_parse_then_awaits_start(env):
@@ -481,7 +496,7 @@ def test_regenerate_adds_take_and_keeps_text(env):
     assert out["end_s"] == pytest.approx(2.3, abs=0.02) and out["start_s"] == 0
     takes = store.takes(ds, "b1_0000")
     assert [(t["take"], t["chosen"]) for t in takes] == [(1, 0), (2, 1)]
-    assert takes[1]["raw_file"] == "tts/c_1_t2.pcm" and takes[1]["wav_file"] == "clips/c_1_t2.wav"
+    assert takes[1]["raw_file"] == "tts/0000_c_1_t2.pcm" and takes[1]["wav_file"] == "clips/0000_c_1_t2.wav"
     assert takes[1]["cer"] == 0.0 and takes[1]["seed"] == tts.calls[1]["seed"]
     assert tts.calls[1]["stability"] == 1.0 and tts.calls[1]["context"] == "কেমন আছেন?"
     assert video(store, ds, "b1")["chars_used"] == 12
