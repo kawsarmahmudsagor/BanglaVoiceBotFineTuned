@@ -13,6 +13,7 @@ BACKENDS = REPO / "backend" / "workers" / "backends"
 IN_SCOPE = {
     "qwen3-4b-instruct-2507": "unsloth",
     "gemma-3-4b-it": "unsloth",
+    "gemma-4-e4b-it": "unsloth",
     "titulm": "unsloth",
     "whisper-large-v3-turbo": "hf",
     "whisper-large-v3-turbo-bn": "hf",
