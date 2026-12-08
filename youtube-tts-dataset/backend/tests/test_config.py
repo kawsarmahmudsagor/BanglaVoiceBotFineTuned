@@ -118,3 +118,12 @@ def test_elevenlabs_keys_parsed(tmp_path):
     assert s.elevenlabs_model == "scribe_v3"
     s2 = load_settings({"ELEVENLABS_MODEL": "scribe_v2"}, sub_env=tmp_path / "none", root_env=tmp_path / "none2")
     assert elevenlabs_keys(s2) == [] and s2.elevenlabs_model == "scribe_v2"
+
+
+def test_tts_key_and_base_url_from_env(tmp_path):
+    s = load_settings({}, sub_env=tmp_path / "a.env", root_env=tmp_path / "b.env")
+    assert s.elevenlabs_tts_key == ""
+    assert s.elevenlabs_base_url == "https://api.elevenlabs.io"
+    s = load_settings({"ELEVENLABS_TTS_KEY": "kk", "ELEVENLABS_BASE_URL": "http://fake"},
+                      sub_env=tmp_path / "a.env", root_env=tmp_path / "b.env")
+    assert (s.elevenlabs_tts_key, s.elevenlabs_base_url) == ("kk", "http://fake")

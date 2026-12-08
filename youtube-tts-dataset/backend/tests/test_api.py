@@ -59,6 +59,20 @@ class FakeRunner:
     def retry_llm(self, dataset_id):
         self.calls.append(("retry_llm", dataset_id))
 
+    def start_batch(self, dataset_id, video_id):
+        self.calls.append(("start_batch", dataset_id, video_id))
+
+    def resume_batch(self, dataset_id, video_id, credit_cap):
+        self.calls.append(("resume_batch", dataset_id, video_id, credit_cap))
+
+    def regenerate_clip(self, dataset_id, clip_id, reset_text):
+        self.calls.append(("regenerate_clip", dataset_id, clip_id, reset_text))
+        return {}
+
+    def finish_batch(self, dataset_id, video_id):
+        self.calls.append(("finish_batch", dataset_id, video_id))
+        return 0
+
 
 class FakeLlm:
     ok = True

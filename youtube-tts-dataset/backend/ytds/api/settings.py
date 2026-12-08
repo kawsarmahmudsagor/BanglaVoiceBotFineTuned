@@ -15,6 +15,8 @@ from ..llm import OllamaClient
 from ..pipeline.elevenlabs import ElevenLabsClient
 from ..store import STT_PROVIDERS, Store
 
+TTS_MODELS = ("eleven_v3", "eleven_v4")  # ElevenLabs TTS models a dataset can use
+
 router = APIRouter(prefix="/api")
 
 CHECK_TIMEOUT_S = 5.0
@@ -100,7 +102,8 @@ def _settings_body(request: Request) -> dict:
     stt = stt_status(request)
     return {"thresholds": store.get_thresholds().model_dump(), "cookies_path": store.get_setting("cookies_path") or "",
             "llm_host": host, "llm_model": model, "llm_gpu": settings.llm_gpu, "models": stage_models(model, store, stt),
-            "transcription": transcription_choices(store, settings), "stt": stt}
+            "transcription": transcription_choices(store, settings), "stt": stt,
+            "tts": {"key_set": bool(settings.elevenlabs_tts_key), "model_choices": list(TTS_MODELS)}}
 
 
 @router.get("/settings")

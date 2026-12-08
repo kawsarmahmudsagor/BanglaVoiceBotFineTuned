@@ -14,9 +14,10 @@ from ytds.config import Thresholds
 Stage = Literal[
     "download", "cut", "separate", "pieces", "transcribe_a", "transcribe_b", "punctuate_pieces",
     "group", "quality", "select", "punctuate",
+    "parse", "generate", "prepare", "check", "transliterate",  # ElevenLabs TTS batches
     "segment", "transcribe", "fallback",  # legacy: old marks still type-check
 ]
-VideoStatus = Literal["fetching", "awaiting_cut", "queued", "running", "done", "failed", "skipped"]
+VideoStatus = Literal["fetching", "awaiting_cut", "queued", "running", "done", "failed", "skipped", "paused"]
 ClipStatus = Literal[
     "dropped", "auto", "flagged", "needs_review", "pending_llm", "approved", "rejected"
 ]
@@ -26,13 +27,16 @@ DropReason = Literal["length", "dnsmos", "other_speaker", "bad_stt"]
 VIDEO_COLS = (
     "url", "title", "channel", "upload_date", "duration_s", "license", "status", "error", "warning",
     "origin", "source", "cuts", "media", "model_a", "model_b", "removed",
+    "side", "credit_cap", "chars_used", "stability", "pilot", "pause_reason", "parent",
 )
 CLIP_COLS = (
     "video_id", "idx", "start_s", "end_s", "dnsmos", "speaker_sim", "drop_reason", "text_a",
     "text_b", "cer", "text_en", "text_translated", "text_final", "text_source", "status", "no_punct",
     "flag", "text_pick", "score_a", "score_b", "range_idx",
     "cut_from_start_s", "cut_from_end_s", "cut_from_text",
+    "text_src", "text_auto", "context_prev", "conv", "turn", "gen_state", "gen_error", "checked",
 )
+TAKE_UPDATE_COLS = ("wav_file", "scribe_text", "cer")
 PIECE_COLS = (
     "range_idx", "start_s", "end_s", "text_a", "text_b", "a_tokens", "a_compression", "a_retry_failed",
     "text", "broken", "no_punct", "stt_source", "words",
@@ -63,6 +67,10 @@ CREATE TABLE IF NOT EXISTS pieces(
   text_a TEXT, text_b TEXT, a_tokens INTEGER, a_compression REAL, a_retry_failed INTEGER DEFAULT 0,
   text TEXT, broken INTEGER DEFAULT 0, no_punct INTEGER DEFAULT 0, stt_source TEXT, words TEXT,
   PRIMARY KEY(dataset_id, video_id, idx));
+CREATE TABLE IF NOT EXISTS takes(
+  dataset_id TEXT, clip_id TEXT, take INTEGER, seed INTEGER, raw_file TEXT, wav_file TEXT, fmt TEXT,
+  scribe_text TEXT, cer REAL, chars INTEGER, chosen INTEGER DEFAULT 0, created REAL,
+  PRIMARY KEY(dataset_id, clip_id, take));
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 """
 
@@ -70,6 +78,12 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 _NEW_VIDEO_COLS = (
     ("origin", "TEXT"), ("source", "TEXT"), ("cuts", "TEXT"), ("media", "TEXT"),
     ("model_a", "TEXT"), ("model_b", "TEXT"), ("removed", "TEXT"),
+    # ElevenLabs TTS batches (spec 2026-12-08)
+    ("side", "TEXT"), ("credit_cap", "INTEGER"), ("chars_used", "INTEGER DEFAULT 0"), ("stability", "REAL"),
+    ("pilot", "INTEGER DEFAULT 0"), ("pause_reason", "TEXT"), ("parent", "TEXT"),
+)
+_NEW_DATASET_COLS = (
+    ("kind", "TEXT DEFAULT 'youtube'"), ("voice_id", "TEXT"), ("voice_name", "TEXT"), ("tts_model", "TEXT"),
 )
 _NEW_PIECE_COLS = (
     ("stt_source", "TEXT"),  # "elevenlabs", or NULL for the local models
@@ -92,6 +106,9 @@ _NEW_CLIP_COLS = (
     ("flag", "TEXT"), ("text_pick", "TEXT"), ("score_a", "REAL"), ("score_b", "REAL"), ("range_idx", "INTEGER"),
     # span and text before the first trim in review (spec 2026-12-03 review trim)
     ("cut_from_start_s", "REAL"), ("cut_from_end_s", "REAL"), ("cut_from_text", "TEXT"),
+    # ElevenLabs TTS batches (spec 2026-12-08)
+    ("text_src", "TEXT"), ("text_auto", "TEXT"), ("context_prev", "TEXT"), ("conv", "TEXT"), ("turn", "INTEGER"),
+    ("gen_state", "TEXT"), ("gen_error", "TEXT"), ("checked", "INTEGER"),
 )
 
 
@@ -116,7 +133,7 @@ class Store:
     def _migrate(self) -> None:
         """Bring a database from an older schema up to date. Caller holds the lock and a transaction."""
         self._swap_models()
-        for table, cols in (("videos", _NEW_VIDEO_COLS), ("clips", _NEW_CLIP_COLS), ("pieces", _NEW_PIECE_COLS)):
+        for table, cols in (("datasets", _NEW_DATASET_COLS), ("videos", _NEW_VIDEO_COLS), ("clips", _NEW_CLIP_COLS), ("pieces", _NEW_PIECE_COLS)):
             have = {r["name"] for r in self._db.execute(f"PRAGMA table_info({table})")}
             for name, decl in cols:
                 if name not in have:
@@ -196,11 +213,15 @@ class Store:
             return [dict(r) for r in self._db.execute(sql, args).fetchall()]
 
     # datasets
-    def create_dataset(self, name: str, speaker: str) -> str:
+    def create_dataset(
+        self, name: str, speaker: str, *, kind: str = "youtube",
+        voice_id: str | None = None, voice_name: str | None = None, tts_model: str | None = None,
+    ) -> str:
         ds_id = uuid.uuid4().hex[:12]
         self._write(
-            "INSERT INTO datasets(id, name, speaker, created) VALUES (?,?,?,?)",
-            (ds_id, name, speaker, time.time()),
+            "INSERT INTO datasets(id, name, speaker, created, kind, voice_id, voice_name, tts_model) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (ds_id, name, speaker, time.time(), kind, voice_id, voice_name, tts_model),
         )
         return ds_id
 
@@ -239,10 +260,56 @@ class Store:
         return self._read("SELECT * FROM videos WHERE dataset_id=? ORDER BY rowid", (dataset_id,))
 
     def delete_video(self, dataset_id: str, video_id: str) -> None:
-        """Remove the video with its stage marks and clips."""
+        """Remove the video with its stage marks, clips and takes."""
         with self._lock, self._db:
+            self._db.execute(
+                "DELETE FROM takes WHERE dataset_id=? AND clip_id LIKE ? ESCAPE '\\'",
+                (dataset_id, video_id.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "\\_%"),
+            )
             for table, col in (("videos", "id"), ("stages", "video_id"), ("clips", "video_id"), ("pieces", "video_id")):
                 self._db.execute(f"DELETE FROM {table} WHERE dataset_id=? AND {col}=?", (dataset_id, video_id))
+
+    # takes (ElevenLabs TTS: one row per generated audio of a clip)
+    def add_take(self, dataset_id: str, clip_id: str, *, seed: int, raw_file: str, fmt: str, chars: int) -> int:
+        """Add the next take of the clip; it becomes the only chosen one. Returns its number."""
+        with self._lock, self._db:
+            n = self._db.execute(
+                "SELECT COALESCE(MAX(take), 0) + 1 FROM takes WHERE dataset_id=? AND clip_id=?", (dataset_id, clip_id)
+            ).fetchone()[0]
+            self._db.execute("UPDATE takes SET chosen=0 WHERE dataset_id=? AND clip_id=?", (dataset_id, clip_id))
+            self._db.execute(
+                "INSERT INTO takes(dataset_id, clip_id, take, seed, raw_file, fmt, chars, chosen, created) "
+                "VALUES (?,?,?,?,?,?,?,1,?)",
+                (dataset_id, clip_id, n, seed, raw_file, fmt, chars, time.time()),
+            )
+        return n
+
+    def update_take(self, dataset_id: str, clip_id: str, take: int, **fields: Any) -> None:
+        _check(fields, TAKE_UPDATE_COLS)
+        if not fields:
+            return
+        sets = ", ".join(f"{k}=?" for k in fields)
+        self._write(
+            f"UPDATE takes SET {sets} WHERE dataset_id=? AND clip_id=? AND take=?",
+            (*fields.values(), dataset_id, clip_id, take),
+        )
+
+    def takes(self, dataset_id: str, clip_id: str) -> list[dict]:
+        return self._read("SELECT * FROM takes WHERE dataset_id=? AND clip_id=? ORDER BY take", (dataset_id, clip_id))
+
+    def chosen_take(self, dataset_id: str, clip_id: str) -> dict | None:
+        rows = self._read("SELECT * FROM takes WHERE dataset_id=? AND clip_id=? AND chosen=1", (dataset_id, clip_id))
+        return rows[0] if rows else None
+
+    def choose_take(self, dataset_id: str, clip_id: str, take: int) -> bool:
+        """Make this take the only chosen one; False when the clip has no such take."""
+        with self._lock, self._db:
+            if not self._db.execute(
+                "SELECT 1 FROM takes WHERE dataset_id=? AND clip_id=? AND take=?", (dataset_id, clip_id, take)
+            ).fetchone():
+                return False
+            self._db.execute("UPDATE takes SET chosen=(take=?) WHERE dataset_id=? AND clip_id=?", (take, dataset_id, clip_id))
+        return True
 
     # stages
     def mark_stage(self, dataset_id: str, video_id: str, stage: Stage, done: bool) -> None:

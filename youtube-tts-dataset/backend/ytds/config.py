@@ -56,6 +56,8 @@ class Settings(BaseModel):
     model_b_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\qwen-3-asr-finetune-1\safetensors"
     whisper_ft1_path: str = r"C:\Users\BS23-DESKTOP-00038\Downloads\whisper-finetune-1\modelswhisper-v3-bn-version1"
     elevenlabs_api_keys: str = ""  # ELEVENLABS_API_KEYS: comma-separated, used in turn (spec 2026-12-03 ElevenLabs)
+    elevenlabs_tts_key: str = ""  # ELEVENLABS_TTS_KEY: the cloned-voice TTS key; never shown or logged
+    elevenlabs_base_url: str = "https://api.elevenlabs.io"  # ELEVENLABS_BASE_URL: the fake server in dev runs
     elevenlabs_model: str = "scribe_v3"  # the most accurate Scribe batch model
 
 
@@ -106,6 +108,8 @@ def load_settings(
         ("LLM_MODEL_VM", "llm_model_vm"),
         ("ELEVENLABS_API_KEYS", "elevenlabs_api_keys"),
         ("ELEVENLABS_MODEL", "elevenlabs_model"),
+        ("ELEVENLABS_TTS_KEY", "elevenlabs_tts_key"),
+        ("ELEVENLABS_BASE_URL", "elevenlabs_base_url"),
     ]:
         if merged.get(key):
             kw[field] = merged[key]

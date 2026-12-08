@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from ..config import SUB_ROOT, Settings, export_hf_token
 from ..events import EventBus
 from ..store import Store
-from . import dataset, jobs, review, settings as settings_routes, studio, ws
+from . import dataset, elevenlabs, jobs, review, settings as settings_routes, studio, ws
 
 FRONTEND_DIST = SUB_ROOT / "frontend" / "dist"
 
@@ -60,7 +60,7 @@ def create_app(settings: Settings, runner=None, store: Store | None = None, bus:
     app = FastAPI(title="ytds", lifespan=lifespan)
     app.state.settings, app.state.store, app.state.bus, app.state.runner = settings, store, bus, runner
     app.state.exports = set()  # dataset ids with an export running
-    for module in (jobs, review, dataset, settings_routes, studio, ws):
+    for module in (jobs, review, dataset, settings_routes, studio, elevenlabs, ws):
         app.include_router(module.router)
     if FRONTEND_DIST.is_dir():
         index = FRONTEND_DIST / "index.html"

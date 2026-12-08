@@ -4,14 +4,18 @@ import { summaryText, unreviewedOf, UnreviewedDialog } from "../exportHelpers";
 import type { ClipFlag, ReviewClip, StudioClip } from "../types";
 import { useJobEvents } from "../useJobEvents";
 import { Icon } from "./Icon";
+import { GeneratedCard } from "./GeneratedCard";
 import { ReviewCard, STATUS_LABEL } from "./ReviewCard";
 
-type Filter = "needs" | "all" | "approved" | "rejected" | "dropped";
+type Filter = "needs" | "all" | "approved" | "rejected" | "dropped" | "mismatch" | "failed";
 
 const FLAG_LABEL: Record<ClipFlag, string> = {
   incomplete_sentence: "Incomplete sentence",
   unsplit: "Not split by LLM",
   disagree: "Models disagree",
+  mismatch: "Heard text differs from the line",
+  not_checked: "Not checked",
+  script_guard: "Script changed by the guard",
 };
 const DROP_LABEL: Record<string, string> = {
   bad_stt: "Broken transcript",
@@ -21,12 +25,17 @@ const DROP_LABEL: Record<string, string> = {
 };
 const ATTENTION = ["flagged", "needs_review", "pending_llm"];
 
+/** Generated batches: the flag stays on a clip after it is decided, so Needs review looks at the status only. */
+const needsGenerated = (c: StudioClip) => c.status != null && ATTENTION.includes(c.status);
+
 const PREDICATE: Record<Filter, (c: StudioClip) => boolean> = {
   needs: (c) => (c.status != null && ATTENTION.includes(c.status)) || c.flag != null,
   all: () => true,
   approved: (c) => c.status === "approved",
   rejected: (c) => c.status === "rejected",
   dropped: (c) => c.status === "dropped",
+  mismatch: (c) => c.flag === "mismatch",
+  failed: (c) => c.gen_state === "failed",
 };
 const LABEL: Record<Filter, string> = {
   needs: "Needs review",
@@ -34,8 +43,12 @@ const LABEL: Record<Filter, string> = {
   approved: "Approved",
   rejected: "Rejected",
   dropped: "Dropped",
+  mismatch: "Mismatch",
+  failed: "Failed",
 };
 const ORDER: Filter[] = ["needs", "approved", "rejected", "dropped", "all"];
+/** Generated (ElevenLabs) batches: Dropped is not a filter there; mismatched lines come first. */
+const GENERATED_ORDER: Filter[] = ["all", "needs", "mismatch", "failed", "approved", "rejected"];
 
 /** Seconds as m:ss.s (truncated to a tenth). */
 export function formatOrig(s: number): string {
@@ -107,12 +120,18 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
     load();
   }, [load]);
 
+  const generated = (clips ?? []).some((c) => c.text_src != null);
+  const order = generated ? GENERATED_ORDER : ORDER;
+  const predicate = useMemo(
+    () => (generated ? { ...PREDICATE, needs: needsGenerated } : PREDICATE),
+    [generated],
+  );
   const counts = useMemo(() => {
     const out = {} as Record<Filter, number>;
-    for (const f of ORDER) out[f] = (clips ?? []).filter(PREDICATE[f]).length;
+    for (const f of GENERATED_ORDER.concat(ORDER)) out[f] = (clips ?? []).filter(predicate[f]).length;
     return out;
-  }, [clips]);
-  const reviewable = clips ? clips.length - counts.dropped : 0;
+  }, [clips, predicate]);
+  const reviewable = clips ? clips.length - counts.dropped - counts.failed : 0;
 
   const countsRef = useRef(onCounts);
   countsRef.current = onCounts;
@@ -121,7 +140,11 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
   }, [clips, counts.approved, reviewable]);
 
   const active: Filter = filter ?? (counts.needs > 0 ? "needs" : "all");
-  const shown = useMemo(() => (clips ?? []).filter(PREDICATE[active]), [clips, active]);
+  const shown = useMemo(() => {
+    const rows = (clips ?? []).filter(predicate[active]);
+    // stable sort: mismatched lines first, the sheet order otherwise
+    return generated ? [...rows].sort((a, b) => Number(b.flag === "mismatch") - Number(a.flag === "mismatch")) : rows;
+  }, [clips, active, generated, predicate]);
   const current = shown.find((c) => c.id === selected) ?? shown[0] ?? null;
 
   // keep what the reviewer looks at on screen: the card after a tile click, the tile after J/K
@@ -136,6 +159,11 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
 
   function replace(updated: Partial<StudioClip> & { id: string }) {
     setClips((cs) => cs && cs.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
+  }
+  /** A generated clip after Regenerate, a take choice or a saved cut: the server's clip replaces the row. */
+  function replaceWhole(u: ReviewClip | { id: string; text_final: string | null }) {
+    if ("start_s" in u) replace({ ...u, orig_start_s: u.start_s, orig_end_s: u.end_s });
+    else replace(u);
   }
   // a trim moves the span: the original-video times move by the same amount
   const merge = (c: StudioClip, r: ReviewClip) => ({
@@ -183,14 +211,15 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
 
   const running = exportState.status === "running";
   const pct = exportState.total > 0 ? Math.round((exportState.done / exportState.total) * 100) : 0;
-  const readOnly = current != null && (current.status === "dropped" || current.status == null);
+  const failedLine = current?.gen_state === "failed";
+  const readOnly = current != null && !failedLine && (current.status === "dropped" || current.status == null);
   const position = current ? shown.findIndex((c) => c.id === current.id) + 1 : 0;
 
   return (
     <section className="studio-review" data-video-id={videoId} aria-label="Review clips">
       <div className="studio-review__bar">
         <div className="studio-review__filters" role="group" aria-label="Filter clips">
-          {ORDER.map((f) => (
+          {order.map((f) => (
             <button key={f} type="button" className="chip" aria-pressed={f === active}
               aria-label={`${LABEL[f]} (${counts[f]})`} onClick={() => setFilter(f)}>
               <span>{LABEL[f]}</span>
@@ -292,6 +321,13 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
                   </p>
                 )}
               </div>
+            ) : current.text_src != null ? (
+              <GeneratedCard key={current.id} datasetId={datasetId}
+                clip={{ ...current, status: current.status ?? "needs_review", reason: current.reason ?? "review" }}
+                onApprove={async (text, cut) =>
+                  replaceWhole(await patchClip(datasetId, current.id, { text_final: text, status: "approved", ...cut }))}
+                onReject={async () => replaceWhole(await patchClip(datasetId, current.id, { status: "rejected" }))}
+                onChanged={replaceWhole} />
             ) : (
               <ReviewCard key={current.id} clip={toReviewClip(current)!} videoTitle={videoTitle}
                 onApprove={async (text, cut) =>
@@ -317,7 +353,7 @@ export function StudioReview({ datasetId, videoId, onCounts, videoTitle, inlineE
                   <button type="button" className={`rtile${c.status ? ` rtile--${c.status}` : ""}`} data-clip={c.id}
                     aria-current={current.id === c.id} onClick={() => open(c.id)}>
                     <span className="rtile__top">
-                      <span className="num rtile__time">{`${formatOrig(c.orig_start_s)}–${formatOrig(c.orig_end_s)}`}</span>
+                      <span className="num rtile__time">{c.text_src != null ? `Line ${c.idx + 1}` : `${formatOrig(c.orig_start_s)}–${formatOrig(c.orig_end_s)}`}</span>
                       {c.text_pick && (
                         <span className={`rtile__model rtile__model--${c.text_pick}`}>
                           <span className="visually-hidden">Model </span>

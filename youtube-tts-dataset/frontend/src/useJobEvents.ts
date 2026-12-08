@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { eventsUrl, getDataset } from "./api";
-import { STAGES, type ExportState, type ExportSummary, type JobEvent, type Stage, type VideoDetail, type VideoState } from "./types";
+import { EL_STAGES, STAGES, type ExportState, type ExportSummary, type JobEvent, type Stage, type VideoDetail, type VideoState } from "./types";
 
 const BACKOFF_S = [1, 2, 4, 8, 10];
 const LOG_MAX = 500;
 
 export function toVideoState(v: VideoDetail): VideoState {
-  return { ...v, progress: {}, currentStage: STAGES.find((s) => !v.stages[s]) ?? null, eta_s: null };
+  return { ...v, progress: {}, currentStage: ("parse" in v.stages ? EL_STAGES : STAGES).find((s) => !v.stages[s]) ?? null, eta_s: null };
 }
 
-const isStage = (s: unknown): s is Stage => STAGES.includes(s as Stage);
+const isStage = (s: unknown): s is Stage => (STAGES as readonly unknown[]).includes(s) || (EL_STAGES as readonly unknown[]).includes(s);
 
 /** ElevenLabs once seen stays seen; a local event after it means the local models took over. */
 function nextStt(prev: VideoState["stt"], source: "elevenlabs" | "local"): NonNullable<VideoState["stt"]> {
@@ -29,15 +29,20 @@ export function applyEvent(videos: VideoState[], e: JobEvent): VideoState[] {
           ...v,
           status: v.status === "queued" ? "running" : v.status,
           currentStage: e.stage,
-          progress: { ...v.progress, [e.stage]: { done: e.done ?? 0, total: e.total ?? 0 } },
+          progress: {
+            ...v.progress,
+            [e.stage]: { done: e.done ?? 0, total: e.total ?? 0, ...(e.chars_used != null ? { chars_used: e.chars_used } : {}) },
+          },
           eta_s: e.eta_s ?? null,
           stt: e.source ? nextStt(v.stt, e.source) : v.stt,
         };
       case "stage_done": {
         if (!isStage(e.stage)) return v;
         const stages = { ...v.stages, [e.stage]: true };
-        return { ...v, stages, currentStage: STAGES.find((s) => !stages[s]) ?? null, eta_s: null };
+        return { ...v, stages, currentStage: ("parse" in stages ? EL_STAGES : STAGES).find((s) => !stages[s]) ?? null, eta_s: null };
       }
+      case "paused": // an ElevenLabs batch stopped on its cap, credits or key: not a failure
+        return { ...v, status: "paused", eta_s: null };
       case "stage_failed":
         return { ...v, status: "failed", error: e.error ?? "stage failed", eta_s: null };
       case "video_done":

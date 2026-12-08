@@ -100,7 +100,7 @@ test("gpu tenant labels", () => {
 const studio = (over: Partial<StudioVideo> = {}): StudioVideo => ({
   id: "v1", title: "T", url: "u", source: "youtube", status: "running", error: null, warning: null,
   duration_s: 100, media_ready: true, cuts: null, removed: null,
-  stages: stagesWith(["download", "cut"]), clips: { total: 9, kept: 7, flagged: 0, dropped: 2 },
+  stages: stagesWith(["download", "cut"]), clips: { total: 9, kept: 7, flagged: 0, dropped: 2 }, tts: null,
   ...over,
 });
 

@@ -16,10 +16,13 @@ import type {
   LlmTestResult,
   ReviewClip,
   ReviewFilters,
+  SheetPlan,
   ReviewQueue,
   SettingsUpdate,
   StudioClip,
   StudioVideo,
+  Subscription,
+  Voice,
 } from "./types";
 
 /** A non-2xx response. `body` is the parsed JSON (FastAPI errors carry `detail`). */
@@ -90,9 +93,10 @@ export const getClipWords = (id: string, clipId: string) =>
   request<{ words: TimedWord[] }>("GET", `${clip(id, clipId)}/words`);
 export const patchClip = (id: string, clipId: string, patch: ClipPatch) =>
   request<ReviewClip>("PATCH", clip(id, clipId), patch);
-/** URL for an <audio> element; the backend slices the vocals stem on demand. `orig`: the span before any trim. */
-export const clipAudioUrl = (id: string, clipId: string, orig = false) =>
-  `${clip(id, clipId)}/audio${orig ? "?span=orig" : ""}`;
+/** URL for an <audio> element; the backend slices the vocals stem on demand. `orig`: the span before any trim.
+ * `take` (generated clips): that take, whole and untrimmed. */
+export const clipAudioUrl = (id: string, clipId: string, orig = false, take?: number) =>
+  `${clip(id, clipId)}/audio${take != null ? `?take=${take}` : orig ? "?span=orig" : ""}`;
 /** The clip's WAV bytes, for drawing its waveform. */
 export async function getClipAudio(id: string, clipId: string, orig = false): Promise<ArrayBuffer> {
   const res = await fetch(clipAudioUrl(id, clipId, orig));
@@ -128,15 +132,15 @@ export class UploadError extends Error {
   }
 }
 
-/** Uploads the raw file as the request body (the name goes in `?filename=`), reporting progress. */
-export function uploadStudioFile(
-  id: string,
+/** Uploads the raw file as the request body to `url` (which carries `?filename=`), reporting progress. */
+function uploadRaw(
+  url: string,
   file: File,
   onProgress: (sent: number, total: number) => void,
 ): Promise<{ video_id: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${ds(id)}/studio/upload?filename=${encodeURIComponent(file.name)}`);
+    xhr.open("POST", url);
     xhr.upload.onprogress = (e) => onProgress(e.loaded, e.total);
     xhr.onerror = () => reject(new UploadError(0, "upload failed: network error"));
     xhr.onabort = () => reject(new UploadError(0, "upload cancelled"));
@@ -155,6 +159,40 @@ export function uploadStudioFile(
     xhr.send(file);
   });
 }
+
+/** Uploads a video or audio file (the name goes in `?filename=`), reporting progress. */
+export const uploadStudioFile = (id: string, file: File, onProgress: (sent: number, total: number) => void) =>
+  uploadRaw(`${ds(id)}/studio/upload?filename=${encodeURIComponent(file.name)}`, file, onProgress);
+
+/** Uploads a script sheet (.xlsx) for the speaker `side` to generate; a 409 carries the existing batch's `video_id`. */
+export const uploadSheet = (
+  id: string,
+  file: File,
+  side: "seller" | "customer",
+  onProgress: (sent: number, total: number) => void,
+) => uploadRaw(`${ds(id)}/studio/sheets?filename=${encodeURIComponent(file.name)}&side=${side}`, file, onProgress);
+
+// elevenlabs: voices and credits (400 detail.error "tts_key_missing" | "tts_key_rejected"), batch plan, start, takes
+export const getVoices = () => request<Voice[]>("GET", "/api/elevenlabs/voices");
+export const getSubscription = () => request<Subscription>("GET", "/api/elevenlabs/subscription");
+/** What a start would generate; 409 plan_not_ready while the sheet is still being read. */
+export const getPlan = (id: string, videoId: string) => request<SheetPlan>("GET", `${vid(id, videoId)}/plan`);
+/** Starts a batch (or, with `pilot`, a one-conversation pilot batch whose id comes back as `video_id`). */
+export const startBatch = (id: string, videoId: string, body: { credit_cap: number; stability: number; pilot: boolean }) =>
+  request<{ video_id: string; credit_cap: number }>("POST", `${vid(id, videoId)}/start`, body);
+export const resumeBatch = (id: string, videoId: string, creditCap?: number) =>
+  request<{ video_id: string; credit_cap: number | null }>("POST", `${vid(id, videoId)}/resume`, {
+    credit_cap: creditCap,
+  });
+/** A paused batch stops generating and goes on with the lines it has; the rest are left out of this batch. */
+export const finishBatch = (id: string, videoId: string) =>
+  request<{ video_id: string; skipped: number }>("POST", `${vid(id, videoId)}/finish`);
+/** A new take of the line (spends credits). 402 out_of_credits, 400 tts_key_rejected, 409 batch_busy, 502 tts_failed. */
+export const regenerateClip = (id: string, clipId: string, resetText: boolean) =>
+  request<ReviewClip>("POST", `${clip(id, clipId)}/regenerate`, { reset_text: resetText });
+/** Makes another take the clip's audio; the clip goes back to review. */
+export const chooseTake = (id: string, clipId: string, take: number) =>
+  request<ReviewClip>("POST", `${clip(id, clipId)}/take`, { take });
 
 // dataset stats and export
 export const getStats = (id: string) => request<DatasetStats>("GET", `${ds(id)}/stats`);

@@ -1,10 +1,19 @@
-import { STAGES, type Stage, type StudioVideo, type VideoState } from "../types";
+import { EL_STAGES, STAGES, type Stage, type StudioVideo, type VideoState } from "../types";
 
 /** The six user-facing steps of the Prepare screen; each groups backend stages (spec §5). */
-export type StepKey = "fetch" | "clean" | "speech" | "transcribe" | "punct" | "build";
+export type StepKey =
+  | "fetch" | "clean" | "speech" | "transcribe" | "punct" | "build" // YouTube and uploaded videos
+  | "parse" | "generate" | "prepare" | "check" | "transliterate"; // ElevenLabs batches
 export type StepState = "done" | "active" | "failed" | "stopped" | "waiting";
 
-export const PROGRESS_STEPS: { key: StepKey; label: string; stages: Stage[]; weight: number }[] = [
+export interface ProgressStep {
+  key: StepKey;
+  label: string;
+  stages: Stage[];
+  weight: number;
+}
+
+export const PROGRESS_STEPS: ProgressStep[] = [
   { key: "fetch", label: "Get video", stages: ["download", "cut"], weight: 5 },
   { key: "clean", label: "Clean audio", stages: ["separate"], weight: 15 },
   { key: "speech", label: "Find speech", stages: ["pieces"], weight: 5 },
@@ -13,10 +22,19 @@ export const PROGRESS_STEPS: { key: StepKey; label: string; stages: Stage[]; wei
   { key: "build", label: "Build clips", stages: ["group", "quality", "select", "punctuate"], weight: 15 },
 ];
 
+/** The five steps of an ElevenLabs batch. */
+export const EL_PROGRESS_STEPS: ProgressStep[] = [
+  { key: "parse", label: "Read sheet", stages: ["parse"], weight: 5 },
+  { key: "generate", label: "Generate", stages: ["generate"], weight: 70 },
+  { key: "prepare", label: "Prepare", stages: ["prepare"], weight: 5 },
+  { key: "check", label: "Scribe check", stages: ["check"], weight: 15 },
+  { key: "transliterate", label: "Bangla script", stages: ["transliterate"], weight: 5 },
+];
+
 type Progressish = Pick<VideoState, "stages" | "progress"> & Partial<Pick<VideoState, "stt">>;
 type Stateish = Pick<VideoState, "stages" | "progress" | "status" | "currentStage">;
 
-const stepOf = (key: StepKey) => PROGRESS_STEPS.find((s) => s.key === key)!;
+const stepOf = (steps: ProgressStep[], key: StepKey) => steps.find((s) => s.key === key)!;
 
 /** 0..1: done = 1, else progress.done / total, else 0. */
 export function stageFraction(v: Progressish, s: Stage): number {
@@ -30,27 +48,27 @@ export function stageFraction(v: Progressish, s: Stage): number {
 const scribeOnly = (v: Partial<Pick<VideoState, "stt">>) => Boolean(v.stt?.elevenlabs && !v.stt.fallback);
 
 /** The step's stages that the screen shows and counts. */
-export function visibleStages(v: Partial<Pick<VideoState, "stt">>, key: StepKey): Stage[] {
-  const { stages } = stepOf(key);
+export function visibleStages(v: Partial<Pick<VideoState, "stt">>, key: StepKey, steps: ProgressStep[] = PROGRESS_STEPS): Stage[] {
+  const { stages } = stepOf(steps, key);
   return scribeOnly(v) ? stages.filter((s) => s !== "transcribe_b") : stages;
 }
 
 /** Mean of the step's (visible) stage fractions. */
-export function stepFraction(v: Progressish, key: StepKey): number {
-  const stages = visibleStages(v, key);
+export function stepFraction(v: Progressish, key: StepKey, steps: ProgressStep[] = PROGRESS_STEPS): number {
+  const stages = visibleStages(v, key, steps);
   return stages.reduce((sum, s) => sum + stageFraction(v, s), 0) / stages.length;
 }
 
 /** Weighted overall percent (integer); 100 only when every stage is done. */
-export function overallPercent(v: Progressish): number {
-  const all = PROGRESS_STEPS.every((st) => st.stages.every((s) => v.stages?.[s]));
+export function overallPercent(v: Progressish, steps: ProgressStep[] = PROGRESS_STEPS): number {
+  const all = steps.every((st) => st.stages.every((s) => v.stages?.[s]));
   if (all) return 100;
-  const total = PROGRESS_STEPS.reduce((sum, st) => sum + st.weight * stepFraction(v, st.key), 0);
+  const total = steps.reduce((sum, st) => sum + st.weight * stepFraction(v, st.key, steps), 0);
   return Math.min(99, Math.round(total));
 }
 
-export function stepState(v: Stateish, key: StepKey): StepState {
-  const { stages } = stepOf(key);
+export function stepState(v: Stateish, key: StepKey, steps: ProgressStep[] = PROGRESS_STEPS): StepState {
+  const { stages } = stepOf(steps, key);
   if (stages.every((s) => v.stages?.[s])) return "done";
   if (!v.currentStage || !stages.includes(v.currentStage)) return "waiting";
   switch (v.status) {
@@ -60,6 +78,7 @@ export function stepState(v: Stateish, key: StepKey): StepState {
     case "failed":
       return "failed";
     case "skipped":
+    case "paused": // a batch that stopped on its credit cap, credits or key
       return "stopped";
     default:
       return "waiting";
@@ -111,6 +130,11 @@ export const SUB_LABEL: Record<Stage, string> = {
   quality: "Quality",
   select: "Pick text",
   punctuate: "Punctuate clips",
+  parse: "Read sheet",
+  generate: "Generate voice",
+  prepare: "Prepare audio",
+  check: "Check speech",
+  transliterate: "Transliterate",
 };
 
 /** A sub-bar's label: ElevenLabs Scribe, or the local models marked as the fallback after it. */
@@ -126,8 +150,9 @@ export function subLabel(v: Partial<Pick<VideoState, "stt">>, s: Stage): string 
  * agrees with the step the Studio shows. Without a live entry: no progress, the first unfinished stage, no ETA.
  */
 export function prepareState(datasetId: string, video: StudioVideo, live: VideoState | undefined): VideoState {
+  const names = video.source === "sheet" ? EL_STAGES : STAGES;
   const stages = Object.fromEntries(
-    STAGES.map((s) => [s, Boolean(video.stages?.[s] || live?.stages?.[s])]),
+    names.map((s) => [s, Boolean(video.stages?.[s] || live?.stages?.[s])]),
   ) as Record<Stage, boolean>;
   return {
     dataset_id: datasetId,
@@ -145,7 +170,7 @@ export function prepareState(datasetId: string, video: StudioVideo, live: VideoS
     kept: Math.max(video.clips.kept, live?.kept ?? 0),
     dropped: Math.max(video.clips.dropped, live?.dropped ?? 0),
     progress: live?.progress ?? {},
-    currentStage: live?.currentStage ?? STAGES.find((s) => !stages[s]) ?? null,
+    currentStage: live?.currentStage ?? names.find((s) => !stages[s]) ?? null,
     eta_s: live?.eta_s ?? null,
     stt: live?.stt,
   };

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { PrepareProgress } from "../studio/PrepareProgress";
-import { overallPercent } from "../studio/progressModel";
-import { STAGES, type Stage, type VideoState } from "../types";
+import { EL_PROGRESS_STEPS, overallPercent } from "../studio/progressModel";
+import { EL_STAGES, STAGES, type Stage, type TtsBatch, type VideoState } from "../types";
 
 const stagesWith = (done: Stage[]): Record<Stage, boolean> =>
   Object.fromEntries(STAGES.map((s) => [s, done.includes(s)])) as Record<Stage, boolean>;
@@ -113,4 +113,104 @@ test("a fallback after ElevenLabs labels the local bars", () => {
   render(<PrepareProgress video={v} onRetry={noop} onStop={noop} />);
   expect(screen.getByRole("progressbar", { name: "Model A (local fallback)" })).toBeTruthy();
   expect(screen.getByRole("progressbar", { name: "Model B (local fallback)" })).toBeTruthy();
+});
+
+const elStages = (done: Stage[]): Record<Stage, boolean> =>
+  Object.fromEntries([...STAGES, ...EL_STAGES].map((s) => [s, done.includes(s)])) as Record<Stage, boolean>;
+const tts = (over: Partial<TtsBatch> = {}): TtsBatch => ({
+  side: "seller", credit_cap: 500, chars_used: 120, pause_reason: null, pilot: false, parent: null, stability: null,
+  lines: { total: 40, done: 10, failed: 0, skipped: 0 }, ...over,
+});
+const generating = (over: Partial<VideoState> = {}): VideoState =>
+  running({ stages: elStages(["parse"]), progress: {}, currentStage: "generate", kept: 0, dropped: 0, eta_s: null, ...over });
+const renderEl = (v: VideoState, t: TtsBatch, extra: Partial<Parameters<typeof PrepareProgress>[0]> = {}) =>
+  render(<PrepareProgress video={v} steps={EL_PROGRESS_STEPS} tts={t} onRetry={noop} onStop={noop} onResume={noop} {...extra} />);
+
+test("ElevenLabs steps are Read sheet, Generate, Prepare, Scribe check and Bangla script", () => {
+  renderEl(generating(), tts());
+  const labels = screen.getAllByRole("listitem").map((li) => li.querySelector(".pipeline__label")?.textContent);
+  expect(labels).toEqual(["Read sheet", "Generate", "Prepare", "Scribe check", "Bangla script"]);
+  expect(EL_PROGRESS_STEPS.map((s) => s.weight)).toEqual([5, 70, 5, 15, 5]);
+});
+
+test("the Generate sub-bar reads lines and credits", () => {
+  renderEl(generating({ progress: { generate: { done: 10, total: 40 } } }), tts());
+  const bar = screen.getByRole("progressbar", { name: "Generate voice" });
+  expect(bar.getAttribute("aria-valuenow")).toBe("25");
+  expect(screen.getByText("10 / 40 lines · 120 / 500 credits")).toBeTruthy();
+});
+
+test("the Generate bar follows the batch's own line counts without live progress", () => {
+  renderEl(generating(), tts());
+  expect(screen.getByRole("progressbar", { name: "Generate voice" }).getAttribute("aria-valuenow")).toBe("25");
+});
+
+test.each([
+  ["cap", "Credit cap reached."],
+  ["credits", "Out of ElevenLabs credits."],
+  ["key", "Key rejected: check ELEVENLABS_TTS_KEY."],
+])("a batch paused for %s says so", (reason, text) => {
+  renderEl(generating({ status: "paused" }), tts({ pause_reason: reason }));
+  expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+});
+
+test("Resume sends the edited cap", () => {
+  const onResume = vi.fn();
+  renderEl(generating({ status: "paused" }), tts({ pause_reason: "cap" }), { onResume });
+  const cap = screen.getByLabelText("Credit cap") as HTMLInputElement;
+  expect(cap.value).toBe("500");
+  fireEvent.change(cap, { target: { value: "900" } });
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  expect(onResume).toHaveBeenCalledWith(900);
+});
+
+test("a running batch shows Stop and no cap editor", () => {
+  renderEl(generating(), tts());
+  expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+  expect(screen.queryByLabelText("Credit cap")).toBeNull();
+});
+
+test("while a batch runs, the stats and the Generate bar follow live progress and its credits", () => {
+  renderEl(generating({ progress: { generate: { done: 30, total: 40, chars_used: 400 } } }), tts());
+  const stats = within(screen.getByTestId("prepare-stats"));
+  expect(stats.getByText("30/40")).toBeTruthy();
+  expect(stats.getByText("400")).toBeTruthy();
+  expect(screen.getByText("30 / 40 lines · 400 / 500 credits")).toBeTruthy();
+});
+
+test("a paused batch shows its stored counts, not stale live progress", () => {
+  renderEl(generating({ status: "paused", progress: { generate: { done: 5, total: 40, chars_used: 60 } } }), tts({ pause_reason: "credits" }));
+  const stats = within(screen.getByTestId("prepare-stats"));
+  expect(stats.getByText("10/40")).toBeTruthy();
+  expect(stats.getByText("120")).toBeTruthy();
+  expect(screen.getByText("10 / 40 lines · 120 / 500 credits")).toBeTruthy();
+});
+
+test("Resume without an edit leaves the cap alone", () => {
+  const onResume = vi.fn();
+  renderEl(generating({ status: "paused" }), tts({ pause_reason: "cap" }), { onResume });
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  expect(onResume).toHaveBeenCalledWith(undefined);
+});
+
+test("Finish with generated lines asks first, then finishes", () => {
+  const onFinish = vi.fn();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  renderEl(generating({ status: "paused" }), tts({ pause_reason: "cap", lines: { total: 40, done: 10, failed: 2, skipped: 0 } }), { onFinish });
+  const button = screen.getByRole("button", { name: "Finish with generated lines" });
+  fireEvent.click(button);
+  expect(confirm).toHaveBeenLastCalledWith(
+    "Stop here and review the 10 generated lines? The other 28 lines won't be generated in this batch.",
+  );
+  expect(onFinish).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(onFinish).toHaveBeenCalledTimes(1);
+  confirm.mockRestore();
+});
+
+test("a running batch offers no Finish", () => {
+  renderEl(generating(), tts(), { onFinish: vi.fn() });
+  expect(screen.queryByRole("button", { name: "Finish with generated lines" })).toBeNull();
 });

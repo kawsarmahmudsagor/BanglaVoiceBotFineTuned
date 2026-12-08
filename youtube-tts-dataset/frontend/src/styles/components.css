@@ -314,6 +314,7 @@ input[type="checkbox"] {
 .pill--running::before,
 .pill--done::before,
 .pill--failed::before,
+.pill--paused::before,
 .pill--skipped::before {
   content: "";
   width: 6px;
@@ -353,6 +354,7 @@ input[type="checkbox"] {
   background: var(--surface-2);
   color: var(--muted);
 }
+.pill--paused,
 .pill--needs_review,
 .pill--flagged {
   background: var(--warn-soft);
@@ -1168,4 +1170,84 @@ input[type="checkbox"] {
 .rcard__cut-actions {
   display: flex;
   gap: var(--sp-2);
+}
+
+/* Generated line (ElevenLabs batch): same card, plus the customer's line it answers, takes and Regenerate. */
+.rcard--generated .rcard__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+}
+.rcard__conv {
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--muted);
+}
+.rcard__dur {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.rcard__context {
+  margin: 0;
+  padding: var(--sp-1) 0 var(--sp-1) var(--sp-3);
+  border-left: 3px solid var(--line);
+  font-family: var(--font-serif);
+  font-size: var(--fs-md);
+  color: var(--muted);
+}
+.rcard__cer {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.rcard__takes,
+.rcard__regen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+.rcard__takes {
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.rcard__takenav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--rc-well);
+}
+.rcard__take {
+  min-width: 6.5em;
+  padding: 0 var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.rcard__takecer {
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.rcard__takes > .btn:last-child {
+  margin-left: auto;
+}
+.rcard__check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--hit);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  cursor: pointer;
+}
+.rcard__check:hover {
+  color: var(--ink);
+}
+.rcard__check input {
+  margin: 0;
 }

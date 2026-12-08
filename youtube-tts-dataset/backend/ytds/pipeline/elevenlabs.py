@@ -17,7 +17,7 @@ import soundfile as sf
 
 from ytds.pipeline.audio16k import SR, load_16k
 
-URL = "https://api.elevenlabs.io/v1/speech-to-text"
+BASE_URL = "https://api.elevenlabs.io"
 RETRY_WAITS = (1.0, 2.0, 4.0)
 PAD_S = 0.1  # chunk audio runs this far past its first and last piece
 log = logging.getLogger(__name__)
@@ -44,7 +44,8 @@ def _detail(resp: httpx.Response) -> tuple[str, str]:
 
 class ElevenLabsClient:
     def __init__(self, keys: list[str], model_id: str = "scribe_v3", transport: httpx.BaseTransport | None = None,
-                 sleep=time.sleep, timeout: float = 600.0):
+                 sleep=time.sleep, timeout: float = 600.0, base_url: str = BASE_URL):
+        self._url = f"{base_url.rstrip('/')}/v1/speech-to-text"
         self._keys = list(keys)
         self._model = self.model_id = model_id
         self._sleep = sleep
@@ -87,7 +88,7 @@ class ElevenLabsClient:
                 "tag_audio_events": "false", "diarize": "false"}
         for attempt in range(len(RETRY_WAITS) + 1):
             try:
-                r = self._http.post(URL, headers={"xi-api-key": key}, data=data,
+                r = self._http.post(self._url, headers={"xi-api-key": key}, data=data,
                                     files={"file": ("audio.flac", flac, "audio/flac")})
                 if r.status_code != 429 and r.status_code < 500:
                     return r
