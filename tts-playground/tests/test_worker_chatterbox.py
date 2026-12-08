@@ -152,3 +152,27 @@ def test_reload_resets_cached_conditionals(handler):
     handler.load("BosonLab/chatterbox-bangla", "cuda")
     synth(handler, "/refs/a.wav")
     assert handler._model.prepared == ["/refs/a.wav"]  # the new model computed them itself
+
+
+# ---- built-in voices: voices/<speaker>.pt (Conditionals saved by the export) ----------------------------------------
+
+def test_model_voice_pt_loads_saved_conds_without_preparing(monkeypatch):
+    monkeypatch.setattr(wc, "_free_gpu", lambda: None)
+    monkeypatch.setattr(wc, "_gpu_name", lambda: "fake-gpu")
+    monkeypatch.setattr(wc, "_seed", lambda s: None)
+    monkeypatch.setattr(wc, "_download", lambda ckpt: f"/hf/{ckpt}")
+    loads = []
+    h = ChatterboxHandler(tts_class=FakeTTS, text_fn=lambda t: t,
+                          conds_loader=lambda path, device: loads.append((path, device)) or f"saved:{path}")
+    h.load("BosonLab/chatterbox-bangla", "cuda")
+    synth(h, "/run/voices/Sonya.pt")
+    synth(h, "/run/voices/Sonya.pt")
+    m = h._model
+    assert m.prepared == [] and loads == [("/run/voices/Sonya.pt", "cuda")]   # loaded once, cached
+    assert [g[1] for g in m.generated] == ["saved:/run/voices/Sonya.pt"] * 2
+    synth(h, "/refs/a.wav")                                                     # back to a clip: prepared again
+    synth(h, "/run/voices/Farhan.pt")
+    assert m.prepared == ["/refs/a.wav"]
+    assert [g[1] for g in m.generated][2:] == ["conds:/refs/a.wav", "saved:/run/voices/Farhan.pt"]
+    synth(h, "/refs/a.wav")                                                     # the clip again after a .pt voice
+    assert m.prepared == ["/refs/a.wav", "/refs/a.wav"]

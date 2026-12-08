@@ -6,7 +6,8 @@ Space revision and imported from there. torch and that code are imported inside 
 the UI venv too (tests).
 
 Chatterbox clones a voice from the reference audio alone (ref_text is ignored); an empty ref_wav speaks with the
-checkpoint's built-in voice (conds.pt). It does not stream: one chunk per sentence.
+checkpoint's built-in voice (conds.pt), and a ref_wav ending in .pt is one of a run's built-in voices
+(voices/<speaker>.pt: saved Conditionals, loaded as they are). It does not stream: one chunk per sentence.
 """
 from __future__ import annotations
 
@@ -83,9 +84,21 @@ def _seed(seed: int) -> None:
     torch.manual_seed(seed)
 
 
+def _load_conds(path: str, device: str):
+    """A saved voice (Conditionals.save in mlops_backend.voices) on `device`."""
+    _tts_class()  # puts BosonLab's code on sys.path
+    from src.chatterbox_.tts import Conditionals
+
+    return Conditionals.load(path, map_location=device).to(device)
+
+
 class ChatterboxHandler:
-    def __init__(self, tts_class=None, text_fn: Callable[[str], str] | None = None) -> None:
+    def __init__(self, tts_class=None, text_fn: Callable[[str], str] | None = None,
+                 conds_loader: Callable[[str, str], object] | None = None) -> None:
         self._tts_class = tts_class  # tests inject a fake; None: BosonLab's ChatterboxTTS
+        self._conds_loader = conds_loader or _load_conds
+        self._voices: dict[str, object] = {}  # .pt voice path -> its loaded Conditionals
+        self._device = "cpu"
         self._text_fn = text_fn  # None: the training text normalisation, imported on first synth
         self._model = None
         self._builtin = None  # the checkpoint's conds.pt conditionals, or None
@@ -94,17 +107,24 @@ class ChatterboxHandler:
     def load(self, ckpt: str, device: str) -> dict:
         # free the previous model before building the new one (same-family reload)
         self._model = self._builtin = self._cond_ref = None
+        self._voices = {}
         _free_gpu()
         local = resolve_chatterbox(ckpt) or _download(ckpt)
         cls = self._tts_class or _tts_class()
         self._model = cls.from_local(local, device=device)
         self._builtin = self._model.conds
+        self._device = device
         return {"sample_rate": int(self._model.sr), "device": device, "gpu": _gpu_name()}
 
     def synth(self, text: str, ref_wav: str, ref_text: str, seed: int, nfe_step: int,
               emit: Callable[[np.ndarray], None]) -> None:
         model = self._model
-        if ref_wav:
+        if ref_wav.endswith(".pt"):  # a run's built-in voice: saved Conditionals, no clip to encode
+            if ref_wav not in self._voices:
+                self._voices[ref_wav] = self._conds_loader(ref_wav, self._device)
+            model.conds = self._voices[ref_wav]
+            self._cond_ref = None
+        elif ref_wav:
             if ref_wav != self._cond_ref:  # the voice embedding and prompt tokens are computed once per clip
                 model.prepare_conditionals(ref_wav, exaggeration=EXAGGERATION)
                 self._cond_ref = ref_wav

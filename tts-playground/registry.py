@@ -53,6 +53,7 @@ class Ref:
     text: str
     remote: Remote | None = None
     builtin: bool = False
+    model_voice: bool = False  # a voice shipped with the run (Chatterbox voices/<speaker>.pt); wav is the .pt
 
 
 class RefUnavailable(Exception):
@@ -169,12 +170,22 @@ def registry(root: Path | None = None) -> list[Entry]:
     return list(BASE_MODELS) + [e for e in map(_run_entry, runs) if e]
 
 
+def _model_voices(entry: Entry) -> list[Ref]:
+    """The run's built-in voices: Chatterbox exports ship voices/<speaker>.pt (saved Conditionals) next to the weights.
+    Offered only for the run itself: they are this model's voices."""
+    if entry.family != "chatterbox" or entry.run is None:
+        return []
+    d = Path(entry.ckpt) / "voices"
+    return [Ref(f"Model voice · {p.stem}", p, "", model_voice=True) for p in sorted(d.glob("*.pt"))] if d.is_dir() else []
+
+
 def _clips(entry: Entry, own: bool) -> list[Ref]:
     """A run's reference clips, labelled by speaker and the dataset they come from (and, listed for another model,
     the run)."""
     refs_dir = entry.refs_dir
+    voices = _model_voices(entry) if own else []
     if refs_dir is None or not refs_dir.is_dir():
-        return []
+        return voices
     if own:
         where = f"{entry.dataset or '?'}"
     elif entry.run_name:
@@ -190,7 +201,7 @@ def _clips(entry: Entry, own: bool) -> list[Ref]:
                 secs = clip_seconds(wav)
                 length = f", {secs:.1f} s" if secs else ""
                 out.append(Ref(f"Dataset voice · {wav.stem} ({where}{length})", wav, text))
-    return out
+    return voices + out
 
 
 def clip_seconds(path: Path | str | None) -> float | None:

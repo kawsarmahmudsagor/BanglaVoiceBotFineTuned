@@ -255,3 +255,37 @@ def test_other_models_list_named_run_clips_by_name(runs):
     labels = [r.label for r in refs_for(es[0], es)]
     assert "Dataset voice · default (Farhan · IndicF5, r-1)" in labels
     assert "Dataset voice · spk (farhan, run r-2)" in labels
+
+
+# ---- built-in voices (voices/<speaker>.pt next to the Chatterbox weights) -------------------------------------------
+
+def _chatterbox_run(runs, rid="r-7", voices=("Sonya", "Farhan(premium)")):
+    run = runs / rid
+    _w(run / "config.json", json.dumps({"task": "tts", "backend": "chatterbox", "base_model": "BosonLab/chatterbox-bangla",
+                                        "datasets": {"train": {"name": "farhan-sonya"}}}))
+    _w(run / "export" / "manifest.json", json.dumps({"artifacts": [{"format": "chatterbox-dir", "path": "cb"}]}))
+    _w(run / "export" / "cb" / "refs" / "Sonya.wav")
+    _w(run / "export" / "cb" / "refs" / "Sonya.txt", "hello")
+    for v in voices:
+        _w(run / "export" / "cb" / "voices" / f"{v}.pt")
+    os.utime(run, (5000, 5000))
+    return rid
+
+
+def test_run_lists_its_model_voices_first(runs):
+    rid = _chatterbox_run(runs)
+    es = registry(runs)
+    refs = refs_for(next(e for e in es if e.run == rid), es)
+    assert [r.label for r in refs[:3]] == ["Model voice · Farhan(premium)", "Model voice · Sonya",
+                                          "Dataset voice · Sonya (farhan-sonya)"]
+    assert [r.model_voice for r in refs[:3]] == [True, True, False]
+    assert refs[0].wav.name == "Farhan(premium).pt" and refs[0].text == ""
+    assert ref_wav(refs[0]).endswith("Farhan(premium).pt")
+
+
+def test_other_models_never_list_a_runs_model_voices(runs):
+    _chatterbox_run(runs)
+    es = registry(runs)
+    listed = [r for e in es[:N] for r in refs_for(e, es)]
+    assert not any(r.model_voice or (r.wav is not None and r.wav.suffix == ".pt") for r in listed)
+    assert any(r.label == "Dataset voice · Sonya (farhan-sonya, run r-7)" for r in listed)  # its clip still is
