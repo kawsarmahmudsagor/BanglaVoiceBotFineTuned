@@ -190,6 +190,7 @@ def _tts_block(v: dict, lines: list[dict], skipped: list[dict]) -> dict | None:
         return None
     return {"side": v.get("side"), "credit_cap": v.get("credit_cap"), "chars_used": v.get("chars_used") or 0,
             "pause_reason": v.get("pause_reason"), "pilot": bool(v.get("pilot")), "parent": v.get("parent"),
+            "stability": v.get("stability"),
             "lines": {"total": len(lines), "done": sum(c["gen_state"] == "done" for c in lines),
                       "failed": sum(c["gen_state"] == "failed" for c in lines), "skipped": len(skipped)}}
 

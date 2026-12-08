@@ -10,9 +10,6 @@ const STABILITY = [
 ] as const;
 const DEFAULT_STABILITY = 0.5;
 
-/** The pilot's stability is not on the batch row, so the pilot start leaves it here for "Generate all with these settings". */
-const stabilityKey = (batchId: string) => `ytds.stability.${batchId}`;
-
 /** A backend 400 carries {error, message}: show the message, which says what to fix. */
 function errText(e: unknown): string {
   if (e instanceof ApiError) {
@@ -54,6 +51,7 @@ function SheetUpload({ datasetId, onUploaded }: { datasetId: string; onUploaded:
   const input = useRef<HTMLInputElement>(null);
 
   async function send(file: File) {
+    if (sent) return; // one upload at a time
     setError(null);
     setSent({ name: file.name, pct: 0 });
     try {
@@ -95,9 +93,10 @@ function SheetUpload({ datasetId, onUploaded }: { datasetId: string; onUploaded:
         role="button"
         tabIndex={0}
         aria-label="Drop a sheet file or click to choose one"
-        onClick={() => input.current?.click()}
+        aria-disabled={sent ? true : undefined}
+        onClick={() => !sent && input.current?.click()}
         onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
+          if (!sent && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             input.current?.click();
           }
@@ -119,6 +118,7 @@ function SheetUpload({ datasetId, onUploaded }: { datasetId: string; onUploaded:
           accept=".xlsx"
           className="visually-hidden"
           aria-label="Choose a sheet"
+          disabled={sent !== null}
           tabIndex={-1}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
@@ -199,7 +199,6 @@ function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: 
     setBusy(true);
     setError(null);
     try {
-      if (pilot) localStorage.setItem(stabilityKey(video.id), String(stability));
       const r = await startBatch(datasetId, video.id, { credit_cap: cap, stability, pilot });
       onStarted(r.video_id);
     } catch (e) {
@@ -289,10 +288,11 @@ function PilotDone({ datasetId, pilot, onStarted }: { datasetId: string; pilot: 
     setBusy(true);
     setError(null);
     try {
-      const raw = localStorage.getItem(stabilityKey(tts.parent!));
-      const saved = raw === null ? NaN : Number(raw);
-      const stability = STABILITY.some((s) => s.value === saved) ? saved : DEFAULT_STABILITY;
-      const r = await startBatch(datasetId, tts.parent!, { credit_cap: tts.credit_cap ?? tts.chars_used, stability, pilot: false });
+      const r = await startBatch(datasetId, tts.parent!, {
+        credit_cap: tts.credit_cap ?? tts.chars_used,
+        stability: tts.stability ?? DEFAULT_STABILITY,
+        pilot: false,
+      });
       onStarted(r.video_id);
     } catch (e) {
       setError(errText(e));

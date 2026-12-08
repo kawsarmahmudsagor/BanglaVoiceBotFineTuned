@@ -23,7 +23,7 @@ const batch = (over: Partial<StudioVideo> = {}): StudioVideo => ({
   id: "b1", title: "sheet.xlsx", url: "", source: "sheet", status: "awaiting_cut", error: null, warning: null,
   duration_s: 0, media_ready: false, cuts: null, removed: null, stages: {} as StudioVideo["stages"],
   clips: { total: 0, kept: 0, flagged: 0, dropped: 0 },
-  tts: { side: "seller", credit_cap: null, chars_used: 0, pause_reason: null, pilot: false, parent: null, lines: { total: 0, done: 0, failed: 0, skipped: 0 } },
+  tts: { side: "seller", credit_cap: null, chars_used: 0, pause_reason: null, pilot: false, parent: null, stability: null, lines: { total: 0, done: 0, failed: 0, skipped: 0 } },
   ...over,
 });
 
@@ -32,7 +32,6 @@ beforeEach(() => {
   vi.mocked(api.getSubscription).mockResolvedValue(sub(150));
   vi.mocked(api.startBatch).mockResolvedValue({ video_id: "b1", credit_cap: 150 });
   vi.mocked(api.uploadSheet).mockResolvedValue({ video_id: "b1" });
-  localStorage.clear();
 });
 afterEach(() => vi.clearAllMocks());
 
@@ -116,6 +115,22 @@ test("Generate all and Generate pilot send the cap, stability and pilot flag", a
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith("b1"));
 });
 
+test("a second sheet is not accepted while one uploads", async () => {
+  vi.mocked(api.uploadSheet).mockReturnValue(new Promise(() => {}));
+  render(<SheetImport datasetId="d1" video={null} onUploaded={() => {}} onStarted={() => {}} />);
+  choose(file());
+  await waitFor(() => expect((screen.getByLabelText("Choose a sheet") as HTMLInputElement).disabled).toBe(true));
+  choose(file());
+  expect(api.uploadSheet).toHaveBeenCalledTimes(1);
+});
+
+test("a done pilot without a stability falls back to Natural", async () => {
+  const pilot = batch({ id: "p1", status: "done", tts: { ...batch().tts!, pilot: true, parent: "b1", credit_cap: 80, stability: null } });
+  render(<SheetImport datasetId="d1" video={pilot} onUploaded={() => {}} onStarted={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Generate all with these settings" }));
+  await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 80, stability: 0.5, pilot: false }));
+});
+
 test("a failed start shows its error", async () => {
   vi.mocked(api.startBatch).mockRejectedValue(new api.ApiError(409, { detail: "batch is already running" }));
   render(<SheetImport datasetId="d1" video={batch()} onUploaded={() => {}} onStarted={() => {}} />);
@@ -134,9 +149,8 @@ test("a done pilot offers Generate all with these settings, starting the parent"
   const onStarted = vi.fn();
   const pilot = batch({
     id: "p1", status: "done",
-    tts: { side: "seller", credit_cap: 120, chars_used: 100, pause_reason: null, pilot: true, parent: "b1", lines: { total: 3, done: 3, failed: 0, skipped: 0 } },
+    tts: { side: "seller", credit_cap: 120, chars_used: 100, pause_reason: null, pilot: true, parent: "b1", stability: 1, lines: { total: 3, done: 3, failed: 0, skipped: 0 } },
   });
-  localStorage.setItem("ytds.stability.b1", "1");
   render(<SheetImport datasetId="d1" video={pilot} onUploaded={() => {}} onStarted={onStarted} />);
   fireEvent.click(screen.getByRole("button", { name: "Generate all with these settings" }));
   await waitFor(() => expect(api.startBatch).toHaveBeenCalledWith("d1", "b1", { credit_cap: 120, stability: 1, pilot: false }));

@@ -307,7 +307,7 @@ def test_studio_list_includes_batches_with_tts_block(env):
     assert list(b["stages"]) == ["parse", "generate", "prepare", "check", "transliterate"]
     assert b["stages"]["parse"] is True
     assert b["tts"] == {"side": "seller", "credit_cap": 900, "chars_used": 40, "pause_reason": "cap", "pilot": False,
-                        "parent": None, "lines": {"total": 3, "done": 1, "failed": 1, "skipped": 2}}
+                        "parent": None, "stability": None, "lines": {"total": 3, "done": 1, "failed": 1, "skipped": 2}}
     yt = store.create_dataset("spk", "")
     store.add_video(yt, "vid1", "u", origin="studio", status="awaiting_cut")
     assert client.get(f"/api/datasets/{yt}/studio/videos").json()[0]["tts"] is None

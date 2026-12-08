@@ -422,6 +422,8 @@ export interface TtsBatch {
   pilot: boolean;
   /** The batch a pilot was cut from. */
   parent: string | null;
+  /** The stability the batch was started with; null before a start. */
+  stability: number | null;
   lines: { total: number; done: number; failed: number; skipped: number };
 }
 

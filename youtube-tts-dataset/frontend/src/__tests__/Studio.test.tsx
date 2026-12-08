@@ -488,7 +488,7 @@ test("the video rail stays in the layout while editing", async () => {
 const elDataset: DatasetSummary = { ...dataset, kind: "elevenlabs", voice_id: "voice1", voice_name: "Farhan", tts_model: "eleven_v3" };
 const sheet = (over: Partial<StudioVideo> = {}): StudioVideo => ({
   ...base, id: "b1", title: "orders.xlsx", url: "", source: "sheet", duration_s: 0, media_ready: false,
-  tts: { side: "seller", credit_cap: 500, chars_used: 120, pause_reason: null, pilot: false, parent: null, lines: { total: 40, done: 10, failed: 0, skipped: 0 } },
+  tts: { side: "seller", credit_cap: 500, chars_used: 120, pause_reason: null, pilot: false, parent: null, stability: null, lines: { total: 40, done: 10, failed: 0, skipped: 0 } },
   ...over,
 });
 const renderEl = () =>

@@ -118,7 +118,7 @@ test("a fallback after ElevenLabs labels the local bars", () => {
 const elStages = (done: Stage[]): Record<Stage, boolean> =>
   Object.fromEntries([...STAGES, ...EL_STAGES].map((s) => [s, done.includes(s)])) as Record<Stage, boolean>;
 const tts = (over: Partial<TtsBatch> = {}): TtsBatch => ({
-  side: "seller", credit_cap: 500, chars_used: 120, pause_reason: null, pilot: false, parent: null,
+  side: "seller", credit_cap: 500, chars_used: 120, pause_reason: null, pilot: false, parent: null, stability: null,
   lines: { total: 40, done: 10, failed: 0, skipped: 0 }, ...over,
 });
 const generating = (over: Partial<VideoState> = {}): VideoState =>
