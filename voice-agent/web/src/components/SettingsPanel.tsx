@@ -92,6 +92,8 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
   const refs = ttsRefs ?? [];
   const refId = settings?.tts_ref ?? config.defaults.tts_ref ?? refs[0]?.id;
   const refWarning = refs.find(r => r.id === refId)?.warning ?? null;
+  // A run that ships its own voices (Chatterbox voices/<speaker>.pt): pick among them, no reference clip.
+  const modelVoices = refs.filter(r => r.kind === "model");
   const nfe = settings?.nfe_step ?? config.defaults.nfe_step ?? 32;
   const vram = vramUsed(config, catalog);
   const pct = vram.total ? Math.min(100, Math.round((vram.used / vram.total) * 100)) : 0;
@@ -103,7 +105,16 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
         disabled={locked} onPick={slug => onSelectModel("stt_realtime", slug)} />
       <Picker id="tts-model" title="TTS" value={config.tts ?? ""} options={ttss} disabled={locked}
         onPick={slug => onSelectModel("tts", slug)} />
-      {refs.length > 0 && (
+      {modelVoices.length > 0 && (
+        <div className="field">
+          <label htmlFor="tts-voice">Voice</label>
+          <select id="tts-voice" value={refId} disabled={!settings || locked}
+            onChange={e => onChange({ tts_ref: e.target.value })}>
+            {modelVoices.map(r => <option key={r.id} value={r.id}>{r.label.replace(/^Model voice · /, "")}</option>)}
+          </select>
+        </div>
+      )}
+      {refs.length > 0 && modelVoices.length === 0 && (
         <div className="field">
           <label htmlFor="tts-ref">Reference voice</label>
           <select id="tts-ref" value={refId} disabled={!settings || locked}
@@ -189,13 +200,16 @@ export function SettingsPanel({ config, settings, onChange, catalog, switching, 
       <Slider label="Max tokens" value={settings?.max_tokens ?? 32} min={32} max={1024} step={16} disabled={disabled}
         onChange={v => onChange({ max_tokens: v })} />
 
-      <div className="field">
-        <label htmlFor="voice">Voice</label>
-        <select id="voice" value={settings?.voice ?? ""} disabled={disabled}
-          onChange={e => onChange({ voice: e.target.value })}>
-          {(config?.voices ?? []).map(v => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </div>
+      {/* The engine's own voices (Kokoro, Piper...); a worker model has only "default", so there is nothing to pick. */}
+      {!(config?.voices?.length === 1 && config.voices[0] === "default") && (
+        <div className="field">
+          <label htmlFor="voice">Voice</label>
+          <select id="voice" value={settings?.voice ?? ""} disabled={disabled}
+            onChange={e => onChange({ voice: e.target.value })}>
+            {(config?.voices ?? []).map(v => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </div>
+      )}
 
       {config?.defaults.word_align !== undefined && (
         <div className="field">

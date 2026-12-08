@@ -181,3 +181,33 @@ describe("model dropdown labels", () => {
     expect(optionLabel(e("w", "stt"))).toBe("w · cuda · 100 MB");
   });
 });
+
+describe("built-in voices (a run's model voices)", () => {
+  const withModel: TtsRef[] = [{ id: "/r/voices/Farhan.pt", label: "Model voice · Farhan", kind: "model" },
+    { id: "/r/voices/Sonya.pt", label: "Model voice · Sonya", kind: "model" },
+    { id: "/r/refs/Sonya.wav", label: "Dataset voice · Sonya (farhan-sonya, 9.0 s)", kind: "clip" }];
+
+  it("shows a Voice dropdown with only the model voices, sends tts_ref, and hides Reference voice", () => {
+    const sent: Partial<Defaults>[] = [];
+    const tree = expand(panel("cb-run", {}, p => sent.push(p), noop, "idle", null, withModel, "/r/voices/Sonya.pt"));
+    const sel = find(tree, p => p.id === "tts-voice")!;
+    expect((sel.children as ReactElement[]).map(o => o.props.children)).toEqual(["Farhan", "Sonya"]);
+    expect(sel.value).toBe("/r/voices/Sonya.pt");
+    sel.onChange({ target: { value: "/r/voices/Farhan.pt" } });
+    expect(sent).toEqual([{ tts_ref: "/r/voices/Farhan.pt" }]);
+    expect(find(tree, p => p.id === "tts-ref")).toBeNull();
+  });
+
+  it("hides the engine Voice select when it only has 'default'", () => {
+    const tree = expand(panel("cb-run", { voices: ["default"] }, noop, noop, "idle", null, withModel, "/r/voices/Sonya.pt"));
+    expect(find(tree, p => p.id === "voice")).toBeNull();
+    const kokoro = expand(panel("cb-run", { voices: ["bf_emma", "bm_george"] }, noop));
+    expect(find(kokoro, p => p.id === "voice")).not.toBeNull();
+  });
+
+  it("a model with clips only keeps Reference voice and no Voice dropdown", () => {
+    const tree = expand(panel("f5-run", {}, noop));
+    expect(find(tree, p => p.id === "tts-ref")).not.toBeNull();
+    expect(find(tree, p => p.id === "tts-voice")).toBeNull();
+  });
+});

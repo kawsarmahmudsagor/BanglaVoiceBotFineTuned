@@ -202,9 +202,11 @@ def ref_id(ref: Ref) -> str:
 def list_refs(entry, entries: list) -> list[dict]:
     """The reference voices for entry, in the playground's order: a run's own clips first, then the docs voices (a
     base model: the docs voices, then the runs' clips). Chatterbox also has its built-in voice (id "builtin").
-    seconds: the clip's length (None until a docs clip is downloaded); warning: an F5 clip over 12 s, else None."""
+    seconds: the clip's length (None until a docs clip is downloaded); warning: an F5 clip over 12 s, else None.
+    kind: "model" for a voice the run ships (Chatterbox voices/<speaker>.pt; listed first), else "clip"."""
     return [{"id": ref_id(r), "label": r.label, "wav": str(r.wav) if r.wav else None, "text": r.text,
-             "seconds": registry.clip_seconds(r.wav), "warning": registry.ref_warning(entry.family, r)}
+             "seconds": None if r.model_voice else registry.clip_seconds(r.wav),
+             "warning": registry.ref_warning(entry.family, r), "kind": "model" if r.model_voice else "clip"}
             for r in _refs(entry, entries)]
 
 
