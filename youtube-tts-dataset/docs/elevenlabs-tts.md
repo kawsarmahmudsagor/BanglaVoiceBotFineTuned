@@ -21,7 +21,8 @@ The key values are never shown: the Settings API only reports `tts.key_set`.
 ## Dataset
 
 In the Studio choose **New dataset**, set **Source** to **ElevenLabs voice**, then pick the **Voice** (your
-cloned voices) and the **Model** (`eleven_v3` or `eleven_v4`). An ElevenLabs dataset has four steps: Import,
+cloned voices) and the **Model** (Eleven v3, Eleven v4 or Eleven v4 Turbo: `eleven_v3`, `eleven_v4`,
+`eleven_v4_turbo`). One dataset uses one model; to try another, make a second small dataset and run a pilot. An ElevenLabs dataset has four steps: Import,
 Generate, Review, Export. Its rail lists **Batches** (one per sheet) instead of videos.
 
 ## Sheets
@@ -38,6 +39,23 @@ An `.xlsx` workbook, one worksheet per conversation. The first row of every work
 
 The plan lists every worksheet with its lines, characters, duplicates and cut-off lines, the total, and the
 credits left on the key. One character costs one credit.
+
+## Transcripts
+
+A plain-text `.txt` file works as well as a sheet: drop it on the same Import panel. Every non-empty line is one
+clip, spoken with no context (the Side choice only applies to sheets).
+
+- The file must be UTF-8 (Notepad: *Save as* → Encoding *UTF-8*). A UTF-16 ("Unicode") file is refused with *the
+  transcript must be UTF-8 text*; a file with no text line is refused with *the transcript has no lines*.
+- Blank lines are skipped but still counted, so a clip's line number is its line in the file.
+- Each line gets the same clean-up as a sheet line: collapsed spaces, a word-final `.` becomes `।`, a missing end
+  mark adds `।`, a line with U+FFFD is skipped as cut off.
+- **Pilot:** the first 10 lines still to generate (a text file has no worksheets).
+- **Merging:** upload a transcript into an existing ElevenLabs dataset (same voice and model) to add its clips to
+  the same export. Lines already spoken anywhere in the dataset are skipped as duplicates, so a longer file that
+  repeats an earlier one only pays for the new lines.
+- `curation.json` marks each clip's `input` as `transcript` or `sheet`; `conv` is the file name and `turn` the
+  line number.
 
 ## Generate
 
