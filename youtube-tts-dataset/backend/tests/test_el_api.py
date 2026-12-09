@@ -498,3 +498,59 @@ def test_choose_take_checks_against_bangla_script_text(env):
     store.update_take(ds, cid, 1, scribe_text="ওকে", cer=1.0)
     c = client.post(_url(ds, cid, "take"), json={"take": 1}).json()
     assert (c["cer"], c["flag"], c["status"]) == (0.0, None, "needs_review")
+
+
+# --- transcripts (.txt)
+TXT = "এক।\nদুই।\n".encode()
+
+
+def _text_batch(store, ds, vid="text_x", n=12, extra=()):
+    store.add_video(ds, vid, "transcript:s.txt", origin="elevenlabs", source="transcript", status="awaiting_cut")
+    store.update_video(ds, vid, title="s.txt")
+    store.mark_stage(ds, vid, "parse", True)
+    lines = [(f"লাইন {i}।", "pending") for i in range(1, n + 1)] + list(extra)
+    store.replace_clips(ds, vid, [
+        {"id": f"{vid}_{i:04d}", "idx": i, "status": None, "start_s": 0.0, "end_s": 0.0, "text_src": t,
+         "context_prev": None, "conv": "s.txt", "turn": i + 1, "gen_state": g}
+        for i, (t, g) in enumerate(lines)])
+    return vid, [t for t, _ in lines]
+
+
+def test_transcript_upload_creates_text_batch(env):
+    client, store, runner, settings = env
+    ds = _el_ds(store)
+    r = _upload(client, ds, body=TXT, filename="Sonya.TXT", side="both")  # side ignored for text
+    assert r.status_code == 200
+    vid = r.json()["video_id"]
+    assert vid.startswith("text_") and len(vid) == len("text_") + 11
+    v = _video(store, ds, vid)
+    assert (v["origin"], v["source"], v["side"], v["title"], v["status"]) == (
+        "elevenlabs", "transcript", None, "Sonya.TXT", "queued")
+    assert (video_dir(settings.data_dir, ds, vid) / "transcript.txt").read_bytes() == TXT
+    assert ("enqueue", ds) in runner.calls
+    assert _upload(client, ds, body=TXT, filename="again.txt").status_code == 409
+    r = _upload(client, ds, filename="a.csv")
+    assert r.status_code == 400 and "the file must be an .xlsx sheet or a .txt transcript" in str(r.json()["detail"])
+
+
+def test_transcript_plan_pilot_is_first_ten_lines(env):
+    client, store, _, _ = env
+    ds = _el_ds(store)
+    vid, texts = _text_batch(store, ds, extra=[("পুরনো।", "skipped_dup")])
+    plan = client.get(f"/api/datasets/{ds}/videos/{vid}/plan").json()
+    assert plan["conversations"] == [{"conv": "s.txt", "lines": 12, "chars": sum(map(len, texts[:12])),
+                                      "dup": 1, "cut": 0}]
+    assert plan["pilot"] == {"conv": "s.txt", "lines": 10, "chars": sum(map(len, texts[:10]))}
+
+
+def test_transcript_pilot_keeps_source(env):
+    client, store, runner, _ = env
+    ds = _el_ds(store)
+    vid, texts = _text_batch(store, ds)
+    r = _start(client, ds, vid, pilot=True)
+    assert r.status_code == 200 and r.json()["video_id"] == f"{vid}-pilot"
+    pilot = _video(store, ds, f"{vid}-pilot")
+    assert (pilot["source"], pilot["pilot"], pilot["parent"], pilot["side"]) == ("transcript", 1, vid, None)
+    rows = store.clips(ds, video_id=pilot["id"])
+    assert [c["text_src"] for c in rows] == texts[:10] and [c["turn"] for c in rows] == list(range(1, 11))
+    assert all(c["context_prev"] is None for c in rows)
