@@ -49,6 +49,7 @@ Add a row for each new version and say what it changed.
 |---|---|---|---|---|
 | `smoke-chat` v1 | `smoke-llm-sft-1796798693@v1`, `efcf87eadc5fbc42` | 16 (12/2) | `r-2905e70c`, `r-98940898` | exposed G1-G3; pipeline works after fixes |
 | `toolfmt-synthetic` v1 | `g4-toolfmt-1796804411@v1`, `5019ccbd8d9bea89` | 20 (14/4) | `r-9ee46006` | tool-call format works end to end; found G4, G5 |
+| `seller-ecommerce` pilot-20 | not ingested | 55 rows from 19 conversations | none | annotation check: 19/20 kept, all rows pass Gemma 4 prep; see its DATASET.md |
 
 ## 3. Training settings
 
@@ -165,6 +166,18 @@ Plan:
 4. Generated conversations (about 150-200) for tools the source data lacks: tracking, cancel, return, handoff, and
    failures (out of stock, no delivery area, unknown product, garbled STT input).
 5. Keep the seller's Latin words as they are (the TTS is being trained to read Latin); see G7.
+
+Decisions from the pilot (2026-12-09), implemented in `llm-dataset/` (design:
+`docs/superpowers/specs/2026-12-09-seller-ecommerce-dataset-design.md`):
+- **Bargaining (110 of 500 conversations):** the seller only grants a discount that `get_offers` returns (e.g.
+  `{"type": "delivery_discount", "amount": 20}`). The last augmented copy of each bargaining conversation gets
+  `{"offers": []}` and a polite refusal, with totals reverted, so the model learns to check before conceding.
+- **Copy-paste leftovers in the source** (e.g. "can it be washed?" in a baby-cereal chat): an LLM check drops
+  exchanges that do not fit the product.
+- **Unsupported text facts** in exchanges without tool calls (e.g. "we have an outlet in Shyamoli") are dropped
+  after the repair retries fail, keeping the rest of the conversation.
+- **Splits:** 40 test conversations chosen as whole product groups (Pressure Cooker and Pressure Cooker 3L stay
+  together), 25 val, 435 train; augmentation only on train.
 
 Annotation and generation LLM (decided 2026-12-09): `gemma4:26b` (Q4_K_M, 18.7 GB) on the VM's host Ollama
 (`localhost:11434`), `think: false`, `format: json`. It runs once, offline, while building the dataset, before any

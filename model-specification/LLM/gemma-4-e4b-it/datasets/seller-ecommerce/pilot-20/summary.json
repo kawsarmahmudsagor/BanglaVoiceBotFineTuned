@@ -1,0 +1,48 @@
+{
+ "source_conversations": 500,
+ "processed": 20,
+ "rejected": 1,
+ "kept": {
+  "train": 18,
+  "val": 1
+ },
+ "rows_per_split": {
+  "train": 54,
+  "val": 1
+ },
+ "augment_rows": 36,
+ "augment_dropped": 0,
+ "customer_details_inserted": 19,
+ "attempts": {
+  "attempts_1": 12,
+  "attempts_3": 6,
+  "attempts_2": 2
+ },
+ "off_topic_turns_dropped": 3,
+ "conversations_with_off_topic": 2,
+ "conversations_with_discount": 6,
+ "decline_copies": 6,
+ "tool_calls": {
+  "get_shop_policy": 38,
+  "search_products": 19,
+  "get_product_details": 19,
+  "get_delivery_quote": 19,
+  "create_order": 19,
+  "get_offers": 11,
+  "send_product_media": 10
+ },
+ "split_sizes_all_500": {
+  "test": 40,
+  "val": 25,
+  "train": 435
+ },
+ "model": "gemma4:26b",
+ "judge": true,
+ "seed": 20261209,
+ "copies": 2,
+ "prompt_sha256": "541f0e579b10",
+ "code_commit": "a396f3b",
+ "salvaged_conversations": 5,
+ "salvaged_turns_dropped": 5,
+ "seconds": 119
+}
