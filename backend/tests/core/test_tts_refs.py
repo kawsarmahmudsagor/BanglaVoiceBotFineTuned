@@ -21,7 +21,7 @@ def test_long_median_clip_is_not_picked():
 
 def test_text_must_end_a_sentence():
     rows = [row("a", "x", 9.0, "বাক্য শেষ হয়নি"), row("b", "x", 11.0, "শেষ হয়েছে?"),
-            row("c", "x", 9.1, "ইংরেজি. ")]
+            row("c", "x", 9.1, "ইংরেজি বাক্য. ")]   # a pace like a's: this test is about the sentence end
     assert pick_reference(rows)["x"]["sample_id"] == "c"
     assert pick_reference([row("a", "x", 9.0, "নেই"), row("b", "x", 7.0, "শেষ!")])["x"]["sample_id"] == "b"
 
@@ -67,3 +67,39 @@ def test_all_clips_too_long_falls_back_to_shortest():
 def test_default_speaker_and_missing_text():
     got = pick_reference([{"sample_id": "s", "duration_s": 1.0}])
     assert list(got) == ["default"] and got["default"]["sample_id"] == "s"
+
+
+
+# --- pace (UTF-8 bytes of text per second): 2026-12-09 ---
+def paced(sid, speaker, dur, bps):
+    """A row whose text is a sentence of about bps*dur UTF-8 bytes (Bangla letters are 3 bytes)."""
+    n = max(1, round(bps * dur / 3) - 1)
+    return row(sid, speaker, dur, "ক" * n + "।")
+
+
+def test_slow_clip_loses_to_one_at_normal_pace():
+    # the old rule picked the clip nearest 9 s even when it was spoken slowly (Farhan: 0.63x his median pace)
+    rows = [paced(f"n{i}", "x", 14.0, 45) for i in range(5)] + [paced("slow", "x", 9.0, 29), paced("ok", "x", 8.0, 48)]
+    assert pick_reference(rows)["x"]["sample_id"] == "ok"
+
+
+def test_rushed_clip_loses_too():
+    rows = [paced(f"n{i}", "x", 14.0, 40) for i in range(5)] + [paced("fast", "x", 9.0, 60), paced("ok", "x", 7.0, 44)]
+    assert pick_reference(rows)["x"]["sample_id"] == "ok"   # 60 is 1.5x the median 40; 44 is 1.1x
+
+
+def test_without_a_clip_at_normal_pace_length_decides():
+    rows = [paced(f"n{i}", "x", 14.0, 40) for i in range(5)] + [paced("a", "x", 9.0, 25), paced("b", "x", 7.0, 25)]
+    assert pick_reference(rows)["x"]["sample_id"] == "a"
+
+
+def test_pace_band_is_tried_before_tail_fallbacks():
+    rows = [paced(f"n{i}", "x", 14.0, 40) for i in range(5)] + [
+        paced("slow", "x", 9.0, 25), paced("ok1", "x", 8.0, 44), paced("ok2", "x", 11.0, 44)]
+    seen = []
+    tails = {"ok1": 0.1, "ok2": 0.5, "slow": 0.5}
+
+    def tail(r):
+        seen.append(r["sample_id"]); return tails[r["sample_id"]]
+    assert pick_reference(rows, tail_s=tail)["x"]["sample_id"] == "ok2"
+    assert seen == ["ok1", "ok2"]
