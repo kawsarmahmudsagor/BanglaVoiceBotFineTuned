@@ -45,14 +45,18 @@ interface PickerProps {
   options: CatalogEntry[];
   withOff?: boolean;
   disabled: boolean;
+  /** Hover text of the dropdown (why it is disabled). */
+  hint?: string;
   onPick(slug: string): void;
 }
 
-function Picker({ id, title, value, options, withOff, disabled, onPick }: PickerProps) {
+export const LLM_NOT_SWITCHABLE = "LLM switching needs the llamacpp backend with LLAMA_AUTOSTART=true";
+
+function Picker({ id, title, value, options, withOff, disabled, hint, onPick }: PickerProps) {
   return (
     <div className="field">
       <label htmlFor={id}>{title}</label>
-      <select id={id} value={value} disabled={disabled} onChange={e => onPick(e.target.value)}>
+      <select id={id} value={value} disabled={disabled} title={hint} onChange={e => onPick(e.target.value)}>
         {withOff && <option value="off">off</option>}
         {options.map(e => <option key={e.slug} value={e.slug} title={`${e.slug} · ${e.device} · ${e.vram_mb} MB`}>{optionLabel(e)}</option>)}
       </select>
@@ -88,6 +92,7 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
   const finals = catalog.filter(e => e.kind === "stt" && e.role === "final");
   const realtimes = catalog.filter(e => e.kind === "stt" && e.role === "realtime");
   const ttss = catalog.filter(e => e.kind === "tts");
+  const llms = catalog.filter(e => e.kind === "llm");
   const family = ttss.find(e => e.slug === config.tts)?.family;
   const refs = ttsRefs ?? [];
   const refId = settings?.tts_ref ?? config.defaults.tts_ref ?? refs[0]?.id;
@@ -99,6 +104,10 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
   const pct = vram.total ? Math.min(100, Math.round((vram.used / vram.total) * 100)) : 0;
   return (
     <section className="models" aria-label="Models">
+      {config.llm !== undefined && (
+        <Picker id="llm-model" title="LLM" value={config.llm} options={llms} disabled={locked || !config.llm_switchable}
+          hint={config.llm_switchable ? undefined : LLM_NOT_SWITCHABLE} onPick={slug => onSelectModel("llm", slug)} />
+      )}
       <Picker id="stt-final" title="Final STT" value={config.stt_final ?? ""} options={finals} disabled={locked}
         onPick={slug => onSelectModel("stt_final", slug)} />
       <Picker id="stt-realtime" title="Realtime STT" value={config.stt_realtime ?? "off"} options={realtimes} withOff

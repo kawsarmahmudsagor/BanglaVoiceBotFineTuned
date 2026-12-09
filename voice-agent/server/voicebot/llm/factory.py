@@ -6,11 +6,12 @@ from voicebot.config import Settings
 from voicebot.llm.base import LLMBackend
 
 
-def make_backend(settings: Settings) -> LLMBackend:
+def make_backend(settings: Settings, entry=None) -> LLMBackend:
+    """entry: the catalog llm Entry to serve (llamacpp only); None: LLAMA_HF_REPO / HF_MODEL_ID as before."""
     if settings.llm_backend == "transformers":
         from voicebot.llm.transformers_backend import TransformersBackend
         return TransformersBackend(settings)
     if settings.llm_backend == "llamacpp":
         from voicebot.llm.llamacpp_backend import LlamaCppBackend
-        return LlamaCppBackend(settings)
+        return LlamaCppBackend(settings, entry)
     raise ValueError(f"unknown LLM_BACKEND {settings.llm_backend!r}")

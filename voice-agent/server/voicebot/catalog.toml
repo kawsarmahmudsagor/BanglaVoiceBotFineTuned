@@ -1,4 +1,5 @@
 # Bangla shortlist: the base models. Fine-tuned runs are added by voicebot.bn.runs.scan_runs.
+# LLM entries (kind = "llm") run in llama-server: model is "<hf repo>:<quant>" (-hf) or a .gguf path (-m).
 # TTS entries run through the tts-playground workers (engine = "worker"); options.refs_dir / dataset / run are set for runs.
 
 [[entry]]
@@ -48,3 +49,23 @@ model = "FunAudioLLM/Fun-CosyVoice3-0.5B-2512"
 device = "cuda"
 family = "cosyvoice"
 label = "Base · Fun-CosyVoice3 0.5B (FunAudioLLM)"
+
+[[entry]]
+slug = "qwen3-5-9b"
+kind = "llm"
+engine = "llamacpp"
+model = "unsloth/Qwen3.5-9B-GGUF:Q4_K_M"
+device = "cuda"
+family = "qwen"
+vram_mb = 7000
+label = "Base · Qwen3.5-9B Q4_K_M (unsloth)"
+
+[[entry]]
+slug = "gemma-4-e4b"
+kind = "llm"
+engine = "llamacpp"
+model = "unsloth/gemma-4-E4B-it-GGUF:Q4_K_M"
+device = "cuda"
+family = "gemma"
+vram_mb = 6500
+label = "Base · Gemma 4 E4B-it Q4_K_M (unsloth)"

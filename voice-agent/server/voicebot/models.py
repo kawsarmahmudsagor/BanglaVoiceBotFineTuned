@@ -10,8 +10,9 @@ from voicebot.catalog import Entry, by_slug
 
 log = logging.getLogger(__name__)
 
-ROLES = ("stt_final", "stt_realtime", "tts")
-_ROLE_KIND = {"stt_final": ("stt", "final"), "stt_realtime": ("stt", "realtime"), "tts": ("tts", None)}
+ROLES = ("stt_final", "stt_realtime", "tts", "llm")
+_ROLE_KIND = {"stt_final": ("stt", "final"), "stt_realtime": ("stt", "realtime"), "tts": ("tts", None),
+              "llm": ("llm", None)}
 
 
 class ModelError(RuntimeError):
@@ -36,10 +37,11 @@ def default_unload(obj) -> None:
 
 class ModelManager:
     def __init__(self, entries: list[Entry], settings, *, recorder_factory: Callable | None,
-                 tts_factory: Callable | None, unload: Callable = default_unload) -> None:
+                 tts_factory: Callable | None, unload: Callable = default_unload, llm: str | None = None) -> None:
         self.entries = by_slug(entries)
         self.settings = settings
         self.recorder_factory, self.tts_factory, self.unload = recorder_factory, tts_factory, unload
+        self.llm = llm  # slug of the catalog LLM the backend was started with; None: no llm role (spec 2026-12-09 §6)
         self.current: dict[str, str] = {}
         self._use_microphone = False
         self._callbacks: dict = {}
@@ -83,6 +85,9 @@ class ModelManager:
         recorder = self._build_recorder(final, realtime)
         stream = self.tts_factory(self.validate("tts", wanted["tts"]))
         self.current = dict(wanted)
+        if self.llm is not None:
+            self.validate("llm", self.llm)
+            self.current["llm"] = self.llm
         return recorder, stream
 
     def _build_recorder(self, final: Entry, realtime: Entry | None):
@@ -115,3 +120,14 @@ class ModelManager:
             raise ModelError(str(e), restored=self.tts_factory(prev)) from e
         self.current["tts"] = slug
         return stream
+
+    def switch_llm(self, slug: str, backend) -> None:
+        """Restart the LLM backend with another catalog model. The backend restores the previous model itself on a
+        failure (LlamaCppBackend.switch), so ModelError carries no restored object."""
+        new = self.validate("llm", slug)
+        try:
+            backend.switch(new)
+        except Exception as e:
+            log.exception("loading llm=%s failed", slug)
+            raise ModelError(str(e)) from e
+        self.current["llm"] = slug

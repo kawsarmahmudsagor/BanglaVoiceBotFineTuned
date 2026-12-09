@@ -63,7 +63,7 @@ def test_connection_error_becomes_llm_error():   # Review Focus 4
 def test_start_autostart_uses_server_and_close_stops_it():
     calls = []
     class FakeServer:
-        def __init__(self, s): calls.append("init")
+        def __init__(self, s, model=None): calls.append("init")
         def start(self): calls.append("start")
         def close(self): calls.append("close")
     b = LlamaCppBackend(Settings.load(env={}), client=FakeClient(), server_factory=FakeServer)

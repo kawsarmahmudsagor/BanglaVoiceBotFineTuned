@@ -62,7 +62,7 @@ export const initialState: AppState = {
   diarization: { state: "off", message: null },
 };
 
-const CONFIG_KEY: Record<Role, "stt_final" | "stt_realtime" | "tts"> = { stt_final: "stt_final", stt_realtime: "stt_realtime", tts: "tts" };
+const CONFIG_KEY: Record<Role, "stt_final" | "stt_realtime" | "tts" | "llm"> = { stt_final: "stt_final", stt_realtime: "stt_realtime", tts: "tts", llm: "llm" };
 
 function nextId(messages: ChatMessage[]): number {
   return messages.length ? messages[messages.length - 1].id + 1 : 1;

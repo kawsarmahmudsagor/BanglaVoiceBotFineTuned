@@ -11,8 +11,8 @@ export interface Defaults { system_prompt: string; temperature: number; top_p: n
   /** Reference voice id and F5 sampling steps of a worker TTS model (null: none yet). */
   tts_ref?: string | null; nfe_step?: number | null;
   diarization?: boolean; diar_mode?: DiarMode; diar_wait_ms?: number }
-export type Role = "stt_final" | "stt_realtime" | "tts";
-export interface CatalogEntry { slug: string; kind: "stt" | "tts"; role: "final" | "realtime" | null; device: "cpu" | "cuda";
+export type Role = "stt_final" | "stt_realtime" | "tts" | "llm";
+export interface CatalogEntry { slug: string; kind: "stt" | "tts" | "llm"; role: "final" | "realtime" | null; device: "cpu" | "cuda";
   vram_mb: number; runtime: "inprocess" | "worker"; streaming: boolean;
   /** TTS engine family (f5 | chatterbox | cosyvoice); absent on an older server. */
   family?: string;
@@ -27,6 +27,8 @@ export interface ServerConfig { llm_backend: "transformers" | "llamacpp"; audio_
   voices: string[]; output_format: OutputFormat | null; defaults: Defaults;
   stt_final?: string; stt_realtime?: string; tts?: string; gpu_total_mb?: number; llm_vram_mb?: number; barge_words_available?: boolean;
   diarization_available?: boolean;
+  /** Catalog slug of the LLM in use and whether it can be switched (absent: no llm role on this server). */
+  llm?: string; llm_switchable?: boolean;
   /** Features this server refuses, with the reason (keys: word_align, barge_in_words). */
   unsupported?: Record<string, string> }
 export interface RagSettings { enabled: boolean; top_k: number; min_score: number; max_context_chars: number;

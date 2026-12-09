@@ -100,8 +100,12 @@ def build_session(settings: Settings):
     s = settings
     entries = load_entries(CATALOG, s.voice_runs_root) if CATALOG.exists() else default_catalog(s)
     log.info("catalog: %s", ", ".join(e.slug for e in entries))
-    log.info("starting LLM backend: %s", s.llm_backend)
-    backend = make_backend(s)
+    llm_entry = None
+    if CATALOG.exists() and s.llm_backend == "llamacpp":
+        from voicebot.llm.select import startup_llm
+        llm_entry = startup_llm(entries, s)   # LLM_MODEL, else the entry of LLAMA_HF_REPO (spec 2026-12-09 §4)
+    log.info("starting LLM backend: %s (%s)", s.llm_backend, llm_entry.slug if llm_entry else s.llama_hf_repo)
+    backend = make_backend(s, llm_entry)
     backend.start()
     holder: list = []  # the session, once built: partials arrive through the recorder callbacks
     try:
@@ -124,7 +128,8 @@ def build_session(settings: Settings):
             return make_recorder(s, final=final, realtime=realtime, **kw)
 
         browser = s.audio_io == "browser"
-        models = ModelManager(entries, s, recorder_factory=recorder_factory, tts_factory=tts_factory)
+        models = ModelManager(entries, s, recorder_factory=recorder_factory, tts_factory=tts_factory,
+                              llm=llm_entry.slug if llm_entry else None)
         try:
             recorder, stream = models.start(not browser, callbacks)
         except ModelError as e:

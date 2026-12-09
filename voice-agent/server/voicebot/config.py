@@ -132,6 +132,8 @@ class Settings:
     llama_container: str = "voice-agent-llama"
     # Finished training runs (voicebot.bn.runs); the one source for VOICE_RUNS_ROOT
     voice_runs_root: Path = Path("/srv/mlops/runs")
+    # LLM_MODEL: catalog slug of the LLM to start with; "" = the llm entry whose model is LLAMA_HF_REPO
+    llm_model: str = ""
 
     @classmethod
     def load(cls, env: Mapping[str, str] | None = None, env_file: Path | None = None, *,
@@ -225,4 +227,5 @@ class Settings:
             rag_max_upload_mb=get("RAG_MAX_UPLOAD_MB", "25", int),
             llama_container=get("LLAMA_CONTAINER", "voice-agent-llama"),
             voice_runs_root=Path(get("VOICE_RUNS_ROOT", "/srv/mlops/runs")),
+            llm_model=get("LLM_MODEL", ""),
         )
