@@ -166,7 +166,10 @@ Plan:
    failures (out of stock, no delivery area, unknown product, garbled STT input).
 5. Keep the seller's Latin words as they are (the TTS is being trained to read Latin); see G7.
 
-Open decision: which LLM does the annotation and generation (hosted or local).
+Annotation and generation LLM (decided 2026-12-09): `gemma4:26b` (Q4_K_M, 18.7 GB) on the VM's host Ollama
+(`localhost:11434`), `think: false`, `format: json`. It runs once, offline, while building the dataset, before any
+upload to the platform. Probe on 2 conversations: about 380 tokens/s, 3-30 s per conversation, so about 25 min for
+all 500. Its output needs code-side normalization and validation (see the dataset's `DATASET.md` once built).
 
 ## 7. Evaluation plan
 
