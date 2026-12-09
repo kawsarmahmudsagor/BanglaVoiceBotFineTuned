@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib
+import os
 import sys
 
 from app.core.backend_kit import Handler
@@ -19,6 +20,8 @@ def _dispatch(phase: Phase) -> Handler:
         if info is None or info.family not in _FAMILY_MODULE:
             print(f"unsupported base_model '{cfg.base_model}' for backend {BACKEND}", file=sys.stderr)
             return 1
+        if not info.unsloth_compile:
+            os.environ["UNSLOTH_COMPILE_DISABLE"] = "1"  # read when unsloth is imported, so set it first
         # Family modules import torch/unsloth at call time only.
         try:
             mod = importlib.import_module(f".{_FAMILY_MODULE[info.family]}", __package__)

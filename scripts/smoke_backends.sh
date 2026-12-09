@@ -118,7 +118,7 @@ ingest_task() {
     [ "$waited" -lt "$INGEST_TIMEOUT" ] || { echo "ingest timed out"; return 1; }
     sleep 2; waited=$((waited + 2))
   done
-  DATASET_REF[$key]="$name@$(echo "$resp" | jget 'd["version"]["number"]')"
+  DATASET_REF[$key]="$name@v$(echo "$resp" | jget 'd["version"]["number"]')"
 }
 
 # recipe_json <recipe-name> <backend> <init-run-or-empty>
@@ -133,7 +133,7 @@ hp = {"learning_rate": 1e-5, "epochs": 1, "max_steps": 20, "eval": {"max_samples
 hp.update(json.loads(extra))
 spec = {"name": os.environ["RNAME"], "task": task, "backend": os.environ["BACKEND"], "base_model": model,
         "base_model_meta": {"license": lic, "commercial_ok": comm == "true"},
-        "datasets": {"train": os.environ["TRAIN"]}, "method": {"type": method}, "hparams": hp,
+        "datasets": {"train": os.environ["TRAIN"], "split": {"ratios": {"train": 0.7, "val": 0.15, "test": 0.15}}}, "method": {"type": method}, "hparams": hp,
         "export": json.loads(export)}
 if os.environ["INIT"]:
     spec["init_from"] = {"run": os.environ["INIT"], "checkpoint": "final"}
