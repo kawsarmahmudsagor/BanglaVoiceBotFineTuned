@@ -187,3 +187,19 @@ def build(src: Path, out: Path, chat: Chat, opts: Options) -> dict:
     }
     (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     return summary
+
+
+def reprompt(out: Path) -> dict:
+    """Replace the system message in data.jsonl (SYSTEM_PROMPT) and style_only.jsonl (STYLE_PROMPT) and rewrite
+    system_prompt.txt. The annotation does not depend on the system prompt, so a prompt change needs no rebuild."""
+    counts = {}
+    for name, prompt in (("data.jsonl", SYSTEM_PROMPT), ("style_only.jsonl", STYLE_PROMPT)):
+        p = out / name
+        rows = [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+        for r in rows:
+            if r["messages"] and r["messages"][0]["role"] == "system":
+                r["messages"][0]["content"] = prompt
+        p.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        counts[name] = len(rows)
+    (out / "system_prompt.txt").write_text(SYSTEM_PROMPT + "\n\n=== STYLE-ONLY (experiment A) ===\n\n" + STYLE_PROMPT, encoding="utf-8")
+    return counts

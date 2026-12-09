@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .annotate import Ollama
-from .pipeline import Options, build
+from .pipeline import Options, build, reprompt
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -24,7 +24,12 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--host", default="http://localhost:11434")
     b.add_argument("--model", default="gemma4:26b")
     b.add_argument("--commit", help="code commit to record (when running from a copy without .git)")
+    rp = sub.add_parser("reprompt", help="rewrite the system message of built rows with the current prompts")
+    rp.add_argument("--dir", type=Path, required=True)
     a = p.parse_args(argv)
+    if a.cmd == "reprompt":
+        print(json.dumps(reprompt(a.dir)))
+        return 0
     opts = Options(seed=a.seed, copies=a.copies, retries=a.retries, use_judge=not a.no_judge, limit=a.limit,
                    only=a.only, model=a.model, commit=a.commit)
     summary = build(a.src, a.out, Ollama(host=a.host, model=a.model), opts)
