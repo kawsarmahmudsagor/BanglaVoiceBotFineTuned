@@ -30,6 +30,7 @@ class LlamaCppBackend:
         self._server_factory = server_factory
         self._status, self._sleep, self._clock = status, sleep, clock
         self._server = None
+        self._closed = False  # close() was called: no server may start after it
         self._lost = False  # a switch failed and the previous model could not be restarted either
         self.last_finish_reason: str | None = None  # of the last stream(): "length" = hit max_tokens
         self.last_usage: int | None = None          # its completion_tokens (stream_options include_usage)
@@ -45,6 +46,9 @@ class LlamaCppBackend:
     def _start_server(self, entry) -> None:
         server = self._server_factory(self.settings, model=entry)
         server.start()
+        if self._closed:   # the session closed while the model loaded: do not leave llama-server running
+            server.close()
+            raise LLMError("the LLM backend was closed while the model loaded")
         self._server = server
         self.entry, self.model_label = entry, self._label(entry)
 
@@ -64,12 +68,12 @@ class LlamaCppBackend:
         if not self.settings.llama_autostart:
             raise LLMError("LLM switching needs LLAMA_AUTOSTART=true (the app must start llama-server itself)")
         prev = self.entry
-        self.close()
+        self._stop_server()
         try:
             self._start_server(entry)
         except Exception as e:
             log.warning("starting LLM %s failed: %s", entry.slug, e)
-            if prev is None:
+            if prev is None or self._closed:
                 raise LLMError(str(e)) from e
             try:
                 self._start_server(prev)
@@ -112,6 +116,10 @@ class LlamaCppBackend:
             raise LLMError(f"llama-server at {self.base_url} failed: {e}") from e
 
     def close(self) -> None:
+        self._closed = True
+        self._stop_server()
+
+    def _stop_server(self) -> None:
         server, self._server = self._server, None
         if server is not None:
             server.close()

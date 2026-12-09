@@ -1361,3 +1361,11 @@ def test_llm_switch_refused_during_turn(session_with_llm, llm_backend, events): 
     session_with_llm.handle({"type": "send_text", "text": "x"}); wait_for(lambda: "user_transcript" in types(events))
     session_with_llm.handle({"type": "select_model", "role": "llm", "slug": "gemma-4-e4b"})
     assert events[-1]["code"] == "busy" and llm_backend.switched == []
+
+
+def test_llm_switch_while_listening_keeps_listening_status(session_with_llm, recorder, events):   # final review
+    session_with_llm.handle({"type": "start_listening"}); wait_for(lambda: recorder.waiting)
+    session_with_llm.handle({"type": "select_model", "role": "llm", "slug": "gemma-4-e4b"})
+    wait_for(lambda: any(e["type"] == "model_status" and e["state"] == "ready" for e in events))
+    time.sleep(0.05)
+    assert [e["state"] for e in events if e["type"] == "status"][-1] == "listening"

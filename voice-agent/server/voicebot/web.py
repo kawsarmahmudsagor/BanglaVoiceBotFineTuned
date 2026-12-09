@@ -102,8 +102,8 @@ def build_session(settings: Settings):
     log.info("catalog: %s", ", ".join(e.slug for e in entries))
     llm_entry = None
     if CATALOG.exists() and s.llm_backend == "llamacpp":
-        from voicebot.llm.select import resolve_llm
-        llm_entry = resolve_llm(entries, s)   # LLM_MODEL, else the entry of LLAMA_HF_REPO (spec 2026-12-09 §4)
+        from voicebot.llm.select import startup_llm
+        llm_entry = startup_llm(entries, s)   # LLM_MODEL, else the entry of LLAMA_HF_REPO (spec 2026-12-09 §4)
     log.info("starting LLM backend: %s (%s)", s.llm_backend, llm_entry.slug if llm_entry else s.llama_hf_repo)
     backend = make_backend(s, llm_entry)
     backend.start()

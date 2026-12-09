@@ -120,3 +120,22 @@ def test_not_switchable_without_autostart_or_entry():
 def test_factory_passes_entry():
     b = make_backend(Settings.load(env={"LLM_BACKEND": "llamacpp"}), GEMMA)
     assert b.entry is GEMMA and b.model_label == "Base · Gemma"
+
+
+def test_close_during_switch_stops_the_new_server():   # final review: no llama-server outlives the session
+    sv = Servers(); b = backend(sv); b.start()
+    orig = sv.__call__
+
+    class Closing(Servers):
+        def __call__(self, settings, model=None):
+            srv = Servers.__call__(self, settings, model)
+            start = srv.start
+            def start_then_session_closes():
+                start(); b.close()
+            srv.start = start_then_session_closes
+            return srv
+    b._server_factory = Closing()
+    b._server_factory.calls = sv.calls
+    with pytest.raises(LLMError, match="closed"):
+        b.switch(RUN)
+    assert sv.calls[-2:] == [("start", "r-9ee46006"), ("close", "r-9ee46006")]

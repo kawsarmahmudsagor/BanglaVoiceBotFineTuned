@@ -22,3 +22,17 @@ def resolve_llm(entries: list[Entry], settings: Settings) -> Entry:
         if e.model == settings.llama_hf_repo:
             return e
     raise ConfigError("LLM_MODEL is not set and LLAMA_HF_REPO matches no llm entry in the catalog")
+
+
+def startup_llm(entries: list[Entry], settings: Settings) -> Entry | None:
+    """The llm entry to start with, or None (no llm role, no dropdown: LLAMA_HF_REPO as before) when LLM_MODEL is
+    unset and LLAMA_HF_REPO is a GGUF the catalog does not list. A wrong LLM_MODEL still fails startup."""
+    try:
+        return resolve_llm(entries, settings)
+    except ConfigError:
+        if settings.llm_model:
+            raise
+        import logging
+        logging.getLogger(__name__).warning(
+            "LLAMA_HF_REPO %s is not in the catalog: the LLM cannot be switched from the UI", settings.llama_hf_repo)
+        return None

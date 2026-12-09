@@ -95,3 +95,11 @@ def test_resolve_errors():
 
 def test_real_catalog_resolves_default_settings():
     assert resolve_llm(load_entries(CATALOG, Path("/nonexistent")), env()).slug == "qwen3-5-9b"
+
+
+def test_startup_llm_without_a_match_runs_without_llm_role():   # final review: other GGUFs kept working before
+    from voicebot.llm.select import startup_llm
+    assert startup_llm([llm()], env(LLAMA_HF_REPO="unsloth/Qwen3.5-9B-GGUF:Q8_0")) is None
+    assert startup_llm([llm()], env()).slug == "qwen3-5-9b"
+    with pytest.raises(ConfigError, match="LLM_MODEL='nope'"):
+        startup_llm([llm()], env(LLM_MODEL="nope"))

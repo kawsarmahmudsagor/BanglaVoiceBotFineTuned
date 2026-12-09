@@ -1009,7 +1009,7 @@ class VoiceSession:
             if was_listening:
                 self._start_listening({})
             elif not self._turn_lock.locked():
-                self._set_status("idle")
+                self._set_status("listening" if self._listening else "idle")   # TTS/LLM switches leave the mic on
 
     def _install_stream(self, stream) -> None:
         """Use a new TTS stream: refresh voices and, in browser mode, the output format (spec §4.4)."""
