@@ -1,0 +1,263 @@
+# Gemma 4 E4B-it in the Bangla e-commerce voice bot: settings, tools, problems and fixes
+
+This spec records everything learned while fine-tuning `google/gemma-4-E4B-it` on the MLOps platform and serving
+it with llama.cpp. It covers the training and serving settings to use, the tool set the model is trained on, and
+every problem found, with its cause and its fix. Before production, work through the checklist at the end. Each
+setting is there for a specific reason, and leaving one out brings its problem back.
+
+Keep this file current: update it after every fix, new finding or decision about this model.
+
+The reference code:
+- Training backend: `backend/workers/backends/unsloth/mlops_backend/`: `models.py` (model list and per-model
+  Unsloth env), `phases.py` (sets that env), `llm.py` (train and eval), `export.py`, `prepare/chat.py`.
+- Catalog entry: `catalog/llm/gemma-4-e4b-it.yaml`.
+- Voice agent LLM client: `voice-agent/server/voicebot/` (llama-server via `LLAMA_*` settings in `.env`).
+
+Tested 2026-12-09 on the RTX 5090 VM (32 GB): unsloth 2026.11.9, unsloth-zoo 2026.11.9, transformers 5.17.0,
+trl 1.15.0, torch 2.7.1+cu128, llama.cpp image `ghcr.io/ggml-org/llama.cpp:server-cuda` (image id `0eee1b477a28`).
+
+## 1. Status
+
+| Item | State |
+|---|---|
+| Training backbone (LoRA train, eval, merged + GGUF export, warm start) | **Works.** Main `3669ccd`, smoke runs `r-2905e70c` and `r-98940898` |
+| Tool-call format: platform prep, HF generate, llama-server `--jinja` | **Works.** Format test run `r-9ee46006` (section 5) |
+| Seller-style e-commerce dataset | Planned (section 6) |
+| Tool-call evaluation in the platform | Not built (G5) |
+| Voice agent serving a fine-tuned Gemma 4 | Not done (G4, G6, G7) |
+
+## 2. Runs
+
+| Run | Purpose | Data | Settings | Result |
+|---|---|---|---|---|
+| `r-2905e70c` | infrastructure smoke | 16-row chat fixture (`scripts/smoke/fixtures/llm.jsonl`) | LoRA r16/a32, lr 1e-5, 20 steps, max_seq_len 512 | eval loss 4.70 vs base 4.87; merged 16.0 GB, Q4_K_M GGUF 5.34 GB |
+| `r-98940898` | warm start from `r-2905e70c` | same | same | eval loss 4.08 vs parent 4.70 |
+| `r-9ee46006` | tool-call format test | `g4-toolfmt-1796804411@v1`, 20 synthetic tool conversations | LoRA r16/a32, lr 2e-4, 40 steps, max_seq_len 2048 | eval loss 0.047 vs base 2.28 (overfit on purpose); correct tool calls in HF and llama-server |
+
+Failed runs kept on the VM for reference: `r-9c42e324` (G1), `r-eead2f0f` (G2), `r-7c70cce2` (G3).
+
+Each run lives in `/srv/mlops/runs/<run>/`: `checkpoints/final/` (LoRA adapter, use as `init_from`),
+`export/merged-safetensors/`, `export/gguf_gguf/gemma-4-E4B-it.Q4_K_M.gguf` (the file to serve) and
+`export/gguf_gguf/gemma-4-E4B-it.BF16-mmproj.gguf` (vision projector, not needed for text).
+
+## 3. Training settings
+
+Recommended starting point for the real dataset (from the catalog entry and the Unsloth Gemma 4 guide; confirm with
+experiments A-D, section 7):
+
+| Setting | Value | Why |
+|---|---|---|
+| `method` | `lora` (16-bit LoRA) | E4B fits easily in 32 GB; qlora not needed |
+| `lora_r` / `lora_alpha` | 16 / 32 | |
+| target modules | `q_proj k_proj v_proj o_proj gate_proj up_proj down_proj` | language layers only; these names match no vision or audio layer |
+| `learning_rate` | 2e-4 | standard LoRA rate; the smoke runs used 1e-5 only to stay short |
+| `epochs` | 2-3 | more risks losing general instruction following |
+| `max_seq_len` | 4096 | system prompt + tool definitions + a 10-18 turn conversation |
+| batch | platform default (2 x grad-accum 4) | |
+| chat template | `gemma-4` (thinking off) | train on the final visible answer only |
+| loss | assistant turns only (platform default) | tool results, system, tools and user text are masked |
+
+Required environment, set automatically for this model by `ModelInfo.unsloth_env` in `models.py`:
+- `UNSLOTH_COMPILE_DISABLE=1` (G1)
+- `UNSLOTH_DECODE_CUDA_GRAPHS=0` (G3)
+
+Anything that loads Gemma 4 with Unsloth outside the platform (scripts, notebooks) must set both before
+`import unsloth`.
+
+Expected numbers: one training step (batch 8, ~500 tokens) takes about 2.5 s on the 5090. Exports take about 5 min
+and about 37 GB per run (merged 16 GB, a second 16 GB merged copy inside `export/gguf/`, GGUF 5.3 GB, mmproj
+1 GB) (G9).
+
+## 4. Serving settings (llama.cpp)
+
+| Setting | Value | Why |
+|---|---|---|
+| model file | `export/gguf_gguf/gemma-4-E4B-it.Q4_K_M.gguf` | |
+| `--jinja` | required | uses the GGUF's Gemma 4 template, which parses tool calls into OpenAI `tool_calls` |
+| thinking | **off**: `chat_template_kwargs: {"enable_thinking": false}` per request, or `--chat-template-kwargs '{"enable_thinking":false}'` on the server | G4 |
+| `--no-mmproj` | yes | text only; saves about 1 GB VRAM |
+| context `-c` | 4096 or more | as in training |
+| tools | send the exact tool definitions from section 5, in the same order | the model learned these names and argument names |
+| tool arguments | arrive as a JSON string in `tool_calls[].function.arguments` | standard OpenAI format |
+| tool results | `{"role": "tool", "tool_call_id": ..., "content": "<JSON string>"}` | same shape as training |
+
+Verified 2026-12-09 on `r-9ee46006`: non-streaming and streaming both return `finish_reason: "tool_calls"` with
+parsed calls, for example `search_products {"max_price":4500,"query":"ceiling fan"}`, and then a grounded reply
+after the tool result.
+
+## 5. Tool set and data format
+
+### Tools (v1, confirmed by the user 2026-12-09)
+
+Shop-agnostic: every shop-specific fact (catalog, prices, delivery zones, policies) comes from a tool. Nothing
+shop-specific is trained into the model.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `search_products` | `query`, `category?`, `min_price?`, `max_price?`, `in_stock_only?` | up to 5 products: id, name, price, sale price, short description |
+| `get_product_details` | `product_id` | specs, variants (size/color + stock + price), warranty, what is in the box |
+| `check_availability` | `product_id`, `variant?`, `quantity` | in stock or not, alternatives |
+| `send_product_media` | `product_id`, `variant?` | "sent" (the agent sends the shop's photos) |
+| `get_delivery_quote` | `area`, `items?` | charge, estimated days, whether COD is available |
+| `get_offers` | `product_id?` | active discounts, coupons, bundles, or none |
+| `get_shop_policy` | `topic`: payment / return / exchange / warranty / delivery_days / hours | policy text |
+| `create_order` | `items` [{`product_id`, `variant`, `qty`}], `customer_name`, `phone`, `address`, `area`, `payment_method`, `coupon?`, `note?` | order number, item total, delivery charge, grand total |
+| `get_order_status` | `order_id` or `phone` | status, expected delivery |
+| `cancel_order` | `order_id`, `reason` | cancelled or not, and why |
+| `request_return_or_exchange` | `order_id`, `item`, `reason` | ticket number, next steps |
+| `handoff_to_human` | `reason` | handoff confirmation |
+
+Rules trained into the data:
+- Totals come from `create_order`; before ordering, the model may only add numbers that came from tools.
+- `create_order` needs name, phone and address, so the seller asks for whatever is missing.
+- Every price, id or order number in a reply must appear in an earlier tool result (or be a correct total).
+
+If the agent's real functions use other names, keep these names on the model side and map them in the agent (a thin
+adapter per tool). Changing names, argument names or result fields means regenerating the data and retraining.
+
+### Dataset row format
+
+```json
+{"messages": [
+  {"role": "system", "content": "..."},
+  {"role": "user", "content": "একটা ceiling fan খুঁজছি, ৪৫০০ টাকার মধ্যে।"},
+  {"role": "assistant", "content": null, "tool_calls": [{"id": "c1", "type": "function",
+    "function": {"name": "search_products", "arguments": {"query": "ceiling fan", "max_price": 4500}}}]},
+  {"role": "tool", "tool_call_id": "c1", "name": "search_products", "content": "[{\"product_id\": \"P7777\", \"price\": 3333}]"},
+  {"role": "assistant", "content": "জি, AirFlow 56 আছে, দাম ৩৩৩৩ টাকা।"}],
+ "tools": [ ...OpenAI-style tool definitions... ]}
+```
+
+How Gemma 4 renders it: the tool call, the tool response and the reply sit inside one model turn:
+
+```
+<|turn>model
+<|tool_call>call:search_products{max_price:4500,query:<|"|>ceiling fan<|"|>}<tool_call|><|tool_response>response:search_products{value:<|"|>[...]<|"|>}<tool_response|>জি, AirFlow 56 আছে ...<turn|>
+```
+
+The platform's chat prep (`prepare/chat.py`) labels the tool call through `<|tool_response>` (which teaches the model
+to stop and wait) and every reply. It masks the tool response, system, tools and user turns. Checked on all 20 rows
+of the format test with none skipped.
+
+## 6. Data plan (seller style)
+
+Source: 500 xlsx conversations (one product each, header `ক্রেতা | বিক্রেতা`, 6,719 seller replies, 10-18 per
+conversation, ~60 characters per reply, ~42% Latin letters, i.e. Banglish), in
+`Downloads/Ecommerce_Conversations_510 (2)/Ecommerce_Conversations/` on the PC. Ignore `bikreta.txt` and
+`kreta.txt`: they are misaligned copies.
+
+Plan:
+1. Hold out about 40 conversations (whole product categories) before any augmentation.
+2. An LLM annotates each seller turn with the facts it uses and the tool call that would supply them. Code rebuilds
+   each conversation in the format above and rejects rows whose numbers are not in tool results.
+3. Value shuffling: 2-3 copies per training conversation with different prices, names, charges and order numbers,
+   totals recomputed.
+4. Generated conversations (about 150-200) for tools the source data lacks: tracking, cancel, return, handoff, and
+   failures (out of stock, no delivery area, unknown product, garbled STT input).
+5. Keep the seller's Latin words as they are (the TTS is being trained to read Latin); see G7.
+
+Open decision: which LLM does the annotation and generation (hosted or local).
+
+## 7. Evaluation plan
+
+Experiments on the same held-out set, same steps and seed (2 seeds for the final comparison):
+- Baseline: untuned E4B, with the same tools and system prompt.
+- A: seller style only (no tools). An ablation; it invents prices by design.
+- B: style + tool calls.
+- C: B + value shuffling + failure cases.
+- D: C + tool definitions varied across examples (tests renamed tools).
+
+Metrics: next-action accuracy per turn (right tool or none, argument accuracy), grounding (no number in a reply
+missing from tool results), unavailable-product handling, style (blind A/B by the user, plus an LLM judge), then
+simulated whole conversations (order completion).
+
+## 8. Problems and fixes
+
+Each entry: symptom, cause, fix, where, and how to check it.
+
+### G1. Training fails at step 0 with a gradient-checkpoint `CheckpointError` (fixed)
+
+- **Symptom:** `torch.utils.checkpoint.CheckpointError: Recomputed values for the following tensors have different
+  metadata than during the forward pass`, on the first backward.
+- **Cause:** Unsloth 2026.11.9 compiles each `Gemma4TextDecoderLayer` as one `torch.compile` region. Gradient
+  checkpoint recompute then sees different tensors. Both `use_gradient_checkpointing="unsloth"` and `True` fail.
+- **Fix:** `UNSLOTH_COMPILE_DISABLE=1` before `import unsloth`. Losses match the no-checkpointing run, and steps are
+  faster (3 steps in 5.5 s vs 128 s with compile and no checkpointing).
+- **Where:** `models.py` `_GEMMA4_ENV`, applied in `phases.py` (main `26a75f1`, refined in `3669ccd`).
+- **Check:** test `test_phases.py::test_gemma4_sets_unsloth_env`. Re-test if Unsloth is upgraded; a later release may
+  fix the compile and make this setting unnecessary.
+
+### G2. Eval fails with `'Gemma4Processor' object has no attribute 'pad'` (fixed)
+
+- **Cause:** Unsloth loads Gemma 4 as a multimodal processor, not a tokenizer. `DataCollatorForSeq2Seq` needs the
+  tokenizer's `pad`.
+- **Fix:** `_text_tokenizer(tok)` in `llm.py` hands the collator `tok.tokenizer` when present (main `63dc7ca`).
+- **Check:** `test_llm_eval.py::test_text_tokenizer_unwraps_multimodal_processor`. Any new code that pads or
+  collates Gemma 4 batches must use the inner tokenizer too.
+
+### G3. `torch.cuda.empty_cache()` hits `captures_underway.empty() INTERNAL ASSERT` after generate (fixed)
+
+- **Cause:** Unsloth captures decode steps as CUDA graphs (`unsloth/models/_generic_decode_graphs.py`) and leaves a
+  capture open. `UNSLOTH_DECODE_GENERIC_GRAPHS_KEEP=0` does not help.
+- **Fix:** `UNSLOTH_DECODE_CUDA_GRAPHS=0` for Gemma 4 (main `3669ccd`). Generated text is unchanged.
+- **Check:** a full smoke run passes eval (tuned + baseline). Affects anything that generates with Unsloth and then
+  frees GPU memory, e.g. a playground.
+
+### G4. llama-server adds about 100 tokens of English "thinking" after a tool result (fix in the agent: open)
+
+- **Symptom:** after a tool response, the reply has `reasoning_content` in English and takes ~120 tokens instead of
+  ~24. The visible text is fine, but voice latency goes up.
+- **Cause:** llama.cpp's Gemma 4 template defaults to thinking and appends `<|channel>thought\n` to the generation
+  prompt, so the prompt no longer matches training. `reasoning_budget: 0` per request does not change it.
+- **Fix:** send `chat_template_kwargs: {"enable_thinking": false}` on every request, or start llama-server with
+  `--chat-template-kwargs '{"enable_thinking":false}'`. With it, the prompt is identical to training and the reply
+  matches HF generation.
+- **Where:** the voice agent's llama-server command or its chat request (not changed yet).
+- **Check:** `POST /apply-template` with a tool conversation must not end with `<|channel>thought`; replies carry no
+  `reasoning_content`.
+
+### G5. The platform eval does not pass tool definitions (open)
+
+- **Cause:** `_make_generate` in `llm.py` calls `apply_chat_template(prompt, ...)` without `tools`, so eval prompts
+  differ from training prompts for tool rows.
+- **Fix:** pass the row's `tools`; add tool-call metrics (section 7). Planned with the tool-call eval work.
+
+### G6. The voice agent's speech filter strips `<think>` but not Gemma's thought channel (open)
+
+- **Cause:** Gemma 4 thinking is `<|channel>thought ... <channel|>`. With G4 fixed and `--jinja`, llama-server moves it
+  into `reasoning_content`, so it should not reach TTS. Still add a filter for raw output paths.
+
+### G7. The voice agent's system prompt tells the model to write English words in Bangla script (open)
+
+- **Cause:** rule 3 of `DEFAULT_SYSTEM_PROMPT_BN` (`voice-agent/server/voicebot/config.py`) dates from when the TTS
+  could not read Latin. The fine-tuned model is trained on the seller's Banglish (Latin words kept).
+- **Fix:** replace rule 3 with "English product names and common English words stay in English letters". Remove the
+  Latin check in `bn/llm_check.py`. Check that `bn_normalize` leaves Latin text intact. Train and serve with the same
+  system prompt.
+
+### G8. The platform's `bangla_script_share` metric counts Banglish against the model (open)
+
+- Seller-style replies are ~42% Latin letters, so a falling Bangla-script score is expected, not a regression. Replace
+  it or add a code-mix-aware metric before comparing experiments.
+
+### G9. Each run's export uses about 37 GB (open, cosmetic)
+
+- Unsloth's GGUF export writes a second 16 GB merged copy into `export/gguf/` next to the GGUF. Delete
+  `export/gguf/model*.safetensors` after export, or teach `export.py` to clean it up.
+
+### G10. `scripts/smoke_backends.sh` was broken for every backend (fixed)
+
+- Dataset refs need `name@vN`, and the 16-row fixture needs a 70/15/15 split so val is not empty (main `26a75f1`).
+  The audio fixture builder still needs numpy in the backend venv on the VM; for an LLM-only smoke, skip it.
+
+## 9. Production checklist
+
+1. Train on the final dataset with the section 3 settings; pick the run by the section 7 metrics, not by loss.
+2. Serve `export/gguf_gguf/gemma-4-E4B-it.Q4_K_M.gguf` with llama-server `--jinja --no-mmproj` and thinking off (G4).
+3. Send the exact tool definitions from section 5 in every request; map them to the shop backend in the agent.
+4. Return tool results as JSON strings in `role: tool` messages.
+5. Use the same system prompt in serving as in training, with G7 applied.
+6. Add the thought-channel filter (G6).
+7. Any script loading the model with Unsloth sets `UNSLOTH_COMPILE_DISABLE=1` and `UNSLOTH_DECODE_CUDA_GRAPHS=0`.
+8. After an Unsloth, transformers or llama.cpp upgrade, re-run the smoke (`scripts/smoke_backends.sh` with the
+   Gemma spec) and the tool-format test, and re-check G1, G3 and G4.
