@@ -22,7 +22,7 @@ trl 1.15.0, torch 2.7.1+cu128, llama.cpp image `ghcr.io/ggml-org/llama.cpp:serve
 |---|---|
 | Training backbone (LoRA train, eval, merged + GGUF export, warm start) | **Works.** Main `3669ccd`, smoke runs `r-2905e70c` and `r-98940898` |
 | Tool-call format: platform prep, HF generate, llama-server `--jinja` | **Works.** Format test run `r-9ee46006` (section 5) |
-| Seller-style e-commerce dataset | Planned (section 6) |
+| Seller-style e-commerce dataset | **Built**: `seller-ecommerce@v1` (section 2a, 6) |
 | Tool-call evaluation in the platform | Not built (G5) |
 | Voice agent serving a fine-tuned Gemma 4 | Not done (G4, G6, G7) |
 
@@ -49,7 +49,7 @@ Add a row for each new version and say what it changed.
 |---|---|---|---|---|
 | `smoke-chat` v1 | `smoke-llm-sft-1796798693@v1`, `efcf87eadc5fbc42` | 16 (12/2) | `r-2905e70c`, `r-98940898` | exposed G1-G3; pipeline works after fixes |
 | `toolfmt-synthetic` v1 | `g4-toolfmt-1796804411@v1`, `5019ccbd8d9bea89` | 20 (14/4) | `r-9ee46006` | tool-call format works end to end; found G4, G5 |
-| `seller-ecommerce` pilot-20 | not ingested | 55 rows from 19 conversations | none | annotation check: 19/20 kept, all rows pass Gemma 4 prep; see its DATASET.md |
+| `seller-ecommerce` v1 | `seller-ecommerce@v1`, `d407ebb4d7928244` | 1,282 (1,219/25, test 38) | none yet | 472 of 500 conversations; Sales Assistant prompt; see its DATASET.md |
 
 ## 3. Training settings
 
@@ -167,6 +167,10 @@ Plan:
    failures (out of stock, no delivery area, unknown product, garbled STT input).
 5. Keep the seller's Latin words as they are (the TTS is being trained to read Latin); see G7.
 
+Status: `seller-ecommerce` v1 built and ingested 2026-12-09 (472 of 500 conversations kept). The assistant is a
+"Sales Assistant" (user decision 2026-12-09), not "বিক্রেতা"; the voice agent must use the same system prompt
+(`datasets/seller-ecommerce/v1/system_prompt.txt`).
+
 Decisions from the pilot (2026-12-09), implemented in `llm-dataset/` (design:
 `docs/superpowers/specs/2026-12-09-seller-ecommerce-dataset-design.md`):
 - **Bargaining (110 of 500 conversations):** the seller only grants a discount that `get_offers` returns (e.g.
@@ -263,7 +267,8 @@ Each entry: symptom, cause, fix, where, and how to check it.
 
 ### G8. The platform's `bangla_script_share` metric counts Banglish against the model (open)
 
-- Seller-style replies are ~42% Latin letters, so a falling Bangla-script score is expected, not a regression. Replace
+- Seller-style replies are ~42% Latin letters, so a falling Bangla-script score is expected, not a regression. The
+  platform's ingest also warns `low_bangla_share` (~40%) on every `seller-ecommerce` row for the same reason. Replace
   it or add a code-mix-aware metric before comparing experiments.
 
 ### G9. Each run's export uses about 37 GB (open, cosmetic)
