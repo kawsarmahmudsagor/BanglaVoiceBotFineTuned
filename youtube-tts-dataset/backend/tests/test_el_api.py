@@ -287,7 +287,7 @@ def test_resume_requires_paused(env):
 def test_settings_reports_tts_key_set_without_key(env, tmp_path):
     client, *_ = env
     r = client.get("/api/settings")
-    assert r.json()["tts"] == {"key_set": True, "model_choices": ["eleven_v3", "eleven_v4"]}
+    assert r.json()["tts"] == {"key_set": True, "model_choices": ["eleven_v3", "eleven_v4", "eleven_v4_turbo"]}
     assert KEY not in r.text
     app = create_app(Settings(data_dir=tmp_path / "v2"), runner=FakeRunner(), store=Store(tmp_path / "d2.db"))
     with TestClient(app) as c2:
@@ -554,3 +554,13 @@ def test_transcript_pilot_keeps_source(env):
     rows = store.clips(ds, video_id=pilot["id"])
     assert [c["text_src"] for c in rows] == texts[:10] and [c["turn"] for c in rows] == list(range(1, 11))
     assert all(c["context_prev"] is None for c in rows)
+
+
+def test_create_elevenlabs_dataset_accepts_v4_turbo(env):
+    client, store, _, _ = env
+    r = client.post("/api/datasets", json={"name": "turbo", "kind": "elevenlabs", "voice_id": "v1",
+                                           "voice_name": "Lina", "tts_model": "eleven_v4_turbo"})
+    assert r.status_code == 200
+    assert store.get_dataset(r.json()["dataset_id"])["tts_model"] == "eleven_v4_turbo"
+    r = client.post("/api/datasets", json={"name": "v5", "kind": "elevenlabs", "voice_id": "v1", "tts_model": "eleven_v5"})
+    assert r.status_code == 422

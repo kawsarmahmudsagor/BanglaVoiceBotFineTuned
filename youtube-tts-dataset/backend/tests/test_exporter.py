@@ -195,27 +195,27 @@ def test_trimmed_clip_exports_only_its_span(env):
     assert sf.info(out / files["দুই"]).duration == pytest.approx(3.3, abs=0.01)
 
 
-def _generated(store, ds, tmp, approved=("approved", "approved")):
+def _generated(store, ds, tmp, approved=("approved", "approved"), vid="sheet_x", source="sheet", conv="c1"):
     """An ElevenLabs batch: clips with a prepared take each (1.2 s speech + the 0.3 s end pause)."""
     from ytds.runner import video_dir
 
-    store.add_video(ds, "sheet_x", "sheet:x.xlsx", origin="elevenlabs", source="sheet", status="done")
-    store.update_video(ds, "sheet_x", title="x.xlsx", stability=0.5)
+    store.add_video(ds, vid, f"{source}:x", origin="elevenlabs", source=source, status="done")
+    store.update_video(ds, vid, title="x.xlsx", stability=0.5)
     clips = []
     for i, status in enumerate(approved):
         t = np.arange(int(24000 * 1.2)) / 24000
         y = np.concatenate([0.3 * np.sin(2 * np.pi * 220 * t), np.zeros(int(0.3 * 24000))]).astype("float32")
         rel = f"clips/{i:04d}_c1_{i + 1}_t1.wav"
-        p = video_dir(tmp, ds, "sheet_x") / rel
+        p = video_dir(tmp, ds, vid) / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         sf.write(p, y, 24000, subtype="PCM_16")
-        clips.append({"id": f"sheet_x_{i:04d}", "video_id": "sheet_x", "idx": i, "start_s": 0.0, "end_s": len(y) / 24000,
-                      "status": status, "text_final": f"লাইন {i}", "text_src": f"line {i}", "conv": "c1",
+        clips.append({"id": f"{vid}_{i:04d}", "video_id": vid, "idx": i, "start_s": 0.0, "end_s": len(y) / 24000,
+                      "status": status, "text_final": f"লাইন {i} {vid}", "text_src": f"line {i} {vid}", "conv": conv,
                       "turn": i + 1, "gen_state": "done", "checked": 1})
-    store.replace_clips(ds, "sheet_x", clips)
+    store.replace_clips(ds, vid, clips)
     for i in range(len(approved)):
-        n = store.add_take(ds, f"sheet_x_{i:04d}", seed=7 + i, raw_file=f"tts/{i}.pcm", fmt="pcm_24000", chars=6)
-        store.update_take(ds, f"sheet_x_{i:04d}", n, wav_file=f"clips/{i:04d}_c1_{i + 1}_t1.wav", cer=0.05 * i)
+        n = store.add_take(ds, f"{vid}_{i:04d}", seed=7 + i, raw_file=f"tts/{i}.pcm", fmt="pcm_24000", chars=6)
+        store.update_take(ds, f"{vid}_{i:04d}", n, wav_file=f"clips/{i:04d}_c1_{i + 1}_t1.wav", cer=0.05 * i)
 
 
 @pytest.fixture
@@ -232,7 +232,7 @@ def test_export_generated_clip_keeps_end_pause(el_env):
     _, _, out = _run(el_env)
     with open(out / "metadata.csv", encoding="utf-8", newline="") as fh:
         rows = list(csv.DictReader(fh))
-    assert sorted(r["text"] for r in rows) == ["লাইন 0", "লাইন 1"]
+    assert sorted(r["text"] for r in rows) == ["লাইন 0 sheet_x", "লাইন 1 sheet_x"]
     for r in rows:
         y, sr = sf.read(out / r["file"])
         assert sr == 24000 and len(y) / sr == pytest.approx(1.5, abs=0.01)
@@ -255,7 +255,8 @@ def test_export_curation_marks_synthetic(el_env):
     assert cur["source"] == "elevenlabs" and cur["synthetic"] is True
     assert cur["tts"] == {"model": "eleven_v3", "voice_id": "v1", "voice_name": "Farhan"}
     assert cur["clips"][1] == {"id": "sheet_x_0001", "conv": "c1", "turn": 2, "take": 1, "seed": 8, "stability": 0.5,
-                               "text_src": "line 1", "scribe_cer": 0.05, "checked": True}
+                               "text_src": "line 1 sheet_x", "scribe_cer": 0.05, "checked": True,
+                               "input": "sheet"}
     assert len(cur["clips"]) == 2
 
 
@@ -278,3 +279,13 @@ def test_export_trimmed_generated_clip_ends_with_the_end_pause(el_env):
         y, sr = sf.read(out / "wavs" / f"{name}.wav")
         assert len(y) / sr == pytest.approx(secs, abs=0.01)
         assert np.abs(y[-int(0.29 * sr):]).max() < 1e-3
+
+
+def test_export_curation_marks_transcript_clips(el_env):
+    store, ds, tmp = el_env
+    _generated(store, ds, tmp, approved=("approved",), vid="text_y", source="transcript", conv="sonya.txt")
+    _, _, out = _run(el_env)
+    cur = json.loads((out / "curation.json").read_text(encoding="utf-8"))
+    by_id = {c["id"]: c for c in cur["clips"]}
+    assert by_id["sheet_x_0000"]["input"] == "sheet"
+    assert (by_id["text_y_0000"]["input"], by_id["text_y_0000"]["conv"]) == ("transcript", "sonya.txt")

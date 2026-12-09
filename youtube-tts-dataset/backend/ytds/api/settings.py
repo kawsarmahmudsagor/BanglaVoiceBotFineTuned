@@ -15,7 +15,7 @@ from ..llm import OllamaClient
 from ..pipeline.elevenlabs import ElevenLabsClient
 from ..store import STT_PROVIDERS, Store
 
-TTS_MODELS = ("eleven_v3", "eleven_v4")  # ElevenLabs TTS models a dataset can use
+TTS_MODELS = ("eleven_v3", "eleven_v4", "eleven_v4_turbo")  # ElevenLabs TTS models a dataset can use
 
 router = APIRouter(prefix="/api")
 
