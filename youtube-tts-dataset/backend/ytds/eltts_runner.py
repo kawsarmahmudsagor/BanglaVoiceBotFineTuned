@@ -3,7 +3,7 @@ batch start/resume and regenerating one clip. Mixed into JobRunner, whose schedu
 events they use.
 
 Per-batch files live under video_dir(data_dir, dataset, batch):
-  sheet.xlsx                             the uploaded sheet
+  sheet.xlsx | transcript.txt            the uploaded sheet or transcript (videos.source sheet | transcript)
   tts/<conv>_<turn>_t<take>.<pcm|mp3>    what ElevenLabs returned (takes.raw_file, relative to the batch folder)
   clips/<conv>_<turn>_t<take>.wav        the prepared take, 24 kHz mono (takes.wav_file, relative)
 
@@ -26,6 +26,7 @@ from .pipeline.audio16k import SR as SR_16K, load_16k
 from .pipeline.elevenlabs import ElevenLabsExhausted, ElevenLabsFailed
 from .pipeline.eltts import TtsClient, TtsFailed, TtsKeyRejected, TtsMaybeCharged, TtsOutOfCredits
 from .pipeline.sheet import dedupe_key, parse_sheet
+from .pipeline.transcript import parse_transcript
 from .pipeline.ttscheck import MISMATCH_CER, best_cer
 from .pipeline.ttsprep import MIN_CLIP_S, prepare_take
 
@@ -181,7 +182,10 @@ class ElevenLabsStages:
         """One clip per line on the batch's side; repeats of a line already generated in another batch of the
         dataset, or of an earlier line of this batch, are skipped_dup. A SheetError fails the stage."""
         v = self._video(ds, vid)
-        rows = parse_sheet(self._batch_dir(ds, vid) / "sheet.xlsx", v.get("side") or "seller")
+        if v.get("source") == "transcript":
+            rows = parse_transcript(self._batch_dir(ds, vid) / "transcript.txt", conv=v.get("title") or vid)
+        else:
+            rows = parse_sheet(self._batch_dir(ds, vid) / "sheet.xlsx", v.get("side") or "seller")
         seen = self._done_keys(ds, vid)
         clips = []
         for i, r in enumerate(rows):

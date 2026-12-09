@@ -135,13 +135,16 @@ def _render(dataset_id: str, clip: dict, data_dir: Path, store=None):
 
 def _synthetic_block(store, dataset_id: str, ds: dict, final: list[dict]) -> dict:
     """curation.json keys of an ElevenLabs dataset: the voice and, per exported clip, the take it came from."""
-    stability = {v["id"]: v.get("stability") for v in store.list_videos(dataset_id)}
+    videos = store.list_videos(dataset_id)
+    stability = {v["id"]: v.get("stability") for v in videos}
+    source = {v["id"]: v.get("source") for v in videos}  # sheet | transcript
     clips = []
     for c in final:
         t = store.chosen_take(dataset_id, c["id"]) or {}
         clips.append({"id": c["id"], "conv": c.get("conv"), "turn": c.get("turn"), "take": t.get("take"),
                       "seed": t.get("seed"), "stability": stability.get(c["video_id"]), "text_src": c.get("text_src"),
-                      "scribe_cer": t.get("cer"), "checked": bool(c.get("checked"))})
+                      "scribe_cer": t.get("cer"), "checked": bool(c.get("checked")),
+                      "input": source.get(c["video_id"])})
     return {"source": "elevenlabs", "synthetic": True,
             "tts": {"model": ds.get("tts_model"), "voice_id": ds.get("voice_id"), "voice_name": ds.get("voice_name")},
             "clips": clips}

@@ -22,9 +22,14 @@ export const PROGRESS_STEPS: ProgressStep[] = [
   { key: "build", label: "Build clips", stages: ["group", "quality", "select", "punctuate"], weight: 15 },
 ];
 
+/** An ElevenLabs batch: generated from an .xlsx sheet or a .txt transcript. */
+export function isElBatch(v: { source: string }): boolean {
+  return v.source === "sheet" || v.source === "transcript";
+}
+
 /** The five steps of an ElevenLabs batch. */
 export const EL_PROGRESS_STEPS: ProgressStep[] = [
-  { key: "parse", label: "Read sheet", stages: ["parse"], weight: 5 },
+  { key: "parse", label: "Read file", stages: ["parse"], weight: 5 },
   { key: "generate", label: "Generate", stages: ["generate"], weight: 70 },
   { key: "prepare", label: "Prepare", stages: ["prepare"], weight: 5 },
   { key: "check", label: "Scribe check", stages: ["check"], weight: 15 },
@@ -130,7 +135,7 @@ export const SUB_LABEL: Record<Stage, string> = {
   quality: "Quality",
   select: "Pick text",
   punctuate: "Punctuate clips",
-  parse: "Read sheet",
+  parse: "Read file",
   generate: "Generate voice",
   prepare: "Prepare audio",
   check: "Check speech",
@@ -150,7 +155,7 @@ export function subLabel(v: Partial<Pick<VideoState, "stt">>, s: Stage): string 
  * agrees with the step the Studio shows. Without a live entry: no progress, the first unfinished stage, no ETA.
  */
 export function prepareState(datasetId: string, video: StudioVideo, live: VideoState | undefined): VideoState {
-  const names = video.source === "sheet" ? EL_STAGES : STAGES;
+  const names = isElBatch(video) ? EL_STAGES : STAGES;
   const stages = Object.fromEntries(
     names.map((s) => [s, Boolean(video.stages?.[s] || live?.stages?.[s])]),
   ) as Record<Stage, boolean>;

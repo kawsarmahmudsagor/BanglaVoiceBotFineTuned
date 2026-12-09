@@ -1,5 +1,5 @@
-import { PROGRESS_STEPS, gpuTenant, overallPercent, prepareState, stageFraction, stepState, type StepKey } from "../studio/progressModel";
-import { STAGES, type Stage, type StageProgress, type StudioVideo, type VideoState } from "../types";
+import { PROGRESS_STEPS, gpuTenant, isElBatch, overallPercent, prepareState, stageFraction, stepState, type StepKey } from "../studio/progressModel";
+import { EL_STAGES, STAGES, type Stage, type StageProgress, type StudioVideo, type VideoState } from "../types";
 
 type V = Pick<VideoState, "stages" | "progress" | "status" | "currentStage">;
 
@@ -133,4 +133,11 @@ test("prepareState uses live progress with the Studio video's status and error",
   expect(v.stages.separate).toBe(true);
   expect(v.eta_s).toBe(30);
   expect(v.kept).toBe(7);
+});
+
+test("sheet and transcript batches are ElevenLabs batches with the ElevenLabs stage list", () => {
+  expect([isElBatch({ source: "sheet" }), isElBatch({ source: "transcript" }), isElBatch({ source: "youtube" }), isElBatch({ source: "local" })])
+    .toEqual([true, true, false, false]);
+  const v = prepareState("d1", studio({ source: "transcript" }), undefined);
+  expect(Object.keys(v.stages)).toEqual([...EL_STAGES]);
 });

@@ -43,7 +43,7 @@ export type GenState = "pending" | "done" | "failed" | "skipped_dup" | "skipped_
 export type ReviewReason = "cer" | "translated" | "pending_llm" | "auto" | "disagree" | "review";
 
 export type DatasetKind = "youtube" | "elevenlabs";
-export type TtsModel = "eleven_v3" | "eleven_v4";
+export type TtsModel = "eleven_v3" | "eleven_v4" | "eleven_v4_turbo";
 
 export interface Dataset {
   id: string;
@@ -403,7 +403,8 @@ export interface StudioVideo {
   id: string;
   title: string | null;
   url: string;
-  source: "youtube" | "local" | "sheet";
+  /** sheet | transcript: an ElevenLabs batch from an .xlsx sheet or a .txt transcript. */
+  source: "youtube" | "local" | "sheet" | "transcript";
   status: VideoStatus;
   error: string | null;
   warning: string | null;

@@ -30,6 +30,8 @@ router = APIRouter(prefix="/api")
 
 STABILITIES = (0.0, 0.5, 1.0)  # Creative, Natural, Robust
 SIDES = ("seller", "customer")
+TRANSCRIPT_PILOT_LINES = 10  # a .txt has no worksheets: its pilot is its first lines still to generate
+BAD_SUFFIX = "the file must be an .xlsx sheet or a .txt transcript"
 KEY_MISSING = "ELEVENLABS_TTS_KEY is not set: add it to .env and restart the backend"
 KEY_REJECTED = "ElevenLabs rejected ELEVENLABS_TTS_KEY: fix the key in .env and restart the backend"
 
@@ -130,37 +132,41 @@ def subscription(request: Request) -> dict:
 # --- sheet upload
 @router.post("/datasets/{dataset_id}/studio/sheets")
 async def upload_sheet(dataset_id: str, request: Request, filename: str | None = None, side: str = "seller") -> dict:
-    """Body = the .xlsx bytes; `?filename=` its name (title); `?side=` the speaker to generate."""
+    """Body = the .xlsx sheet or .txt transcript bytes; `?filename=` its name (title, and its suffix picks the
+    kind); `?side=` the sheet speaker to generate (ignored for a transcript: every line is spoken)."""
     check_kind(request, dataset_id, "elevenlabs")
     name = PureWindowsPath((filename or "").strip()).name.strip()
     if not name:
         raise _err(400, "filename query parameter is required")
-    if Path(name).suffix.lower() != ".xlsx":
-        raise _err(400, "the sheet must be an .xlsx file")
-    if side not in SIDES:
+    suffix = Path(name).suffix.lower()
+    if suffix not in (".xlsx", ".txt"):
+        raise _err(400, BAD_SUFFIX)
+    text = suffix == ".txt"
+    if not text and side not in SIDES:
         raise _err(422, "side must be seller or customer")
+    fname, prefix, source = ("transcript.txt", "text_", "transcript") if text else ("sheet.xlsx", "sheet_", "sheet")
     store, data_dir = request.app.state.store, request.app.state.settings.data_dir
     tmp = Path(data_dir) / "videos" / dataset_id / f".upload-{uuid.uuid4().hex}"
     done = False
     try:
         try:
-            sha1, size = await _receive(request, tmp / "sheet.xlsx")
+            sha1, size = await _receive(request, tmp / fname)
         except ClientDisconnect as e:
             raise _err(400, "upload interrupted") from e
         except Exception as e:
             raise _err(500, f"upload failed: {e}") from e
         if size == 0:
             raise _err(400, "the uploaded file is empty")
-        vid = "sheet_" + sha1[:11]
+        vid = prefix + sha1[:11]
         # no await from here to add_video: concurrent uploads of the same bytes cannot both pass the check
         if _exists(store, dataset_id, vid):
-            raise _err(409, "this sheet is already in the dataset", video_id=vid)
+            raise _err(409, f"this {'transcript' if text else 'sheet'} is already in the dataset", video_id=vid)
         dest = video_dir(data_dir, dataset_id, vid)
         if dest.exists():  # leftovers of a deleted batch whose folder could not be removed
             shutil.rmtree(dest)
         tmp.rename(dest)
-        store.add_video(dataset_id, vid, f"sheet:{name}", origin="elevenlabs", source="sheet", status="queued")
-        store.update_video(dataset_id, vid, title=name, side=side)
+        store.add_video(dataset_id, vid, f"{source}:{name}", origin="elevenlabs", source=source, status="queued")
+        store.update_video(dataset_id, vid, title=name, side=None if text else side)
         done = True
     finally:
         if not done:
@@ -186,17 +192,21 @@ def _conversations(clips: list[dict]) -> list[tuple[str, list[dict]]]:
     return list(out.items())
 
 
-def _pilot_conv(clips: list[dict]) -> tuple[str, list[dict]] | None:
-    """The first conversation that has a line to generate."""
+def _pilot_rows(video: dict, clips: list[dict]) -> tuple[str, list[dict]] | None:
+    """(conv, rows) a pilot copies: a sheet's first conversation that has a line to generate, or a transcript's
+    first TRANSCRIPT_PILOT_LINES lines still to generate."""
+    if video.get("source") == "transcript":
+        pend = _pending(clips)[:TRANSCRIPT_PILOT_LINES]
+        return (pend[0]["conv"], pend) if pend else None
     return next(((conv, rows) for conv, rows in _conversations(clips) if _pending(rows)), None)
 
 
 @router.get("/datasets/{dataset_id}/videos/{video_id}/plan")
 def plan(dataset_id: str, video_id: str, request: Request) -> dict:
-    _batch_or_400(request, dataset_id, video_id)
+    v = _batch_or_400(request, dataset_id, video_id)
     store = request.app.state.store
     if not store.stage_done(dataset_id, video_id, "parse"):
-        raise _err(409, "plan_not_ready", message="the sheet is still being read")
+        raise _err(409, "plan_not_ready", message="the file is still being read")
     clips = store.clips(dataset_id, video_id=video_id)
     convs = []
     for conv, rows in _conversations(clips):
@@ -205,7 +215,7 @@ def plan(dataset_id: str, video_id: str, request: Request) -> dict:
         convs.append({"conv": conv, "lines": len(mine), "chars": _chars(mine),
                       "dup": states["skipped_dup"], "cut": states["skipped_cut"]})
     pend = _pending(clips)
-    first = _pilot_conv(clips)
+    first = _pilot_rows(v, clips)
     pilot = None
     if first is not None:
         mine = _pending(first[1])
@@ -257,13 +267,14 @@ def start_batch(request: Request, dataset_id: str, video_id: str, raw: dict) -> 
 
 
 def _make_pilot(store, dataset_id: str, parent: dict, clips: list[dict], cap: int, stability: float) -> str:
-    """A batch of the first conversation's rows, parse done; the parent stays awaiting_cut."""
+    """A batch of the pilot rows (_pilot_rows), parse done, same source as its parent; the parent stays awaiting_cut."""
     pid = f"{parent['id']}-pilot"
-    if not store.add_video(dataset_id, pid, parent["url"], origin="elevenlabs", source="sheet", status="awaiting_cut"):
+    if not store.add_video(dataset_id, pid, parent["url"], origin="elevenlabs", source=parent.get("source") or "sheet",
+                           status="awaiting_cut"):
         raise _err(409, "pilot_exists", video_id=pid, message="this batch already has a pilot")
     store.update_video(dataset_id, pid, title=f"{parent.get('title') or parent['id']} (pilot)", side=parent.get("side"),
                        pilot=1, parent=parent["id"], credit_cap=cap, stability=stability)
-    rows = _pilot_conv(clips)[1]
+    rows = _pilot_rows(parent, clips)[1]
     store.replace_clips(dataset_id, pid, [
         {"id": f"{pid}_{i:04d}", "idx": i, "status": None, "start_s": 0.0, "end_s": 0.0,
          "text_src": c["text_src"], "context_prev": c["context_prev"], "conv": c["conv"], "turn": c["turn"],

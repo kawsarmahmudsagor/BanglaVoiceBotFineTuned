@@ -25,7 +25,7 @@ class CreateDataset(BaseModel):
     kind: str = "youtube"  # "youtube" or "elevenlabs" (cloned-voice TTS batches)
     voice_id: str | None = None
     voice_name: str | None = None
-    tts_model: str | None = None  # eleven_v3 | eleven_v4
+    tts_model: str | None = None  # one of settings.TTS_MODELS
 
 
 class AddVideos(BaseModel):
