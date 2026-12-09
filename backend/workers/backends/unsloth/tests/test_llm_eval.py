@@ -40,7 +40,7 @@ def test_baseline_eval_key_varies(run_dir):
     rd = run_dir("llm-sft", QWEN)
     cfg = read_config(rd)
     a = _baseline_eval_key(cfg, 200, 2048)
-    assert a == {"max_samples": 200, "max_seq_len": 2048, "load_in_4bit": False}
+    assert a == {"eval_version": 2, "max_samples": 200, "max_seq_len": 2048, "load_in_4bit": False}
     assert _baseline_eval_key(cfg, 3, 2048) != a
     assert _baseline_eval_key(cfg, 200, 256) != a
     q = cfg.model_copy(update={"method": {"type": "qlora"}})
