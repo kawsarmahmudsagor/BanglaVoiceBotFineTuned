@@ -30,15 +30,25 @@ trl 1.15.0, torch 2.7.1+cu128, llama.cpp image `ghcr.io/ggml-org/llama.cpp:serve
 
 | Run | Purpose | Data | Settings | Result |
 |---|---|---|---|---|
-| `r-2905e70c` | infrastructure smoke | 16-row chat fixture (`scripts/smoke/fixtures/llm.jsonl`) | LoRA r16/a32, lr 1e-5, 20 steps, max_seq_len 512 | eval loss 4.70 vs base 4.87; merged 16.0 GB, Q4_K_M GGUF 5.34 GB |
+| `r-2905e70c` | infrastructure smoke | `smoke-chat` v1 | LoRA r16/a32, lr 1e-5, 20 steps, max_seq_len 512 | eval loss 4.70 vs base 4.87; merged 16.0 GB, Q4_K_M GGUF 5.34 GB |
 | `r-98940898` | warm start from `r-2905e70c` | same | same | eval loss 4.08 vs parent 4.70 |
-| `r-9ee46006` | tool-call format test | `g4-toolfmt-1796804411@v1`, 20 synthetic tool conversations | LoRA r16/a32, lr 2e-4, 40 steps, max_seq_len 2048 | eval loss 0.047 vs base 2.28 (overfit on purpose); correct tool calls in HF and llama-server |
+| `r-9ee46006` | tool-call format test | `toolfmt-synthetic` v1 | LoRA r16/a32, lr 2e-4, 40 steps, max_seq_len 2048 | eval loss 0.047 vs base 2.28 (overfit on purpose); correct tool calls in HF and llama-server |
 
 Failed runs kept on the VM for reference: `r-9c42e324` (G1), `r-eead2f0f` (G2), `r-7c70cce2` (G3).
 
 Each run lives in `/srv/mlops/runs/<run>/`: `checkpoints/final/` (LoRA adapter, use as `init_from`),
 `export/merged-safetensors/`, `export/gguf_gguf/gemma-4-E4B-it.Q4_K_M.gguf` (the file to serve) and
 `export/gguf_gguf/gemma-4-E4B-it.BF16-mmproj.gguf` (vision projector, not needed for text).
+
+## 2a. Datasets
+
+Copies of every dataset version are in `datasets/<dataset>/v<N>/` next to this file (see `datasets/README.md`).
+Add a row for each new version and say what it changed.
+
+| Dataset version | Platform ref, hash | Rows (train/val) | Runs | Problems found / improvements |
+|---|---|---|---|---|
+| `smoke-chat` v1 | `smoke-llm-sft-1796798693@v1`, `efcf87eadc5fbc42` | 16 (12/2) | `r-2905e70c`, `r-98940898` | exposed G1-G3; pipeline works after fixes |
+| `toolfmt-synthetic` v1 | `g4-toolfmt-1796804411@v1`, `5019ccbd8d9bea89` | 20 (14/4) | `r-9ee46006` | tool-call format works end to end; found G4, G5 |
 
 ## 3. Training settings
 
