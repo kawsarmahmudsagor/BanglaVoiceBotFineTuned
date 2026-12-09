@@ -25,7 +25,7 @@ function tooltip(m: Metrics, config?: ServerConfig | null): string {
   const fmt = (o: Record<string, number | null>) =>
     Object.entries(o).map(([k, v]) => `  ${k}: ${v ?? "-"}`).join("\n");
   const models = config?.stt_final !== undefined
-    ? `\nmodels: stt_final=${config?.stt_final} stt_realtime=${config?.stt_realtime} tts=${config?.tts}`
+    ? `\nmodels: ${config?.llm ? `llm=${config.llm} ` : ""}stt_final=${config?.stt_final} stt_realtime=${config?.stt_realtime} tts=${config?.tts}`
     : "";
   return `turn ${m.turn_id} (${m.source}${m.interrupted ? ", interrupted" : ""})${models}\nspans (ms):\n${fmt(m.spans)}\nmarks (ms since start):\n${fmt(m.marks)}`;
 }

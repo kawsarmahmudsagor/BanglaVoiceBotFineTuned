@@ -42,6 +42,7 @@ Open `http://localhost:5180` (and `/call` for the call page).
 | Setting | Default | Meaning |
 |---|---|---|
 | `LLM_BACKEND` / `LLAMA_HF_REPO` | `llamacpp` / `unsloth/Qwen3.5-9B-GGUF:Q4_K_M` | LLM; another GGUF is only an env change |
+| `LLM_MODEL` | empty | catalog slug of the LLM to start with (`qwen3-5-9b`, `gemma-4-e4b` or a run id with a GGUF export); empty = the llm entry whose model is `LLAMA_HF_REPO`. The UI's LLM dropdown switches it (restarts llama-server; needs `LLAMA_AUTOSTART=true`) |
 | `LLAMA_PORT`, `WEB_PORT` | 8091, 8020 | own ports so the bot runs beside LocalVoiceAgent |
 | `STT_FINAL` / `STT_REALTIME` | `r-5af3e11f` / `off` | startup model slugs from `catalog.toml` or the runs |
 | `TTS_MODEL` | `r-238b721e` | startup TTS slug |

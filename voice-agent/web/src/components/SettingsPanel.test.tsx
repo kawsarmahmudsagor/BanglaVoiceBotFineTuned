@@ -211,3 +211,43 @@ describe("built-in voices (a run's model voices)", () => {
     expect(find(tree, p => p.id === "tts-voice")).toBeNull();
   });
 });
+
+
+describe("SettingsPanel LLM picker", () => {
+  const llm = (slug: string, label: string, vram: number): CatalogEntry =>
+    ({ slug, kind: "llm", role: null, device: "cuda", vram_mb: vram, runtime: "inprocess", streaming: false, label });
+  const cat = [...catalog, llm("qwen3-5-9b", "Base · Qwen", 7000), llm("gemma-4-e4b", "Base · Gemma", 6500)];
+  const llmPanel = (patch: Partial<ServerConfig>, onSelectModel: (r: string, s: string) => void = noop,
+    status: AppState["status"] = "idle") => {
+    const defaults: Defaults = { ...baseDefaults };
+    const config: ServerConfig = { llm_backend: "llamacpp", audio_io: "browser", model_label: "m", voices: ["v"],
+      output_format: null, defaults, stt_final: "w", tts: "f5-run", ...patch };
+    return expand(SettingsPanel({ config, settings: defaults, onChange: noop, catalog: cat, switching: null, status,
+      onSelectModel: onSelectModel as never, wordAlign: { state: "off", message: null },
+      diarization: { state: "off", message: null } }));
+  };
+  it("lists the llm entries and sends select_model llm", () => {
+    const picks: string[][] = [];
+    const sel = find(llmPanel({ llm: "qwen3-5-9b", llm_switchable: true }, (r, s) => picks.push([r, s])),
+      p => p.id === "llm-model")!;
+    expect((sel.children as ReactElement[]).flat().filter(Boolean).map(o => (o as ReactElement<{ children: string }>).props.children))
+      .toEqual(["Base · Qwen", "Base · Gemma"]);
+    expect(sel.value).toBe("qwen3-5-9b"); expect(sel.disabled).toBe(false);
+    sel.onChange({ target: { value: "gemma-4-e4b" } });
+    expect(picks).toEqual([["llm", "gemma-4-e4b"]]);
+  });
+  it("is disabled with a reason when the server cannot switch, and while speaking", () => {
+    const off = find(llmPanel({ llm: "qwen3-5-9b", llm_switchable: false }), p => p.id === "llm-model")!;
+    expect(off.disabled).toBe(true); expect(String(off.title)).toContain("LLAMA_AUTOSTART");
+    expect(find(llmPanel({ llm: "qwen3-5-9b", llm_switchable: true }, noop, "speaking"), p => p.id === "llm-model")!.disabled)
+      .toBe(true);
+  });
+  it("is hidden for a server without an llm role", () => {
+    expect(find(llmPanel({}), p => p.id === "llm-model")).toBeNull();
+  });
+  it("model_status ready records the llm slug", () => {
+    const s = { ...initialState, config: { llm: "qwen3-5-9b" } as ServerConfig };
+    const next = reducer(s, { kind: "server", event: { type: "model_status", role: "llm", slug: "gemma-4-e4b", state: "ready" } } as never);
+    expect(next.config!.llm).toBe("gemma-4-e4b");
+  });
+});

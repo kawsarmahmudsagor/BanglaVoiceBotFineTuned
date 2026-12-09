@@ -7,4 +7,9 @@ describe("vramUsed", () => {
     expect(vramUsed(cfg, cat)).toEqual({ used: 10000, total: 10000, over: false });
     expect(vramUsed({ ...cfg, stt_realtime: "b-rt" }, cat).over).toBe(true);
   });
+  it("counts the chosen LLM's own vram_mb when the server reports one", () => {
+    const cat = [{ slug: "a", vram_mb: 1000 }, { slug: "g", vram_mb: 6500 }] as any;
+    const cfg = { stt_final: "a", stt_realtime: "off", gpu_total_mb: 10000, llm: "g", llm_vram_mb: 7000 } as any;
+    expect(vramUsed(cfg, cat).used).toBe(7500);
+  });
 });
