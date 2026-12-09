@@ -48,3 +48,35 @@ def test_start_rejects_unknown_slug(entries):
     m = ModelManager(entries, Settings.load(env={**EN_ENV, "TTS_MODEL": "nope"}), recorder_factory=lambda f, r, **k: 1,
                      tts_factory=lambda e: 2)
     with pytest.raises(ModelError, match="nope"): m.start(False, {})
+
+
+# --- LLM role (spec 2026-12-09 §6) ---
+LLMS = [Entry(slug="qwen3-5-9b", kind="llm", role=None, engine="llamacpp", model="q:Q4", device="cuda", family="qwen",
+              vram_mb=7000),
+        Entry(slug="gemma-4-e4b", kind="llm", role=None, engine="llamacpp", model="g:Q4", device="cuda", family="gemma",
+              vram_mb=6500)]
+
+
+class SwitchBackend:
+    def __init__(self, fail=False): self.fail, self.switched = fail, []
+    def switch(self, entry):
+        if self.fail: raise RuntimeError("would not start")
+        self.switched.append(entry.slug)
+
+
+def test_llm_role(entries, settings):
+    m = ModelManager(entries + LLMS, settings, recorder_factory=lambda f, r, **k: object(), tts_factory=lambda e: 1,
+                     llm="qwen3-5-9b")
+    m.start(False, {})
+    assert m.current["llm"] == "qwen3-5-9b" and m.entry("llm").vram_mb == 7000
+    with pytest.raises(ModelError, match="bad_model"): m.validate("llm", "kokoro")
+    b = SwitchBackend(); m.switch_llm("gemma-4-e4b", b)
+    assert b.switched == ["gemma-4-e4b"] and m.current["llm"] == "gemma-4-e4b"
+    with pytest.raises(ModelError, match="would not start"): m.switch_llm("qwen3-5-9b", SwitchBackend(fail=True))
+    assert m.current["llm"] == "gemma-4-e4b"
+
+
+def test_without_llm_there_is_no_llm_role(entries, settings):
+    m = ModelManager(entries, settings, recorder_factory=lambda f, r, **k: object(), tts_factory=lambda e: 1)
+    m.start(False, {})
+    assert "llm" not in m.current and m.entry("llm") is None

@@ -1285,3 +1285,79 @@ def test_words_stop_during_a_running_check_is_not_a_false_trigger(make, diar, ev
     wait_for(lambda: "barge_in" in types(events))
     r = wait_for(lambda: next((x for x in sink if "event" not in x), None))
     assert r["barge_false_triggers"] == 0 and r["spans"]["barge_detect_ms"] is not None
+
+
+# --- LLM switching (spec 2026-12-09 §6) ---
+from voicebot.catalog import Entry as _Entry
+
+_LLMS = [_Entry(slug="qwen3-5-9b", kind="llm", role=None, engine="llamacpp", model="q:Q4", device="cuda",
+                family="qwen", vram_mb=7000, label="Base · Qwen"),
+         _Entry(slug="gemma-4-e4b", kind="llm", role=None, engine="llamacpp", model="g:Q4", device="cuda",
+                family="gemma", vram_mb=6500, label="Base · Gemma")]
+
+
+class LlmBackend(FakeBackend):
+    def __init__(self, switchable=True, fail=False):
+        super().__init__(); self.switchable, self.fail, self.switched = switchable, fail, []
+    def switch(self, entry):
+        if self.fail: raise LLMError("gemma would not start")
+        self.switched.append(entry.slug); self.model_label = entry.label
+
+
+@pytest.fixture
+def llm_backend(): return LlmBackend()
+
+
+@pytest.fixture
+def session_with_llm(llm_backend, audio, stream, conv, recorder, events, timer, sink):
+    pool = by_slug(load_catalog(Path(__file__).parent / "fixtures" / "en_pool.toml"))
+    entries = [pool[s] for s in ("whisper-small-en", "kokoro")] + _LLMS
+    models = ModelManager(entries, Settings.load(env={"STT_FINAL": "whisper-small-en", "TTS_MODEL": "kokoro"}),
+                          recorder_factory=lambda f, r, **kw: recorder, tts_factory=fake_tts_stream,
+                          unload=lambda o: None, llm="qwen3-5-9b")
+    models.start(False, {})
+    audio.recorder = recorder
+    s = VoiceSession(backend=llm_backend, audio=audio, stream=stream, conversation=conv,
+                     params=GenerationParams(0.7, 0.8, 256), voice="af_heart", voices=["af_heart"],
+                     info=dict(INFO), timer=timer, metrics_sink=sink.append, ack_timeout=0.05, models=models,
+                     callbacks={})
+    s.attach(events.append, lambda b: None)
+    yield s
+    if llm_backend.gate is not None: llm_backend.gate.set()
+    s.close()
+
+
+def test_config_reports_llm(session_with_llm):
+    cfg = session_with_llm.config()
+    assert (cfg["llm"], cfg["llm_switchable"], cfg["llm_vram_mb"]) == ("qwen3-5-9b", True, 7000)
+
+
+def test_select_llm_switches_and_sends_config(session_with_llm, llm_backend, events):
+    session_with_llm.handle({"type": "select_model", "role": "llm", "slug": "gemma-4-e4b"})
+    st = wait_for(lambda: next((e for e in events if e["type"] == "model_status" and e["state"] != "loading"), None))
+    assert st["state"] == "ready" and llm_backend.switched == ["gemma-4-e4b"]
+    cfg = wait_for(lambda: next((e for e in events if e["type"] == "config"), None))
+    assert (cfg["llm"], cfg["model_label"], cfg["llm_vram_mb"]) == ("gemma-4-e4b", "Base · Gemma", 6500)
+    assert INFO["model_label"] == "fake-model"   # the shared info dict is not mutated
+
+
+def test_failed_llm_switch_reports_and_keeps_current(session_with_llm, llm_backend, events):
+    llm_backend.fail = True
+    session_with_llm.handle({"type": "select_model", "role": "llm", "slug": "gemma-4-e4b"})
+    st = wait_for(lambda: next((e for e in events if e["type"] == "model_status" and e["state"] != "loading"), None))
+    assert st["state"] == "failed" and "would not start" in st["message"]
+    assert session_with_llm.models.current["llm"] == "qwen3-5-9b"
+
+
+def test_llm_not_switchable_is_refused(session_with_llm, llm_backend, events):
+    llm_backend.switchable = False
+    session_with_llm.handle({"type": "select_model", "role": "llm", "slug": "gemma-4-e4b"})
+    assert events[-1]["type"] == "error" and "LLAMA_AUTOSTART" in events[-1]["message"]
+    assert session_with_llm.config()["llm_switchable"] is False
+
+
+def test_llm_switch_refused_during_turn(session_with_llm, llm_backend, events):   # Review Focus 3
+    llm_backend.gate = threading.Event()
+    session_with_llm.handle({"type": "send_text", "text": "x"}); wait_for(lambda: "user_transcript" in types(events))
+    session_with_llm.handle({"type": "select_model", "role": "llm", "slug": "gemma-4-e4b"})
+    assert events[-1]["code"] == "busy" and llm_backend.switched == []

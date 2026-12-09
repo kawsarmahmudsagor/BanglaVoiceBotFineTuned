@@ -39,6 +39,7 @@ if TYPE_CHECKING:  # the RAG package imports chromadb; keep it out of the sessio
     from voicebot.rag.service import RagService
 
 log = logging.getLogger(__name__)
+LLM_NOT_SWITCHABLE = "LLM switching needs the llamacpp backend with LLAMA_AUTOSTART=true"
 
 
 def _prompt_id(system_prompt: str, rag_template: str) -> str:
@@ -238,6 +239,10 @@ class VoiceSession:
             m, st = self.models.current, self.models.settings
             cfg.update(stt_final=m.get("stt_final"), stt_realtime=m.get("stt_realtime", "off"), tts=m.get("tts"),
                        gpu_total_mb=st.gpu_total_mb, llm_vram_mb=st.llm_vram_mb)
+            llm = self.models.entry("llm")
+            if llm is not None:
+                cfg.update(llm=llm.slug, llm_switchable=bool(getattr(self.backend, "switchable", False)),
+                           llm_vram_mb=llm.vram_mb or st.llm_vram_mb)
         return cfg
 
     def barge_words_available(self) -> bool:
@@ -924,6 +929,9 @@ class VoiceSession:
         except ModelError as e:
             self._error("bad_model", str(e))
             return
+        if role == "llm" and not getattr(self.backend, "switchable", False):
+            self._error("bad_model", LLM_NOT_SWITCHABLE)
+            return
         if not self._switching.acquire(blocking=False):
             self._error("busy", "A model switch is already in progress.")
             return
@@ -959,12 +967,17 @@ class VoiceSession:
             self._barge_pending = None   # the recorder is replaced: no transcript will settle it
         try:
             self._emit({"type": "model_status", "role": role, "slug": slug, "state": "loading"})
-            if role != "tts":
+            stt = role in ("stt_final", "stt_realtime")
+            if stt:
                 was_listening = self._pause_listening()
             with self._turn_lock:
                 try:
                     if role == "tts":
                         self._install_stream(self.models.switch_tts(slug, self.stream))
+                    elif role == "llm":
+                        self.models.switch_llm(slug, self.backend)
+                        with self._state_lock:   # a new dict: the info given at construction may be shared
+                            self.info = {**self.info, "model_label": getattr(self.backend, "model_label", slug)}
                     else:
                         self.audio.set_recorder(self.models.switch_stt(role, slug, self.audio.recorder))
                 except ModelError as e:

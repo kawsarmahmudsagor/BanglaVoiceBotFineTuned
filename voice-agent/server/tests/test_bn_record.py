@@ -54,13 +54,15 @@ def test_turn_record_has_all_bn_fields(tmp_path, monkeypatch):
     gpu = GpuSampler(query=lambda: {"gpu_mem_used_mb": 100, "gpu_util_pct": 7})
     gpu.start(); gpu.stop()
     rec = SimpleNamespace(last_transcription_bytes=np.zeros(1600, dtype=np.float32))
-    out = turn_extras(models=SimpleNamespace(current={"stt_final": "whisper-turbo-bn", "tts": "indicf5"}),
+    out = turn_extras(models=SimpleNamespace(current={"stt_final": "whisper-turbo-bn", "tts": "indicf5",
+                                                          "llm": "gemma-4-e4b"}),
                       stream=fake_stream(), stt_stream=FakeStt(), recorder=rec, gpu=gpu, audio_dir=tmp_path)
     for k in ("stt_model", "tts_model", "tts_ref", "nfe_step", "stt_chunks", "stt_flush_wait_ms",
               "stt_flush_decode_ms", "stt_fallback", "stt_error", "stt_windows", "stt_retries", "stt_audio_wav",
               "tts_sentences", "whisper_max_length", "window_s", "gpu_mem_used_mb", "gpu_util_pct"):
         assert k in out, k
     assert out["stt_model"] == "whisper-turbo-bn" and out["tts_model"] == "indicf5"
+    assert out["llm_model"] == "gemma-4-e4b"
     assert out["tts_ref"] == "r1" and out["nfe_step"] == 32 and out["stt_retries"] == 3   # 2 + 0 + 1 retries
     assert out["whisper_max_length"] == 880 and out["window_s"] == 10
     assert out["tts_sentences"][0]["synth_ms"] == 500 and out["gpu_mem_used_mb"] == 100
