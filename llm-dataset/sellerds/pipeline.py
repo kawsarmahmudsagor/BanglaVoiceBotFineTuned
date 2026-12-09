@@ -203,3 +203,23 @@ def reprompt(out: Path) -> dict:
         counts[name] = len(rows)
     (out / "system_prompt.txt").write_text(SYSTEM_PROMPT + "\n\n=== STYLE-ONLY (experiment A) ===\n\n" + STYLE_PROMPT, encoding="utf-8")
     return counts
+
+
+def restage_dir(src: Path, out: Path) -> dict:
+    """Copy a built dataset dir to `out` with data.jsonl re-split into dependent tool-call steps."""
+    import shutil
+
+    from .render import restage
+
+    out.mkdir(parents=True, exist_ok=True)
+    for f in src.iterdir():
+        if f.is_file() and f.name != "data.jsonl":
+            shutil.copy2(f, out / f.name)
+    rows = [json.loads(l) for l in (src / "data.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    changed = 0
+    for r in rows:
+        new = restage(r["messages"])
+        changed += new != r["messages"]
+        r["messages"] = new
+    (out / "data.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return {"rows": len(rows), "restaged": changed}

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .annotate import Ollama
-from .pipeline import Options, build, reprompt
+from .pipeline import Options, build, reprompt, restage_dir
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,7 +26,13 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--commit", help="code commit to record (when running from a copy without .git)")
     rp = sub.add_parser("reprompt", help="rewrite the system message of built rows with the current prompts")
     rp.add_argument("--dir", type=Path, required=True)
+    rs = sub.add_parser("restage", help="copy a built dir, putting dependent tool calls in later steps")
+    rs.add_argument("--src", type=Path, required=True)
+    rs.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
+    if a.cmd == "restage":
+        print(json.dumps(restage_dir(a.src, a.out)))
+        return 0
     if a.cmd == "reprompt":
         print(json.dumps(reprompt(a.dir)))
         return 0
