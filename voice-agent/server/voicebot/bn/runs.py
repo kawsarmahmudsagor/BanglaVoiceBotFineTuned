@@ -1,7 +1,7 @@
 """Fine-tuned runs of the training platform as catalog entries, so a new run shows up without editing
 catalog.toml. Layout (tts-playground/registry.py, stt-playground/registry.py): <root>/r-*/config.json,
 export/manifest.json (artifacts [{path, format}]), eval/results.json. Only finished runs (an export manifest)
-with a supported export are listed: ct2 (STT), f5-ckpt / chatterbox-dir / cosyvoice-dir (TTS)."""
+with a supported export are listed: ct2 (STT), f5-ckpt / chatterbox-dir / cosyvoice-dir (TTS), gguf (llm-sft: LLM)."""
 from __future__ import annotations
 
 import json
@@ -29,9 +29,36 @@ def run_name(run: Path) -> str | None:
     return (name.strip() or None) if isinstance(name, str) else None
 
 
+LLM_VRAM_OVERHEAD_MB = 1200  # KV cache (LLAMA_CTX 8192) and CUDA buffers on top of the GGUF weights
+
+
+def _llm_entry(run: Path, cfg: dict) -> Entry | None:
+    """A finished llm-sft run with a gguf export (a .gguf file); runs trained on a smoke-* dataset are skipped."""
+    train = ((cfg.get("datasets") or {}).get("train") or {}).get("name", "?")
+    if str(train).startswith("smoke-"):
+        return None
+    arts = _json(run / "export" / "manifest.json").get("artifacts")
+    for art in arts if isinstance(arts, list) else []:
+        if not isinstance(art, dict) or art.get("format") != "gguf":
+            continue
+        gguf = run / "export" / str(art.get("path", ""))
+        if gguf.suffix.lower() != ".gguf" or not gguf.is_file():
+            continue
+        base = str(cfg.get("base_model") or "").lower()
+        family = "gemma" if "gemma" in base else "qwen" if "qwen" in base else "llm"
+        readable = run_name(run)
+        label = f"{readable} ({run.name})" if readable else f"FT · {cfg.get('base_model') or 'llm'} · {run.name} · {train} · gguf"
+        return Entry(slug=run.name, kind="llm", role=None, engine="llamacpp", model=str(gguf), device="cuda",
+                     family=family, vram_mb=gguf.stat().st_size // (1024 * 1024) + LLM_VRAM_OVERHEAD_MB, label=label,
+                     options={"dataset": train, "run": run.name})
+    return None
+
+
 def _run_entry(run: Path) -> Entry | None:
     cfg = _json(run / "config.json")
     task = cfg.get("task")
+    if task == "llm-sft":
+        return _llm_entry(run, cfg)
     if task not in ("asr", "tts"):
         return None
     arts = _json(run / "export" / "manifest.json").get("artifacts")

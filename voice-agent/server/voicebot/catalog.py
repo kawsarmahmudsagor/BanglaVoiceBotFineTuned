@@ -1,4 +1,4 @@
-"""STT/TTS entries for the benchmark pool (bench/pool.toml) and the shortlist (catalog.toml).
+"""STT/TTS/LLM entries for the benchmark pool (bench/pool.toml) and the shortlist (catalog.toml).
 
 See v2 spec §3.1 and §4.1. Stdlib only.
 """
@@ -52,8 +52,13 @@ def _validate(e: Entry) -> None:
     elif e.kind == "tts":
         if e.role is not None:
             raise bad("tts entries have no role")
+    elif e.kind == "llm":
+        if e.role is not None:
+            raise bad("llm entries have no role")
+        if e.engine != "llamacpp":
+            raise bad("llm entries need engine 'llamacpp'")
     else:
-        raise bad(f"kind must be 'stt' or 'tts', not {e.kind!r}")
+        raise bad(f"kind must be 'stt', 'tts' or 'llm', not {e.kind!r}")
     if e.slug.endswith("-rt") != (e.role == "realtime"):
         raise bad("the slug ends in -rt if and only if role = 'realtime'")
     if e.streaming and e.role != "realtime":
