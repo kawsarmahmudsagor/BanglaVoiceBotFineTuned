@@ -3,7 +3,7 @@ import json
 import pytest
 
 from app.core.contract import read_config
-from mlops_backend.llm import _baseline_eval_key, eval_llm, eval_loss_files, eval_rows
+from mlops_backend.llm import _baseline_eval_key, _text_tokenizer, eval_llm, eval_loss_files, eval_rows
 
 QWEN = "Qwen/Qwen3-4B-Instruct-2507"
 
@@ -105,3 +105,12 @@ def test_llm_eval_baseline_disabled(run_dir):
     assert eval_llm(rd, cfg, rep) == 0
     m = read_eval_results(rd).metrics
     assert "eval_loss" in m and not any(k.startswith("base/") for k in m)
+
+
+def test_text_tokenizer_unwraps_multimodal_processor():
+    # Gemma 4 loads as Gemma4Processor (no .pad); the loss collator needs its inner text tokenizer.
+    inner = object()
+    processor = type("Gemma4Processor", (), {"tokenizer": inner})()
+    assert _text_tokenizer(processor) is inner
+    plain = object()
+    assert _text_tokenizer(plain) is plain

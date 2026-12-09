@@ -153,6 +153,11 @@ def train_llm(rd: RunDir, cfg: RunConfig, rep) -> int:
     return 0
 
 
+def _text_tokenizer(tok):
+    """A multimodal processor (Gemma 4 loads as Gemma4Processor) wraps the text tokenizer the collator pads with."""
+    return getattr(tok, "tokenizer", tok)
+
+
 def _eval_loss(model, tok, rd: RunDir, cfg: RunConfig) -> float | None:
     from datasets import load_dataset
     from transformers import DataCollatorForSeq2Seq, Trainer, TrainingArguments
@@ -164,8 +169,9 @@ def _eval_loss(model, tok, rd: RunDir, cfg: RunConfig) -> float | None:
     args = TrainingArguments(
         output_dir=str(rd.path / "work" / "eval_tmp"), per_device_eval_batch_size=int(cfg.hparams.get("batch_size", 2)),
         bf16=True, report_to=[], remove_unused_columns=False, seed=cfg.seed)
-    trainer = Trainer(model=model, args=args, eval_dataset=data, processing_class=tok,
-                      data_collator=DataCollatorForSeq2Seq(tok, label_pad_token_id=-100))
+    text_tok = _text_tokenizer(tok)
+    trainer = Trainer(model=model, args=args, eval_dataset=data, processing_class=text_tok,
+                      data_collator=DataCollatorForSeq2Seq(text_tok, label_pad_token_id=-100))
     return float(trainer.evaluate()["eval_loss"])
 
 
