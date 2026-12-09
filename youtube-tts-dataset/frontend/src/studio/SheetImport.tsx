@@ -317,6 +317,7 @@ function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: 
 /** A finished pilot: the rest of the sheet starts with the pilot's stability; the cap covers the rest of the sheet
  * (the parent's plan), up to the credits left. */
 function PilotDone({ datasetId, pilot, onStarted }: { datasetId: string; pilot: StudioVideo; onStarted: (videoId: string) => void }) {
+  const what = pilot.source === "transcript" ? "transcript" : "sheet";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const tts = pilot.tts!;
@@ -328,7 +329,7 @@ function PilotDone({ datasetId, pilot, onStarted }: { datasetId: string; pilot: 
       const [plan, sub] = await Promise.all([getPlan(datasetId, tts.parent!), getSubscription()]);
       const cap = Math.min(plan.chars, sub.remaining);
       if (cap < 1) {
-        setError(sub.remaining <= 0 ? "No credits left." : "Nothing left to generate in this sheet.");
+        setError(sub.remaining <= 0 ? "No credits left." : `Nothing left to generate in this ${what}.`);
         return;
       }
       const r = await startBatch(datasetId, tts.parent!, {
@@ -346,7 +347,7 @@ function PilotDone({ datasetId, pilot, onStarted }: { datasetId: string; pilot: 
 
   return (
     <div className="notice sheet-import__pilot">
-      <p>Pilot finished. Review its clips, then generate the rest of the sheet.</p>
+      <p>{`Pilot finished. Review its clips, then generate the rest of the ${what}.`}</p>
       <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void generateAll()}>
         Generate all with these settings
       </button>

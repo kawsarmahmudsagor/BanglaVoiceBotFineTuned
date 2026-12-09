@@ -160,7 +160,7 @@ async def upload_sheet(dataset_id: str, request: Request, filename: str | None =
         vid = prefix + sha1[:11]
         # no await from here to add_video: concurrent uploads of the same bytes cannot both pass the check
         if _exists(store, dataset_id, vid):
-            raise _err(409, "this sheet is already in the dataset", video_id=vid)
+            raise _err(409, f"this {'transcript' if text else 'sheet'} is already in the dataset", video_id=vid)
         dest = video_dir(data_dir, dataset_id, vid)
         if dest.exists():  # leftovers of a deleted batch whose folder could not be removed
             shutil.rmtree(dest)

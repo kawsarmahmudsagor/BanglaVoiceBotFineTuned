@@ -114,7 +114,7 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
             </button>
           </div>
           {rows.length === 0 ? (
-            <p className="rail__empty muted">{enabled ? (sheets ? "No sheets yet." : "No videos yet.") : "Pick or create a dataset."}</p>
+            <p className="rail__empty muted">{enabled ? (sheets ? "No batches yet." : "No videos yet.") : "Pick or create a dataset."}</p>
           ) : (
             <ul className="studio__list">
               {rows.map((r) => {
@@ -188,11 +188,11 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
         </section>
 
         {sheets ? (
-          <section className="rail__card addcard" aria-label="Add a sheet">
-            <h2 className="rail__title addcard__title">Add a sheet</h2>
+          <section className="rail__card addcard" aria-label="Add a sheet or transcript">
+            <h2 className="rail__title addcard__title">Add a sheet or transcript</h2>
             <button type="button" className="btn btn--primary" disabled={!enabled} onClick={onAddSheet}>
               <Icon name="plus" />
-              Add a sheet
+              Add a sheet or transcript
             </button>
           </section>
         ) : (

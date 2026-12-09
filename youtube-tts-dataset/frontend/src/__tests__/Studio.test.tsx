@@ -567,7 +567,7 @@ test("the sheet rail adds a sheet through the import panel", async () => {
   renderEl();
   await screen.findByRole("button", { name: "Stop" });
   fireEvent.click(screen.getByRole("button", { name: "Videos" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add a sheet" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add a sheet or transcript" }));
   expect(await screen.findByLabelText("Choose a sheet")).toBeTruthy();
   expect(screen.getByRole("radio", { name: "Customer" })).toBeTruthy();
 });

@@ -528,7 +528,8 @@ def test_transcript_upload_creates_text_batch(env):
         "elevenlabs", "transcript", None, "Sonya.TXT", "queued")
     assert (video_dir(settings.data_dir, ds, vid) / "transcript.txt").read_bytes() == TXT
     assert ("enqueue", ds) in runner.calls
-    assert _upload(client, ds, body=TXT, filename="again.txt").status_code == 409
+    r = _upload(client, ds, body=TXT, filename="again.txt")
+    assert r.status_code == 409 and "this transcript is already in the dataset" in str(r.json()["detail"])
     r = _upload(client, ds, filename="a.csv")
     assert r.status_code == 400 and "the file must be an .xlsx sheet or a .txt transcript" in str(r.json()["detail"])
 
