@@ -5,26 +5,31 @@ import types
 from mlops_backend import phases
 from mlops_backend.models import MODELS
 
+KEYS = ("UNSLOTH_COMPILE_DISABLE", "UNSLOTH_DECODE_CUDA_GRAPHS")
+
 
 def _run(monkeypatch, base_model):
     seen = {}
 
     def fake_import(name, package=None):
-        seen["env"] = os.environ.get("UNSLOTH_COMPILE_DISABLE")
+        seen.update({k: os.environ.get(k) for k in KEYS})
         return types.SimpleNamespace(train=lambda rd, cfg, rep: 0)
 
-    monkeypatch.delenv("UNSLOTH_COMPILE_DISABLE", raising=False)
+    for k in KEYS:
+        monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(phases.importlib, "import_module", fake_import)
     cfg = types.SimpleNamespace(base_model=base_model)
     assert phases.HANDLERS[phases.Phase("train")](None, cfg, None) == 0
-    return seen["env"]
+    return seen
 
 
-def test_gemma4_disables_unsloth_compile(monkeypatch):
-    # unsloth's per-block torch.compile of Gemma4TextDecoderLayer breaks gradient-checkpoint recompute.
-    assert MODELS["google/gemma-4-E4B-it"].unsloth_compile is False
-    assert _run(monkeypatch, "google/gemma-4-E4B-it") == "1"
+def test_gemma4_sets_unsloth_env(monkeypatch):
+    # unsloth 2026.11.9 + Gemma 4: per-block compile breaks gradient-checkpoint recompute, and decode CUDA graphs
+    # leave a capture open so torch.cuda.empty_cache() asserts after generate().
+    assert _run(monkeypatch, "google/gemma-4-E4B-it") == {
+        "UNSLOTH_COMPILE_DISABLE": "1", "UNSLOTH_DECODE_CUDA_GRAPHS": "0"}
 
 
-def test_other_models_keep_unsloth_compile(monkeypatch):
-    assert _run(monkeypatch, "Qwen/Qwen3-4B-Instruct-2507") is None
+def test_other_models_leave_unsloth_env_alone(monkeypatch):
+    assert MODELS["Qwen/Qwen3-4B-Instruct-2507"].unsloth_env == ()
+    assert _run(monkeypatch, "Qwen/Qwen3-4B-Instruct-2507") == {k: None for k in KEYS}
