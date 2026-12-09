@@ -32,6 +32,8 @@ class Options:
     limit: int | None = None
     only: list[str] = field(default_factory=list)
     model: str = "gemma4:26b"
+    commit: str | None = None
+    drop_unsupported: bool = True
 
 
 def process(conv: Conversation, chat: Chat, opts: Options, log) -> tuple[Conversation | None, list[str], int, Conversation | None]:
@@ -56,6 +58,26 @@ def process(conv: Conversation, chat: Chat, opts: Options, log) -> tuple[Convers
         if len(problems) <= best[0]:
             best = (len(problems), ann, problems)
     return None, best[2], opts.retries + 1, best[1]
+
+
+JUDGE_PREFIX = "fact not supported by any tool result"
+
+
+def salvage(best: Conversation, problems: list[str]) -> Conversation | None:
+    """When the only problems left are judge findings on exchanges without tool calls, drop those exchanges."""
+    idx = []
+    for p in problems:
+        if JUDGE_PREFIX not in p or not p.startswith("turn "):
+            return None
+        try:
+            i = int(p.split()[1].rstrip(":"))
+        except ValueError:
+            return None
+        if not (0 <= i < len(best.turns)) or best.turns[i].calls:
+            return None
+        idx.append(i)
+    fixed = drop_turns(best, idx)
+    return fixed if not validate(fixed) else None
 
 
 def _git_commit() -> str:
@@ -92,6 +114,12 @@ def build(src: Path, out: Path, chat: Chat, opts: Options) -> dict:
             conv = drop_turns(conv, bad)
         ann, problems, attempts, best = process(conv, chat, opts, log)
         stats[f"attempts_{attempts}"] += 1
+        if ann is None and best is not None and opts.drop_unsupported:
+            ann = salvage(best, problems)
+            if ann is not None:
+                stats["salvaged_conversations"] += 1
+                stats["salvaged_turns_dropped"] += len(best.turns) - len(ann.turns)
+                log({"id": conv.id, "salvaged_by_dropping": problems})
         if ann is None:
             rejected.append({"id": conv.id, "split": split, "problems": problems,
                              "best_attempt": review_md(best, split) if best is not None else None})
@@ -154,7 +182,8 @@ def build(src: Path, out: Path, chat: Chat, opts: Options) -> dict:
         "tool_calls": dict(tool_counts.most_common()), "split_sizes_all_500": dict(collections.Counter(splits.values())),
         "model": opts.model, "judge": opts.use_judge, "seed": opts.seed, "copies": opts.copies,
         "prompt_sha256": hashlib.sha256((ANNOTATE_PROMPT + JUDGE_PROMPT).encode()).hexdigest()[:12],
-        "code_commit": _git_commit(), "seconds": round(time.time() - t0),
+        "code_commit": opts.commit or _git_commit(),
+        "salvaged_conversations": stats["salvaged_conversations"], "salvaged_turns_dropped": stats["salvaged_turns_dropped"], "seconds": round(time.time() - t0),
     }
     (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     return summary

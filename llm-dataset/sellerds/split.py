@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import random
+from collections import defaultdict
 
 from .model import Conversation
 
@@ -18,15 +19,19 @@ def head_words(product: str) -> set[str]:
 
 
 def assign_splits(convs: list[Conversation], *, seed: int = 20261209, n_test: int = 40, n_val: int = 25) -> dict[str, str]:
-    """conversation id -> "train" | "val" | "test". Training conversations sharing a head word with a test
-    product move to test too, so near-duplicate products never straddle train and test."""
-    rng = random.Random(seed)
-    ids = [c.id for c in convs]
-    test = set(rng.sample(ids, min(n_test, len(ids))))
-    test_words = set().union(*(head_words(c.product) for c in convs if c.id in test)) if test else set()
+    """conversation id -> "train" | "val" | "test". Products whose names match apart from sizes and generic words
+    (Pressure Cooker / Pressure Cooker 3L) form one group, and a group goes to one split as a whole."""
+    groups: dict[frozenset, list[str]] = defaultdict(list)
     for c in convs:
-        if c.id not in test and head_words(c.product) & test_words:
-            test.add(c.id)
-    rest = [i for i in ids if i not in test]
-    val = set(rng.sample(rest, min(n_val, len(rest))))
-    return {i: ("test" if i in test else "val" if i in val else "train") for i in ids}
+        groups[frozenset(head_words(c.product)) or frozenset([c.id])].append(c.id)
+    keys = sorted(groups, key=lambda k: sorted(k))
+    random.Random(seed).shuffle(keys)
+    out: dict[str, str] = {}
+    n = {"test": 0, "val": 0}
+    for k in keys:
+        split = "test" if n["test"] < n_test else "val" if n["val"] < n_val else "train"
+        if split in n:
+            n[split] += len(groups[k])
+        for cid in groups[k]:
+            out[cid] = split
+    return out

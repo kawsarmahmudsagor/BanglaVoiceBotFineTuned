@@ -37,10 +37,12 @@ def test_head_words_ignore_generic_and_sizes():
 
 
 def test_splits_keep_near_duplicates_together():
-    convs = [Conversation(f"{i:03d}_P{i}", f"Thing{i}", []) for i in range(100)]
+    convs = [Conversation(f"{i:03d}_P{i}", f"Thing{i} Widget{i}", []) for i in range(100)]
     convs += [Conversation("200_Pressure_Cooker", "Pressure Cooker", []),
-              Conversation("201_Pressure_Cooker_3L", "Pressure Cooker 3L", [])]
+              Conversation("201_Pressure_Cooker_3L", "Pressure Cooker 3L", []),
+              Conversation("202_Rice_Cooker", "Rice Cooker", [])]
     s = assign_splits(convs, seed=1, n_test=10, n_val=5)
-    assert s["200_Pressure_Cooker"] == s["201_Pressure_Cooker_3L"] or "test" not in (s["200_Pressure_Cooker"], s["201_Pressure_Cooker_3L"])
-    assert list(s.values()).count("val") == 5
+    assert s["200_Pressure_Cooker"] == s["201_Pressure_Cooker_3L"]
+    counts = {k: list(s.values()).count(k) for k in ("test", "val", "train")}
+    assert 10 <= counts["test"] <= 11 and 5 <= counts["val"] <= 6 and sum(counts.values()) == 103
     assert assign_splits(convs, seed=1, n_test=10, n_val=5) == s  # deterministic
