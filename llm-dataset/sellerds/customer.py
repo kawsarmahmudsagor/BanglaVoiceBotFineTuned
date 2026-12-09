@@ -61,3 +61,29 @@ def add_customer_details(conv: Conversation, rng: random.Random) -> tuple[Conver
             a.setdefault("area", area)
             a.setdefault("payment_method", "cod")
     return conv, inserted
+
+
+def reroll_customer(conv: Conversation, rng: random.Random) -> Conversation:
+    """New name, phone and house/road for an augmented copy; the area stays. Replaces the old values everywhere."""
+    conv = copy.deepcopy(conv)
+    order = next((c for t in conv.turns for c in t.calls if c.name == "create_order"), None)
+    if order is None or not all(order.arguments.get(k) for k in ("customer_name", "phone", "address")):
+        return conv
+    old = {k: order.arguments[k] for k in ("customer_name", "phone", "address")}
+    area = old["address"].rsplit(", ", 1)[-1]
+    house, road = rng.randint(1, 120), rng.randint(1, 30)
+    new = {"customer_name": rng.choice([n for n in NAMES if n != old["customer_name"]]),
+           "phone": "01" + str(rng.choice([3, 4, 5, 6, 7, 8, 9])) + "".join(str(rng.randint(0, 9)) for _ in range(8)),
+           "address": f"বাসা {str(house).translate(TO_BN)}, রোড {str(road).translate(TO_BN)}, {area}"}
+    def sub(s: str) -> str:
+        for k in ("address", "customer_name", "phone"):  # address first: it may contain the area only
+            s = s.replace(old[k], new[k])
+        return s
+    for t in conv.turns:
+        t.buyer, t.seller = sub(t.buyer), sub(t.seller)
+        for c in t.calls:
+            if c.name == "create_order":
+                for k in new:
+                    if c.arguments.get(k) == old[k]:
+                        c.arguments[k] = new[k]
+    return conv

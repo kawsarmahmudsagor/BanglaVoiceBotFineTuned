@@ -1,7 +1,7 @@
 import random
 
 from sellerds.augment import augment, build_map, money_values
-from sellerds.customer import add_customer_details
+from sellerds.customer import add_customer_details, reroll_customer
 from sellerds.digits import numbers
 from sellerds.validate import validate
 
@@ -43,3 +43,13 @@ def test_augment_is_consistent_and_valid(backpack):
     assert numbers(a.turns[-1].seller)[0] == order["grand_total"]  # Bangla digits rewritten
     assert "২" in a.turns[0].seller or "৩" in a.turns[0].seller  # still Bangla script digits
     assert a.turns[0].calls[0].arguments["max_price"] == numbers(a.turns[0].buyer)[1]
+
+
+def test_reroll_customer_changes_details_consistently(backpack):
+    c, _ = add_customer_details(backpack, random.Random(0))
+    r = reroll_customer(c, random.Random(9))
+    a0, a1 = c.turns[5].calls[0].arguments, r.turns[5].calls[0].arguments
+    assert a1["customer_name"] != a0["customer_name"] and a1["phone"] != a0["phone"]
+    assert a1["address"].endswith("Mirpur")
+    assert r.turns[5].buyer == f"{a1['customer_name']}, {a1['phone']}, {a1['address']}"
+    assert validate(r, customer_filled=True) == []

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .annotate import Chat, annotate, drop_turns, judge, off_topic
 from .augment import augment, has_concession
-from .customer import add_customer_details
+from .customer import add_customer_details, reroll_customer
 from .model import Conversation
 from .normalize import normalize
 from .prompt import ANNOTATE_PROMPT, JUDGE_PROMPT, SYSTEM_PROMPT, STYLE_PROMPT
@@ -145,7 +145,7 @@ def build(src: Path, out: Path, chat: Chat, opts: Options) -> dict:
             stats["conversations_with_discount"] += concession
             for k in range(1, opts.copies + 1):
                 decline = concession and k == opts.copies  # last copy: the shop has no offer
-                aug = augment(ann, rng, k, decline=decline)
+                aug = reroll_customer(augment(ann, rng, k, decline=decline), rng)
                 stats["decline_copies"] += decline
                 if validate(aug, customer_filled=True):
                     stats["augment_dropped"] += 1
