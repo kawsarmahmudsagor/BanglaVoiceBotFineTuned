@@ -45,20 +45,26 @@ class Reporter:
         self.clock = clock
         self._phase: Phase | None = None
         self._phase_start = 0.0
+        self._last_step = 0
+        self._start_step = 0
         self._last_write = 0.0
 
     def status(self, phase: Phase, step: int = 0, total_steps: int | None = None, message: str = "") -> None:
         now = self.clock()
         changed = phase != self._phase
-        if changed:
+        if changed or step < self._last_step:
+            # a new phase, or a second pass within one (the eval's base-model pass restarts at step 1)
             self._phase = phase
             self._phase_start = now
+            self._start_step = step if not changed else 0
+        self._last_step = step
         final = total_steps is not None and step == total_steps
         if not (changed or final or now - self._last_write >= 1.0):
             return
         eta = None
-        if total_steps is not None and step > 0:
-            eta = (now - self._phase_start) / step * max(total_steps - step, 0)
+        done = step - self._start_step
+        if total_steps is not None and done > 0:
+            eta = (now - self._phase_start) / done * max(total_steps - step, 0)
         write_status(self.rd, Status(phase=phase, step=step, total_steps=total_steps, eta_s=eta,
                                      message=message, updated_at=now))
         self._last_write = now

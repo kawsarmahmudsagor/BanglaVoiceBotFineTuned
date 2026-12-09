@@ -368,3 +368,35 @@ def test_export_all_saves_training_config_in_each_successful_format(tmp_path):
     saved = RunConfig.model_validate_json((rd.export_dir / "a" / TRAINING_CONFIG).read_text(encoding="utf-8"))
     assert saved == cfg
     assert not (rd.export_dir / "b").exists()  # a failed format leaves nothing behind
+
+
+def test_reporter_eta_restarts_when_steps_go_back(tmp_path):
+    # the eval runs the tuned model (steps 1..N), then the base model from step 1 again in the same phase
+    rd = RunDir(tmp_path)
+    rd.ensure()
+    t = [0.0]
+    rep = Reporter(rd, clock=lambda: t[0])
+    rep.status(Phase.eval, step=0, total_steps=10)
+    for s in range(1, 11):
+        t[0] += 10
+        rep.status(Phase.eval, step=s, total_steps=10)
+    t[0] += 600                      # base model loading
+    rep.status(Phase.eval, step=0, total_steps=10)
+    t[0] += 10
+    rep.status(Phase.eval, step=1, total_steps=10)
+    assert read_status(rd).eta_s == pytest.approx(90.0)
+
+
+def test_reporter_eta_second_pass_without_step_zero(tmp_path):
+    rd = RunDir(tmp_path)
+    rd.ensure()
+    t = [0.0]
+    rep = Reporter(rd, clock=lambda: t[0])
+    for s in range(1, 11):
+        t[0] += 10
+        rep.status(Phase.eval, step=s, total_steps=10)
+    t[0] += 600
+    rep.status(Phase.eval, step=1, total_steps=10)   # second pass: no step 0 report
+    t[0] += 10
+    rep.status(Phase.eval, step=2, total_steps=10)
+    assert read_status(rd).eta_s == pytest.approx(80.0)
