@@ -45,7 +45,7 @@ def _schema_problems(i: int, name: str, args: dict, result, *, customer_filled: 
     return p
 
 
-def _grounded(n: float, pool: list[float]) -> bool:
+def _grounded(n: float, pool: list[float], discounts: list[float] = ()) -> bool:
     if n <= SMALL or n in pool:
         return True
     big = sorted({v for v in pool if v > SMALL})
@@ -53,20 +53,26 @@ def _grounded(n: float, pool: list[float]) -> bool:
         for combo in combinations_with_replacement(big, k):
             if abs(sum(combo) - n) < 1e-6:
                 return True
-    return any(abs(v * m - n) < 1e-6 for v in big for m in range(2, SMALL + 1))
+    if any(abs(v * m - n) < 1e-6 for v in big for m in range(2, SMALL + 1)):
+        return True
+    return any(abs(a - d - n) < 1e-6 for a in big for d in discounts)  # a charge or price minus a get_offers discount
 
 
 def validate(conv: Conversation, *, customer_filled: bool = False) -> list[str]:
     problems: list[str] = []
     pool: list[float] = []
+    discounts: list[float] = []
     for i, t in enumerate(conv.turns):
         pool.extend(numbers(t.buyer))
         for c in t.calls:
             problems += _schema_problems(i, c.name, c.arguments, c.result, customer_filled=customer_filled)
             pool.extend(walk_numbers(c.arguments))
             pool.extend(walk_numbers(c.result))
+            if c.name == "get_offers" and isinstance(c.result, dict):
+                discounts += [float(o["amount"]) for o in c.result.get("offers") or []
+                              if isinstance(o, dict) and isinstance(o.get("amount"), (int, float))]
         for n in numbers(t.seller):
-            if not _grounded(n, pool):
+            if not _grounded(n, pool, discounts):
                 problems.append(f"turn {i}: number {n:g} in the seller reply is not in any tool result or buyer message")
         pool.extend(numbers(t.seller))
     return problems

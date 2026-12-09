@@ -10,8 +10,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .annotate import Chat, annotate, judge
-from .augment import augment
+from .annotate import Chat, annotate, drop_turns, judge, off_topic
+from .augment import augment, has_concession
 from .customer import add_customer_details
 from .model import Conversation
 from .normalize import normalize
@@ -34,26 +34,28 @@ class Options:
     model: str = "gemma4:26b"
 
 
-def process(conv: Conversation, chat: Chat, opts: Options, log) -> tuple[Conversation | None, list[str], int]:
-    """(annotated conversation or None, last problems, attempts)."""
-    feedback: list[str] | None = None
-    problems: list[str] = []
+def process(conv: Conversation, chat: Chat, opts: Options, log) -> tuple[Conversation | None, list[str], int, Conversation | None]:
+    """(annotated conversation or None, problems of the best attempt, attempts, best attempt). Retries are repairs:
+    the best attempt so far and its problems go back to the annotator."""
+    best: tuple[int, Conversation | None, list[str]] = (10**9, None, [])
     for attempt in range(1, opts.retries + 2):
+        prev, prev_problems = best[1], best[2]
         try:
-            ann = normalize(annotate(conv, chat, feedback))
-        except ValueError as e:
-            problems = [str(e)]
-            feedback = problems
-            log({"id": conv.id, "attempt": attempt, "problems": problems})
+            ann = normalize(annotate(conv, chat, prev_problems or None, prev))
+        except (ValueError, RuntimeError) as e:
+            log({"id": conv.id, "attempt": attempt, "problems": [str(e)]})
+            if best[1] is None:
+                best = (10**9, None, [str(e)])
             continue
         problems = validate(ann)
         if not problems and opts.use_judge:
             problems = judge(ann, chat)
         log({"id": conv.id, "attempt": attempt, "problems": problems})
         if not problems:
-            return ann, [], attempt
-        feedback = problems
-    return None, problems, opts.retries + 1
+            return ann, [], attempt, ann
+        if len(problems) <= best[0]:
+            best = (len(problems), ann, problems)
+    return None, best[2], opts.retries + 1, best[1]
 
 
 def _git_commit() -> str:
@@ -82,10 +84,17 @@ def build(src: Path, out: Path, chat: Chat, opts: Options) -> dict:
     t0 = time.time()
     for n, conv in enumerate(todo, 1):
         split = splits[conv.id]
-        ann, problems, attempts = process(conv, chat, opts, log)
+        bad = off_topic(conv, chat) if opts.use_judge else []
+        if bad:
+            stats["off_topic_turns_dropped"] += len(bad)
+            stats["conversations_with_off_topic"] += 1
+            log({"id": conv.id, "off_topic_dropped": [(i, conv.turns[i].buyer, conv.turns[i].seller) for i in bad]})
+            conv = drop_turns(conv, bad)
+        ann, problems, attempts, best = process(conv, chat, opts, log)
         stats[f"attempts_{attempts}"] += 1
         if ann is None:
-            rejected.append({"id": conv.id, "split": split, "problems": problems})
+            rejected.append({"id": conv.id, "split": split, "problems": problems,
+                             "best_attempt": review_md(best, split) if best is not None else None})
             stats["rejected"] += 1
             print(f"[{n}/{len(todo)}] {conv.id}: REJECTED ({len(problems)} problems)", flush=True)
             continue
@@ -104,8 +113,12 @@ def build(src: Path, out: Path, chat: Chat, opts: Options) -> dict:
             reviews.append(review_md(ann, split))
         stats[f"conv_{split}"] += 1
         if split == "train":
+            concession = has_concession(ann)
+            stats["conversations_with_discount"] += concession
             for k in range(1, opts.copies + 1):
-                aug = augment(ann, rng, k)
+                decline = concession and k == opts.copies  # last copy: the shop has no offer
+                aug = augment(ann, rng, k, decline=decline)
+                stats["decline_copies"] += decline
                 if validate(aug, customer_filled=True):
                     stats["augment_dropped"] += 1
                     continue
@@ -135,6 +148,9 @@ def build(src: Path, out: Path, chat: Chat, opts: Options) -> dict:
         "rows_per_split": dict(split_rows), "augment_rows": stats["augment_rows"],
         "augment_dropped": stats["augment_dropped"], "customer_details_inserted": stats["customer_details_inserted"],
         "attempts": {k: v for k, v in stats.items() if k.startswith("attempts_")},
+        "off_topic_turns_dropped": stats["off_topic_turns_dropped"],
+        "conversations_with_off_topic": stats["conversations_with_off_topic"],
+        "conversations_with_discount": stats["conversations_with_discount"], "decline_copies": stats["decline_copies"],
         "tool_calls": dict(tool_counts.most_common()), "split_sizes_all_500": dict(collections.Counter(splits.values())),
         "model": opts.model, "judge": opts.use_judge, "seed": opts.seed, "copies": opts.copies,
         "prompt_sha256": hashlib.sha256((ANNOTATE_PROMPT + JUDGE_PROMPT).encode()).hexdigest()[:12],

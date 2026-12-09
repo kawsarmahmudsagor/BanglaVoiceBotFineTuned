@@ -11,7 +11,7 @@ from sellerds.tools import TOOLS
 def test_annotate_parses_and_feeds_back():
     seen = {}
 
-    def fake(system, user):
+    def fake(system, user, shots=None):
         seen["user"] = user
         return json.dumps({"turns": [{"i": 0, "tool_calls": [{"name": "search_products", "arguments": {"query": "x"},
                                                                "result": {"products": []}}]},
@@ -24,11 +24,11 @@ def test_annotate_parses_and_feeds_back():
 
 def test_annotate_bad_json_raises():
     with pytest.raises(ValueError):
-        annotate(Conversation("c", "x", [Turn("b", "s")]), lambda s, u: "not json")
+        annotate(Conversation("c", "x", [Turn("b", "s")]), lambda s, u, shots=None: "not json")
 
 
 def test_judge_problems():
-    out = judge(Conversation("c", "x", [Turn("b", "s")]), lambda s, u: json.dumps({"unsupported": [{"i": 0, "fact": "COD"}]}))
+    out = judge(Conversation("c", "x", [Turn("b", "s")]), lambda s, u, shots=None: json.dumps({"unsupported": [{"i": 0, "fact": "COD"}]}))
     assert out == ["turn 0: fact not supported by any tool result: COD"]
 
 

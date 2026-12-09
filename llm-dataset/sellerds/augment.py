@@ -43,27 +43,72 @@ def money_values(conv: Conversation) -> set[float]:
     return {v for v in vals if v >= MIN_MONEY}
 
 
-def build_map(values: set[float], factor: float) -> dict[float, float]:
-    """old -> new. Values that are sums of 2-3 smaller values (totals) get the sum of the new parts."""
-    m: dict[float, float] = {}
-    for v in sorted(values):
-        smaller = sorted(u for u in m if u < v)
-        total = None
-        for k in (2, 3):
-            for combo in combinations_with_replacement(smaller, k):
-                if abs(sum(combo) - v) < 1e-6:
-                    total = sum(m[u] for u in combo)
-                    break
-            if total is not None:
+def discount_amounts(conv: Conversation) -> set[float]:
+    out: set[float] = set()
+    for t in conv.turns:
+        for c in t.calls:
+            if c.name == "get_offers" and isinstance(c.result, dict):
+                for o in c.result.get("offers") or []:
+                    if isinstance(o, dict) and isinstance(o.get("amount"), (int, float)):
+                        out.add(float(o["amount"]))
+    return out
+
+
+def build_map(values: set[float], factor: float, discounts: set[float] = frozenset(), *,
+              decline: bool = False) -> dict[float, float]:
+    """old -> new. Discount amounts stay as they are (0 when declined); a value that is another value minus a
+    discount follows that value; values that are sums of 2-3 other values (totals) or a small multiple of one get
+    the same arithmetic on the new values; everything else is scaled by factor."""
+    values = set(values) | set(discounts)
+    diff_of = {}
+    for v in values:
+        if v in discounts:
+            continue
+        for d in discounts:
+            if v + d in values and v + d not in discounts:
+                diff_of[v] = (v + d, d)
                 break
-        if total is None:  # quantity x price
-            for u in smaller:
-                k = v / u
-                if k.is_integer() and 2 <= k <= 10:
-                    total = m[u] * k
-                    break
-        m[v] = total if total is not None else _round(v * factor)
+    bases = {c for c, _ in diff_of.values()}
+    m: dict[float, float] = {}
+
+    def resolve(v: float, depth: int = 0) -> float:
+        if v in m:
+            return m[v]
+        if v in discounts:
+            m[v] = 0.0 if decline else v
+            return m[v]
+        if v in diff_of and depth < 8:
+            c, d = diff_of[v]
+            m[v] = resolve(c, depth + 1) - (0.0 if decline else d)
+            return m[v]
+        if v not in bases:
+            parts = sorted(u for u in values if u < v and u not in discounts)
+            for k in (2, 3):
+                for combo in combinations_with_replacement(parts, k):
+                    if abs(sum(combo) - v) < 1e-6:
+                        m[v] = sum(resolve(u, depth + 1) for u in combo)
+                        return m[v]
+            for u in parts:
+                q = v / u
+                if q.is_integer() and 2 <= q <= 10:
+                    m[v] = resolve(u, depth + 1) * q
+                    return m[v]
+        m[v] = float(_round(v * factor))
+        return m[v]
+
+    for v in sorted(values):
+        resolve(v)
+    for d in discounts:  # a discount amount itself is never rewritten in text (a "২০" elsewhere may mean anything)
+        m.pop(d, None)
     return m
+
+
+DECLINE = {
+    "delivery_discount": ["দুঃখিত, delivery charge-টা fixed, এটা কমানোর সুযোগ নেই।",
+                          "সরি, delivery charge-এ এখন কোনো ছাড় দেওয়া যাচ্ছে না।"],
+    "price_discount": ["দুঃখিত, এটা already best price, এর চেয়ে কমানো যাচ্ছে না।",
+                       "সরি, এই product-এ এখন কোনো offer নেই, দামটা fixed।"],
+}
 
 
 def _sub_text(text: str, m: dict[float, float]) -> str:
@@ -89,10 +134,24 @@ def _sub_obj(obj, m: dict[float, float]):
     return obj
 
 
-def augment(conv: Conversation, rng: random.Random, copy_no: int) -> Conversation:
+def has_concession(conv: Conversation) -> bool:
+    return bool(discount_amounts(conv))
+
+
+def augment(conv: Conversation, rng: random.Random, copy_no: int, *, decline: bool = False) -> Conversation:
+    """A value-shuffled copy. decline=True: every get_offers discount comes back empty and the seller's
+    concession reply becomes a polite refusal; values that depended on the discount revert."""
     conv = copy.deepcopy(conv)
     factor = rng.uniform(0.75, 1.35)
-    m = build_map(money_values(conv), factor)
+    m = build_map(money_values(conv), factor, discount_amounts(conv), decline=decline)
+    if decline:
+        for t in conv.turns:
+            for c in t.calls:
+                if c.name == "get_offers" and isinstance(c.result, dict) and any(
+                        isinstance(o, dict) and "amount" in o for o in c.result.get("offers") or []):
+                    kind = next((o.get("type") for o in c.result["offers"] if isinstance(o, dict)), "price_discount")
+                    c.result = {"offers": []}
+                    t.seller = rng.choice(DECLINE.get(kind, DECLINE["price_discount"]))
     # New order numbers (and other ids that are plain digit strings in create_order results).
     for t in conv.turns:
         for c in t.calls:
