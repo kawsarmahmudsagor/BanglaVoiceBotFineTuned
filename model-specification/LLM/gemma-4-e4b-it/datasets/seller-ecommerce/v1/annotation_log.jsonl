@@ -1,0 +1,899 @@
+{"id": "011_Backpack", "attempt": 1, "problems": ["turn 5: number 250 in the seller reply is not in any tool result or buyer message"]}
+{"id": "011_Backpack", "attempt": 2, "problems": []}
+{"id": "012_Pressure_Cooker", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: এতে pressure regulator আর safety valve আছে"]}
+{"id": "012_Pressure_Cooker", "attempt": 2, "problems": []}
+{"id": "013_Bedsheet", "attempt": 1, "problems": []}
+{"id": "014_Power_Bank", "attempt": 1, "problems": ["turn 7: check_availability is missing required argument 'quantity'"]}
+{"id": "014_Power_Bank", "attempt": 2, "problems": ["turn 11: fact not supported by any tool result: sealed box-ই পাঠানো হবে"]}
+{"id": "014_Power_Bank", "attempt": 3, "problems": ["turn 11: fact not supported by any tool result: sealed box-ই পাঠানো হবে"]}
+{"id": "014_Power_Bank", "salvaged_by_dropping": ["turn 11: fact not supported by any tool result: sealed box-ই পাঠানো হবে"]}
+{"id": "015_Book", "attempt": 1, "problems": ["turn 5: number 60 in the seller reply is not in any tool result or buyer message", "turn 7: number 50 in the seller reply is not in any tool result or buyer message"]}
+{"id": "015_Book", "attempt": 2, "problems": []}
+{"id": "016_Table_Lamp", "attempt": 1, "problems": ["turn 5: check_availability is missing required argument 'quantity'"]}
+{"id": "016_Table_Lamp", "attempt": 2, "problems": []}
+{"id": "017_Baby_Walker", "off_topic_dropped": [[7, "ধোয়া যাবে?", "জি, হালকা গরম পানি আর baby-safe soap দিয়ে ধুতে পারবেন।"]]}
+{"id": "017_Baby_Walker", "attempt": 1, "problems": []}
+{"id": "018_Desk_Organizer", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: আমাদের অনেক corporate customer regular নেন"]}
+{"id": "018_Desk_Organizer", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: আমাদের অনেক corporate customer regular নেন"]}
+{"id": "018_Desk_Organizer", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: আমাদের অনেক corporate customer regular নেন"]}
+{"id": "018_Desk_Organizer", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: আমাদের অনেক corporate customer regular নেন"]}
+{"id": "019_Water_Gun", "attempt": 1, "problems": []}
+{"id": "020_Mens_Winter_Jacket", "attempt": 1, "problems": []}
+{"id": "021_Refrigerator", "attempt": 1, "problems": []}
+{"id": "022_Photo_Frame_Set", "attempt": 1, "problems": []}
+{"id": "023_Wired_Earphone", "attempt": 1, "problems": []}
+{"id": "024_Gaming_Chair", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "024_Gaming_Chair", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "024_Gaming_Chair", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "024_Gaming_Chair", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "025_Kids_Panjabi", "attempt": 1, "problems": ["turn 8: check_availability is missing required argument 'quantity'"]}
+{"id": "025_Kids_Panjabi", "attempt": 2, "problems": []}
+{"id": "026_Body_Lotion", "attempt": 1, "problems": []}
+{"id": "027_Foldable_Mosquito_Net", "attempt": 1, "problems": []}
+{"id": "028_Aquarium", "attempt": 1, "problems": []}
+{"id": "029_Floor_Carpet", "attempt": 1, "problems": ["turn 13: get_shop_policy result must be a JSON object", "turn 15: number 1259 in the seller reply is not in any tool result or buyer message"]}
+{"id": "029_Floor_Carpet", "attempt": 2, "problems": []}
+{"id": "030_Bathroom_Slipper", "attempt": 1, "problems": []}
+{"id": "031_Wall_Fan", "attempt": 1, "problems": []}
+{"id": "032_Razor", "off_topic_dropped": [[6, "পাঠানোর সময় লিক হবে না তো?", "না, মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই।"]]}
+{"id": "032_Razor", "attempt": 1, "problems": []}
+{"id": "033_Mobile_Phone_Budget", "attempt": 1, "problems": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "033_Mobile_Phone_Budget", "attempt": 2, "problems": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "033_Mobile_Phone_Budget", "attempt": 3, "problems": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "033_Mobile_Phone_Budget", "salvaged_by_dropping": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "034_Vacuum_Cleaner", "attempt": 1, "problems": []}
+{"id": "035_Knife_Set", "attempt": 1, "problems": ["turn 4: check_availability is missing required argument 'quantity'"]}
+{"id": "035_Knife_Set", "attempt": 2, "problems": []}
+{"id": "036_Laptop_Sleeve", "attempt": 1, "problems": []}
+{"id": "037_Rubiks_Cube", "attempt": 1, "problems": ["turn 7: fact not supported by any tool result: বাজে গন্ধ নাই"]}
+{"id": "037_Rubiks_Cube", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: বাজে গন্ধ নাই", "turn 8: fact not supported by any tool result: কিছু ছোট part আছে"]}
+{"id": "037_Rubiks_Cube", "attempt": 3, "problems": ["turn 7: fact not supported by any tool result: বাজে গন্ধ নাই", "turn 8: fact not supported by any tool result: কিছু ছোট part আছে"]}
+{"id": "037_Rubiks_Cube", "salvaged_by_dropping": ["turn 7: fact not supported by any tool result: বাজে গন্ধ নাই"]}
+{"id": "038_Resistance_Band_Set", "attempt": 1, "problems": []}
+{"id": "039_Chopping_Board", "attempt": 1, "problems": []}
+{"id": "040_Pet_Cat_Food", "attempt": 1, "problems": []}
+{"id": "041_Knee_Support", "off_topic_dropped": [[7, "Battery কি সাথে দেয়?", "জি, প্রথমবারের battery box-এর সাথেই দেওয়া আছে।"]]}
+{"id": "041_Knee_Support", "attempt": 1, "problems": ["turn 1: number 35 in the seller reply is not in any tool result or buyer message", "turn 1: number 40 in the seller reply is not in any tool result or buyer message", "turn 1: number 40 in the seller reply is not in any tool result or buyer message", "turn 1: number 45 in the seller reply is not in any tool result or buyer message"]}
+{"id": "041_Knee_Support", "attempt": 2, "problems": []}
+{"id": "042_Rice_Cooker", "attempt": 1, "problems": []}
+{"id": "043_Sewing_Kit", "attempt": 1, "problems": []}
+{"id": "044_Kids_Bicycle", "attempt": 1, "problems": []}
+{"id": "045_Extension_Cord", "attempt": 1, "problems": []}
+{"id": "046_Plant_Fertilizer", "attempt": 1, "problems": []}
+{"id": "047_Hilsa_Fish", "attempt": 1, "problems": []}
+{"id": "048_Mens_Leather_Belt", "attempt": 1, "problems": []}
+{"id": "049_Sandal_Men", "attempt": 1, "problems": []}
+{"id": "050_Baby_Thermometer", "attempt": 1, "problems": []}
+{"id": "051_Acrylic_Paint_Set", "attempt": 1, "problems": []}
+{"id": "052_Ghee", "attempt": 1, "problems": []}
+{"id": "053_Artificial_Plant", "attempt": 1, "problems": []}
+{"id": "054_Car_Seat_Cover", "attempt": 1, "problems": ["turn 4: get_shop_policy result must be a JSON object", "turn 4: get_shop_policy result must be a JSON object", "turn 10: get_shop_policy result must be a JSON object", "turn 10: number 24 in the seller reply is not in any tool result or buyer message", "turn 14: get_shop_policy result must be a JSON object"]}
+{"id": "054_Car_Seat_Cover", "attempt": 2, "problems": []}
+{"id": "055_PC_Cabinet_Fan", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "055_PC_Cabinet_Fan", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "055_PC_Cabinet_Fan", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "055_PC_Cabinet_Fan", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "056_Juicer", "attempt": 1, "problems": []}
+{"id": "057_Pendrive_64GB", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।", "turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে।"]}
+{"id": "057_Pendrive_64GB", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।", "turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে।"]}
+{"id": "057_Pendrive_64GB", "attempt": 3, "problems": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "057_Pendrive_64GB", "salvaged_by_dropping": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "058_Gym_Bag", "attempt": 1, "problems": []}
+{"id": "059_Microwave_Oven", "attempt": 1, "problems": []}
+{"id": "060_Gym_Gloves", "attempt": 1, "problems": []}
+{"id": "061_Phone_Gimbal", "attempt": 1, "problems": []}
+{"id": "062_Watch_Repair_Kit", "attempt": 1, "problems": ["turn 2: fact not supported by any tool result: কোনটায় screw, কোনটায় চাপ দিয়ে লাগানো, দুইরকম tool-ই আছে।", "turn 6: fact not supported by any tool result: সাথে একটা ছোট manual দেওয়া থাকে।"]}
+{"id": "062_Watch_Repair_Kit", "attempt": 2, "problems": []}
+{"id": "063_Basmati_Rice", "attempt": 1, "problems": []}
+{"id": "064_Electric_Lunch_Box", "attempt": 1, "problems": []}
+{"id": "065_Whiteboard", "attempt": 1, "problems": []}
+{"id": "066_Exercise_Cycle", "attempt": 1, "problems": []}
+{"id": "067_Electric_Mosquito_Killer_Lamp", "attempt": 1, "problems": []}
+{"id": "068_Cookbook", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।", "turn 8: fact not supported by any tool result: শক্ত পেপার দিয়ে ভালো করে pack করে পাঠাই।"]}
+{"id": "068_Cookbook", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।", "turn 8: fact not supported by any tool result: শক্ত পেপার দিয়ে ভালো করে pack করে পাঠাই।"]}
+{"id": "068_Cookbook", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।", "turn 8: fact not supported by any tool result: শক্ত পেপার দিয়ে ভালো করে pack করে পাঠাই।"]}
+{"id": "069_Shuttlecock", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "069_Shuttlecock", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "069_Shuttlecock", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "070_Womens_Watch", "attempt": 1, "problems": []}
+{"id": "071_Air_Conditioner", "attempt": 1, "problems": []}
+{"id": "072_Soft_Toy_Rabbit", "off_topic_dropped": [[9, "Plastic-টা কি ভালো? গন্ধ আছে?", "না, ভালো quality-র plastic, বাজে গন্ধ নাই।"]]}
+{"id": "072_Soft_Toy_Rabbit", "attempt": 1, "problems": ["turn 8: get_shop_policy result must be a JSON object", "turn 8: get_shop_policy result must be a JSON object", "turn 8: get_shop_policy result must be a JSON object", "turn 10: number 80 in the seller reply is not in any tool result or buyer message", "turn 12: number 1302 in the seller reply is not in any tool result or buyer message"]}
+{"id": "072_Soft_Toy_Rabbit", "attempt": 2, "problems": []}
+{"id": "073_Pearl_Necklace", "attempt": 1, "problems": []}
+{"id": "074_Rice_Storage_Drum", "attempt": 1, "problems": []}
+{"id": "075_Weighing_Scale", "attempt": 1, "problems": ["turn 8: check_availability is missing required argument 'quantity'"]}
+{"id": "075_Weighing_Scale", "attempt": 2, "problems": []}
+{"id": "076_Kite", "off_topic_dropped": [[6, "কত বছরের বাচ্চার জন্য ঠিক হবে?", "৩ থেকে ৮ বছরের বাচ্চার জন্য এটা ভালো হবে।"]]}
+{"id": "076_Kite", "attempt": 1, "problems": ["turn 4: number 80 in the seller reply is not in any tool result or buyer message"]}
+{"id": "076_Kite", "attempt": 2, "problems": []}
+{"id": "077_Womens_Leggings", "attempt": 1, "problems": []}
+{"id": "078_Geometry_Box", "attempt": 1, "problems": ["turn 3: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "078_Geometry_Box", "attempt": 2, "problems": []}
+{"id": "079_Dumbbell_Set", "attempt": 1, "problems": []}
+{"id": "080_Black_Seed_Oil", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে"]}
+{"id": "080_Black_Seed_Oil", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে"]}
+{"id": "080_Black_Seed_Oil", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে"]}
+{"id": "080_Black_Seed_Oil", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে"]}
+{"id": "081_Water_Purifier_Bottle", "attempt": 1, "problems": []}
+{"id": "082_Hot_Water_Bag", "off_topic_dropped": [[8, "Battery কি সাথে দেয়?", "জি, প্রথমবারের battery box-এর সাথেই দেওয়া আছে।"]]}
+{"id": "082_Hot_Water_Bag", "attempt": 1, "problems": []}
+{"id": "083_TV_Box", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "083_TV_Box", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।", "turn 6: fact not supported by any tool result: Box-এ seal আর batch number থাকবে"]}
+{"id": "083_TV_Box", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।", "turn 6: fact not supported by any tool result: Box-এ seal আর batch number থাকবে"]}
+{"id": "083_TV_Box", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "084_Kids_Swimming_Pool", "attempt": 1, "problems": []}
+{"id": "085_Ceiling_Fan", "attempt": 1, "problems": []}
+{"id": "086_Baby_Romper_Set", "attempt": 1, "problems": ["turn 9: fact not supported by any tool result: হালকা গরম পানি আর baby-safe soap দিয়ে ধুতে পারবেন"]}
+{"id": "086_Baby_Romper_Set", "attempt": 2, "problems": ["turn 9: fact not supported by any tool result: হালকা গরম পানি আর baby-safe soap দিয়ে ধুতে পারবেন।"]}
+{"id": "086_Baby_Romper_Set", "attempt": 3, "problems": []}
+{"id": "087_Diaper_Bag", "attempt": 1, "problems": ["turn 4: check_availability is missing required argument 'quantity'"]}
+{"id": "087_Diaper_Bag", "attempt": 2, "problems": []}
+{"id": "088_Dog_Food", "attempt": 1, "problems": ["turn 4: number 15 in the seller reply is not in any tool result or buyer message", "turn 4: number 250 in the seller reply is not in any tool result or buyer message"]}
+{"id": "088_Dog_Food", "attempt": 2, "problems": []}
+{"id": "089_Water_Tank_Cleaner", "off_topic_dropped": [[4, "Warranty কয় মাসের?", "৬ মাসের warranty আছে। ভুলভাবে use করে নষ্ট হলে warranty পাবেন না।"], [8, "Box-এ কী কী থাকবে?", "Main tool আর দরকারি accessories থাকবে। ছবিতে যা দেখছেন সবই পাবেন।"]]}
+{"id": "089_Water_Tank_Cleaner", "attempt": 1, "problems": []}
+{"id": "090_Wardrobe_Fabric", "attempt": 1, "problems": ["turn 4: check_availability is missing required argument 'quantity'"]}
+{"id": "090_Wardrobe_Fabric", "attempt": 2, "problems": []}
+{"id": "091_Swimming_Goggles", "attempt": 1, "problems": []}
+{"id": "092_Steam_Iron", "attempt": 1, "problems": ["turn 12: number 1322 in the seller reply is not in any tool result or buyer message"]}
+{"id": "092_Steam_Iron", "attempt": 2, "problems": []}
+{"id": "093_Kitten_Food", "attempt": 1, "problems": ["turn 7: number 70 in the seller reply is not in any tool result or buyer message", "turn 9: number 1323 in the seller reply is not in any tool result or buyer message"]}
+{"id": "093_Kitten_Food", "attempt": 2, "problems": []}
+{"id": "094_Admission_Guide_Book", "attempt": 1, "problems": ["turn 3: number 60 in the seller reply is not in any tool result or buyer message"]}
+{"id": "094_Admission_Guide_Book", "attempt": 2, "problems": []}
+{"id": "095_Customized_Mug", "attempt": 1, "problems": ["turn 4: get_shop_policy result must be a JSON object", "turn 4: get_shop_policy result must be a JSON object", "turn 8: number 90 in the seller reply is not in any tool result or buyer message", "turn 10: number 1325 in the seller reply is not in any tool result or buyer message"]}
+{"id": "095_Customized_Mug", "attempt": 2, "problems": []}
+{"id": "096_Study_Table", "attempt": 1, "problems": []}
+{"id": "097_Sugar_Free_Sweetener", "attempt": 1, "problems": []}
+{"id": "098_Bangla_Story_Book_Kids", "attempt": 1, "problems": []}
+{"id": "099_Tempered_Glass", "attempt": 1, "problems": ["turn 6: get_shop_policy result must be a JSON object", "turn 12: get_shop_policy result must be a JSON object"]}
+{"id": "099_Tempered_Glass", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: এটা universal, বেশিরভাগ phone-এই চলে।"]}
+{"id": "099_Tempered_Glass", "attempt": 3, "problems": ["turn 7: fact not supported by any tool result: এটা universal, বেশিরভাগ phone-এই চলে"]}
+{"id": "099_Tempered_Glass", "salvaged_by_dropping": ["turn 7: fact not supported by any tool result: এটা universal, বেশিরভাগ phone-এই চলে"]}
+{"id": "100_Kids_Scooter", "attempt": 1, "problems": []}
+{"id": "101_Digital_BP_Machine", "attempt": 1, "problems": []}
+{"id": "102_Womens_Heels", "attempt": 1, "problems": ["turn 7: check_availability is missing required argument 'quantity'"]}
+{"id": "102_Womens_Heels", "attempt": 2, "problems": []}
+{"id": "103_Chili_Powder", "attempt": 1, "problems": []}
+{"id": "104_Massage_Gun", "attempt": 1, "problems": []}
+{"id": "105_Glucometer", "attempt": 1, "problems": []}
+{"id": "106_Electric_Oven", "attempt": 1, "problems": ["turn 7: number 220 in the seller reply is not in any tool result or buyer message"]}
+{"id": "106_Electric_Oven", "attempt": 2, "problems": []}
+{"id": "107_Mouse_Pad_Notebook", "attempt": 1, "problems": ["turn 8: number 70 in the seller reply is not in any tool result or buyer message", "turn 9: number 20 in the seller reply is not in any tool result or buyer message", "turn 11: number 1337 in the seller reply is not in any tool result or buyer message"]}
+{"id": "107_Mouse_Pad_Notebook", "attempt": 2, "problems": ["turn 4: fact not supported by any tool result: ১০টার বেশি নিলে আলাদা দাম দিতে পারব"]}
+{"id": "107_Mouse_Pad_Notebook", "attempt": 3, "problems": ["turn 4: fact not supported by any tool result: ১০টার বেশি নিলে আলাদা দাম দিতে পারব"]}
+{"id": "107_Mouse_Pad_Notebook", "salvaged_by_dropping": ["turn 4: fact not supported by any tool result: ১০টার বেশি নিলে আলাদা দাম দিতে পারব"]}
+{"id": "108_Selfie_Stick_Tripod", "attempt": 1, "problems": []}
+{"id": "109_Air_Fryer", "attempt": 1, "problems": []}
+{"id": "110_Noodles_Pack", "attempt": 1, "problems": []}
+{"id": "111_Wi-Fi_Extender", "attempt": 1, "problems": []}
+{"id": "112_Smart_Band", "attempt": 1, "problems": []}
+{"id": "113_Nebulizer", "attempt": 1, "problems": []}
+{"id": "114_Compact_Powder", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।"]}
+{"id": "114_Compact_Powder", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।"]}
+{"id": "114_Compact_Powder", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।", "turn 7: fact not supported by any tool result: ১০০% original", "turn 8: fact not supported by any tool result: একদম sealed pack পাবেন"]}
+{"id": "115_Litchi", "attempt": 1, "problems": []}
+{"id": "116_Blue_Light_Glasses", "attempt": 1, "problems": []}
+{"id": "117_Hair_Clip_Set", "off_topic_dropped": [[6, "Allergy হবে না তো? আমার আগে হইছিল।", "এটা nickel free, সাধারণত allergy হয় না। তবে skin খুব sensitive হলে অল্প সময় পরে দেখেন।"]]}
+{"id": "117_Hair_Clip_Set", "attempt": 1, "problems": []}
+{"id": "118_Cap", "attempt": 1, "problems": []}
+{"id": "119_Tablet_10_inch", "attempt": 1, "problems": []}
+{"id": "120_Panjabi", "attempt": 1, "problems": []}
+{"id": "121_Leather_Formal_Shoes", "attempt": 1, "problems": []}
+{"id": "122_Loafer", "attempt": 1, "problems": []}
+{"id": "123_Car_Vacuum_Cleaner", "attempt": 1, "problems": []}
+{"id": "124_Badminton_Racket", "attempt": 1, "problems": []}
+{"id": "125_Lemon_Juice_Bottle", "attempt": 1, "problems": []}
+{"id": "126_Sleeping_Bag", "attempt": 1, "problems": []}
+{"id": "127_Kids_Sunglasses", "attempt": 1, "problems": ["turn 3: check_availability is missing required argument 'quantity'"]}
+{"id": "127_Kids_Sunglasses", "attempt": 2, "problems": []}
+{"id": "128_Coffee_Maker", "attempt": 1, "problems": ["turn 4: check_availability is missing required argument 'quantity'"]}
+{"id": "128_Coffee_Maker", "attempt": 2, "problems": []}
+{"id": "129_Pickle", "attempt": 1, "problems": []}
+{"id": "130_Stapler", "attempt": 1, "problems": []}
+{"id": "131_Indoor_Plant_Pot", "attempt": 1, "problems": []}
+{"id": "132_Protein_Powder", "off_topic_dropped": [[3, "Material টিকবে তো? কয়দিনে নষ্ট হবে না তো?", "Quality ভালো, ঠিকমতো use করলে অনেকদিন যাবে।"]]}
+{"id": "132_Protein_Powder", "attempt": 1, "problems": ["turn 3: fact not supported by any tool result: Box-এর গায়ে QR code আছে"]}
+{"id": "132_Protein_Powder", "attempt": 2, "problems": ["turn 3: fact not supported by any tool result: Box-এর গায়ে QR code আছে"]}
+{"id": "132_Protein_Powder", "attempt": 3, "problems": ["turn 3: fact not supported by any tool result: Box-এর গায়ে QR code আছে, scan করলে company-র site-এ check করা যায়।"]}
+{"id": "132_Protein_Powder", "salvaged_by_dropping": ["turn 3: fact not supported by any tool result: Box-এর গায়ে QR code আছে, scan করলে company-র site-এ check করা যায়।"]}
+{"id": "133_Curtain", "attempt": 1, "problems": []}
+{"id": "134_Measuring_Cup_Spoon_Set", "attempt": 1, "problems": []}
+{"id": "135_Pet_Carrier", "attempt": 1, "problems": []}
+{"id": "136_Chest_Freezer", "attempt": 1, "problems": ["turn 9: fact not supported by any tool result: delivery man উপরে পৌঁছে দিবে"]}
+{"id": "136_Chest_Freezer", "attempt": 2, "problems": ["turn 9: fact not supported by any tool result: delivery man উপরে পৌঁছে দিবে"]}
+{"id": "136_Chest_Freezer", "attempt": 3, "problems": ["turn 9: fact not supported by any tool result: delivery man উপরে পৌঁছে দিবে"]}
+{"id": "136_Chest_Freezer", "salvaged_by_dropping": ["turn 9: fact not supported by any tool result: delivery man উপরে পৌঁছে দিবে"]}
+{"id": "137_Pet_Collar", "attempt": 1, "problems": []}
+{"id": "138_Mens_Formal_Shirt", "attempt": 1, "problems": ["turn 7: check_availability is missing required argument 'quantity'"]}
+{"id": "138_Mens_Formal_Shirt", "attempt": 2, "problems": ["turn 7: number 38 in the seller reply is not in any tool result or buyer message", "turn 7: number 40 in the seller reply is not in any tool result or buyer message", "turn 7: number 42 in the seller reply is not in any tool result or buyer message", "turn 7: number 44 in the seller reply is not in any tool result or buyer message"]}
+{"id": "138_Mens_Formal_Shirt", "attempt": 3, "problems": ["turn 7: number 38 in the seller reply is not in any tool result or buyer message", "turn 7: number 40 in the seller reply is not in any tool result or buyer message", "turn 7: number 42 in the seller reply is not in any tool result or buyer message", "turn 7: number 44 in the seller reply is not in any tool result or buyer message"]}
+{"id": "139_Mosquito_Net", "attempt": 1, "problems": []}
+{"id": "140_Hair_Serum", "attempt": 1, "problems": ["turn 6: number 80 in the seller reply is not in any tool result or buyer message"]}
+{"id": "140_Hair_Serum", "attempt": 2, "problems": ["turn 6: get_offers result must be a JSON object", "turn 6: number 80 in the seller reply is not in any tool result or buyer message", "turn 12: number 70 in the seller reply is not in any tool result or buyer message"]}
+{"id": "140_Hair_Serum", "attempt": 3, "problems": []}
+{"id": "141_Popcorn_Kernels", "attempt": 1, "problems": ["turn 1: number 100 in the seller reply is not in any tool result or buyer message"]}
+{"id": "141_Popcorn_Kernels", "attempt": 2, "problems": []}
+{"id": "142_Sofa_Cover", "attempt": 1, "problems": []}
+{"id": "143_Car_Perfume_Gel", "attempt": 1, "problems": []}
+{"id": "144_Table_Fan", "attempt": 1, "problems": []}
+{"id": "145_Silicone_Spatula_Set", "attempt": 1, "problems": []}
+{"id": "146_Wall_Shelf", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "146_Wall_Shelf", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "146_Wall_Shelf", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "146_Wall_Shelf", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "147_Night_Light", "attempt": 1, "problems": []}
+{"id": "148_Wooden_Name_Plate", "attempt": 1, "problems": ["turn 5: get_shop_policy result must be a JSON object", "turn 5: get_shop_policy result must be a JSON object", "turn 9: get_offers result must be a JSON object", "turn 9: get_delivery_quote result must be a JSON object", "turn 9: number 20 in the seller reply is not in any tool result or buyer message", "turn 9: number 50 in the seller reply is not in any tool result or buyer message", "turn 10: get_shop_policy result must be a JSON object"]}
+{"id": "148_Wooden_Name_Plate", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: Shyamoli-তে আমাদের একটা ছোট outlet আছে"]}
+{"id": "148_Wooden_Name_Plate", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: Shyamoli-তে আমাদের একটা ছোট outlet আছে"]}
+{"id": "148_Wooden_Name_Plate", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: Shyamoli-তে আমাদের একটা ছোট outlet আছে"]}
+{"id": "149_Tool_Kit", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "149_Tool_Kit", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "149_Tool_Kit", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "149_Tool_Kit", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "150_Office_Chair", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "150_Office_Chair", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "150_Office_Chair", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "150_Office_Chair", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: তাও না পারলে আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে।"]}
+{"id": "151_Pull_Up_Bar", "attempt": 1, "problems": ["turn 5: get_shop_policy result must be a JSON object", "turn 8: number 130 in the seller reply is not in any tool result or buyer message", "turn 11: number 1381 in the seller reply is not in any tool result or buyer message"]}
+{"id": "151_Pull_Up_Bar", "attempt": 2, "problems": []}
+{"id": "152_Smart_Watch", "attempt": 1, "problems": ["turn 7: fact not supported by any tool result: পানি ঢুকলে বা ভেঙে গেলে warranty পাবেন না"]}
+{"id": "152_Smart_Watch", "attempt": 2, "problems": []}
+{"id": "153_Crossbody_Bag", "attempt": 1, "problems": ["turn 1: fact not supported by any tool result: ৬.৭ inch phone ঢুকে যাবে।"]}
+{"id": "153_Crossbody_Bag", "attempt": 2, "problems": []}
+{"id": "154_Cat_Litter_Box", "attempt": 1, "problems": []}
+{"id": "155_Silver_Ring", "attempt": 1, "problems": []}
+{"id": "156_Carrom_Board", "attempt": 1, "problems": []}
+{"id": "157_Tasbih_Digital", "attempt": 1, "problems": []}
+{"id": "158_Torch_Light", "attempt": 1, "problems": []}
+{"id": "159_Mixed_Nuts", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে", "turn 6: fact not supported by any tool result: ফাটার chance নাই", "turn 7: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব"]}
+{"id": "159_Mixed_Nuts", "attempt": 2, "problems": []}
+{"id": "160_Hair_Conditioner", "attempt": 1, "problems": []}
+{"id": "161_Henna_Powder", "attempt": 1, "problems": ["turn 8: number 80 in the seller reply is not in any tool result or buyer message"]}
+{"id": "161_Henna_Powder", "attempt": 2, "problems": []}
+{"id": "162_Lungi", "attempt": 1, "problems": []}
+{"id": "163_Oats", "attempt": 1, "problems": []}
+{"id": "164_Clothes_Drying_Stand", "attempt": 1, "problems": []}
+{"id": "165_Cerelac", "off_topic_dropped": [[2, "বাচ্চার জন্য safe তো?", "জি, BPA free আর বাচ্চাদের জন্য safe material দিয়ে বানানো।"], [6, "ধোয়া যাবে?", "জি, হালকা গরম পানি আর baby-safe soap দিয়ে ধুতে পারবেন।"]]}
+{"id": "165_Cerelac", "attempt": 1, "problems": []}
+{"id": "166_Watering_Can", "attempt": 1, "problems": []}
+{"id": "167_Geyser", "attempt": 1, "problems": []}
+{"id": "168_Insulated_Water_Bottle", "attempt": 1, "problems": ["turn 3: fact not supported by any tool result: মাঝারি ওজন, হাতে নিতে কষ্ট হবে না।"]}
+{"id": "168_Insulated_Water_Bottle", "attempt": 2, "problems": ["turn 3: fact not supported by any tool result: মাঝারি ওজন, হাতে নিতে কষ্ট হবে না।"]}
+{"id": "168_Insulated_Water_Bottle", "attempt": 3, "problems": ["turn 3: fact not supported by any tool result: মাঝারি ওজন, হাতে নিতে কষ্ট হবে না।"]}
+{"id": "168_Insulated_Water_Bottle", "salvaged_by_dropping": ["turn 3: fact not supported by any tool result: মাঝারি ওজন, হাতে নিতে কষ্ট হবে না।"]}
+{"id": "169_Earbuds_Case_Cover", "off_topic_dropped": [[3, "আমার phone-এ fit হবে তো?", "আপনার phone-এর model বললে আরেকবার মিলিয়ে দেই। এটা universal, বেশিরভাগ phone-এই চলে।"]]}
+{"id": "169_Earbuds_Case_Cover", "attempt": 1, "problems": []}
+{"id": "170_Gel_Pen_Pack", "attempt": 1, "problems": ["turn 2: fact not supported by any tool result: refill আলাদা পাওয়া যায়"]}
+{"id": "170_Gel_Pen_Pack", "attempt": 2, "problems": ["turn 2: fact not supported by any tool result: refill আলাদা পাওয়া যায়"]}
+{"id": "170_Gel_Pen_Pack", "attempt": 3, "problems": ["turn 2: fact not supported by any tool result: refill আলাদা পাওয়া যায়"]}
+{"id": "170_Gel_Pen_Pack", "salvaged_by_dropping": ["turn 2: fact not supported by any tool result: refill আলাদা পাওয়া যায়"]}
+{"id": "171_Blanket", "attempt": 1, "problems": []}
+{"id": "172_Lip_Balm", "attempt": 1, "problems": ["turn 4: number 100 in the seller reply is not in any tool result or buyer message"]}
+{"id": "172_Lip_Balm", "attempt": 2, "problems": []}
+{"id": "173_IPS_Battery_Backup", "attempt": 1, "problems": ["turn 12: get_shop_policy result must be a JSON object"]}
+{"id": "173_IPS_Battery_Backup", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।"]}
+{"id": "173_IPS_Battery_Backup", "attempt": 3, "problems": ["turn 7: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।"]}
+{"id": "174_Photo_Album", "off_topic_dropped": [[5, "ভাঙা অবস্থায় আসলে কী হবে?", "Bubble wrap দিয়ে ভালো করে pack করি। তারপরও ভাঙা পেলে delivery man-এর সামনাই জানাবেন, আরেকটা পাঠাব।"]]}
+{"id": "174_Photo_Album", "attempt": 1, "problems": []}
+{"id": "175_Wi-Fi_Router", "attempt": 1, "problems": []}
+{"id": "176_LED_Strip_Light", "attempt": 1, "problems": []}
+{"id": "177_Shoe_Rack", "attempt": 1, "problems": ["turn 3: fact not supported by any tool result: আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে"]}
+{"id": "177_Shoe_Rack", "attempt": 2, "problems": ["turn 3: fact not supported by any tool result: আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে"]}
+{"id": "177_Shoe_Rack", "attempt": 3, "problems": ["turn 3: fact not supported by any tool result: আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে"]}
+{"id": "177_Shoe_Rack", "salvaged_by_dropping": ["turn 3: fact not supported by any tool result: আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে"]}
+{"id": "178_Plastic_Chair", "attempt": 1, "problems": []}
+{"id": "179_Tawa", "attempt": 1, "problems": ["turn 2: fact not supported by any tool result: রুটি সবদিকে সমান সেঁকা হয়।", "turn 4: fact not supported by any tool result: ঠিকমতো যত্ন নিলে সহজে ওঠে না।", "turn 8: fact not supported by any tool result: কোনো গন্ধ নাই, শরীরের জন্য খারাপ কিছুও নাই।"]}
+{"id": "179_Tawa", "attempt": 2, "problems": ["turn 2: fact not supported by any tool result: রুটি সবদিকে সমান সেঁকা হয়"]}
+{"id": "179_Tawa", "attempt": 3, "problems": ["turn 2: fact not supported by any tool result: রুটি সবদিকে সমান সেঁকা হয়।", "turn 4: fact not supported by any tool result: ঠিকমতো যত্ন নিলে সহজে ওঠে না।", "turn 8: fact not supported by any tool result: কোনো গন্ধ নাই, শরীরের জন্য খারাপ কিছুও নাই।"]}
+{"id": "179_Tawa", "salvaged_by_dropping": ["turn 2: fact not supported by any tool result: রুটি সবদিকে সমান সেঁকা হয়"]}
+{"id": "180_Mens_Sneakers", "attempt": 1, "problems": []}
+{"id": "181_Hand_Mixer", "off_topic_dropped": [[7, "Current বিল কি বেশি আসবে?", "চালালে একটু খরচ তো হবেই, তবে normal use-এ বিল খুব একটা বাড়বে না।"]]}
+{"id": "181_Hand_Mixer", "attempt": 1, "problems": []}
+{"id": "182_Bike_Cover", "attempt": 1, "problems": []}
+{"id": "183_Doctor_Set_Toy", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "183_Doctor_Set_Toy", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি"]}
+{"id": "183_Doctor_Set_Toy", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "184_Robot_Vacuum", "attempt": 1, "problems": ["turn 4: get_shop_policy result must be a JSON object", "turn 5: get_shop_policy result must be a JSON object", "turn 9: get_shop_policy result must be a JSON object"]}
+{"id": "184_Robot_Vacuum", "attempt": 2, "problems": []}
+{"id": "185_Memory_Card_128GB", "attempt": 1, "problems": []}
+{"id": "186_CCTV_Camera", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: Box-এ seal আর batch number থাকবে", "turn 7: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "186_CCTV_Camera", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: Box-এ seal আর batch number থাকবে", "turn 7: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "186_CCTV_Camera", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: Box-এ seal আর batch number থাকবে", "turn 7: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "186_CCTV_Camera", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: Box-এ seal আর batch number থাকবে", "turn 7: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "187_Fountain_Pen", "attempt": 1, "problems": []}
+{"id": "188_Lavalier_Mic", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।"]}
+{"id": "188_Lavalier_Mic", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "188_Lavalier_Mic", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "188_Lavalier_Mic", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "189_Kids_Frock", "attempt": 1, "problems": ["turn 2: number 100 in the seller reply is not in any tool result or buyer message"]}
+{"id": "189_Kids_Frock", "attempt": 2, "problems": []}
+{"id": "190_Phone_Tripod_Stand", "attempt": 1, "problems": []}
+{"id": "191_Solar_Lantern", "attempt": 1, "problems": []}
+{"id": "192_Skipping_Rope", "attempt": 1, "problems": []}
+{"id": "193_E-book_Reader", "attempt": 1, "problems": ["turn 3: fact not supported by any tool result: প্রতিদিন আধা ঘণ্টা-এক ঘণ্টা পড়লে ৩-৪ সপ্তাহ চলে।"]}
+{"id": "193_E-book_Reader", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "193_E-book_Reader", "attempt": 3, "problems": ["turn 7: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।"]}
+{"id": "193_E-book_Reader", "salvaged_by_dropping": ["turn 7: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।"]}
+{"id": "194_Sunscreen", "attempt": 1, "problems": ["turn 4: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "194_Sunscreen", "attempt": 2, "problems": ["turn 4: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "194_Sunscreen", "attempt": 3, "problems": ["turn 4: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "194_Sunscreen", "salvaged_by_dropping": ["turn 4: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "195_Engine_Oil", "attempt": 1, "problems": ["turn 1: number 2000 in the seller reply is not in any tool result or buyer message", "turn 1: number 2500 in the seller reply is not in any tool result or buyer message"]}
+{"id": "195_Engine_Oil", "attempt": 2, "problems": []}
+{"id": "196_Comforter", "attempt": 1, "problems": ["turn 3: fact not supported by any tool result: বড় washing machine-এ বা হাতে ধোয়া যায়", "turn 4: fact not supported by any tool result: প্রথমবার আলাদা করে ঠান্ডা পানিতে ধুয়ে নিয়েন, তারপর আর সমস্যা হবে না", "turn 7: fact not supported by any tool result: gentle mode-এ ঠান্ডা পানিতে দিতে পারবেন। Bleach দিবেন না"]}
+{"id": "196_Comforter", "attempt": 2, "problems": ["turn 3: fact not supported by any tool result: বড় washing machine-এ বা হাতে ধোয়া যায়", "turn 4: fact not supported by any tool result: প্রথমবার আলাদা করে ঠান্ডা পানিতে ধুয়ে নিয়েন, তারপর আর সমস্যা হবে না", "turn 7: fact not supported by any tool result: gentle mode-এ ঠান্ডা পানিতে দিতে পারবেন। Bleach দিবেন না"]}
+{"id": "196_Comforter", "attempt": 3, "problems": ["turn 3: fact not supported by any tool result: বড় washing machine-এ বা হাতে ধোয়া যায়", "turn 4: fact not supported by any tool result: প্রথমবার আলাদা করে ঠান্ডা পানিতে ধুয়ে নিয়েন, তারপর আর সমস্যা হবে না", "turn 7: fact not supported by any tool result: gentle mode-এ ঠান্ডা পানিতে দিতে পারবেন। Bleach দিবেন না"]}
+{"id": "196_Comforter", "salvaged_by_dropping": ["turn 3: fact not supported by any tool result: বড় washing machine-এ বা হাতে ধোয়া যায়", "turn 4: fact not supported by any tool result: প্রথমবার আলাদা করে ঠান্ডা পানিতে ধুয়ে নিয়েন, তারপর আর সমস্যা হবে না", "turn 7: fact not supported by any tool result: gentle mode-এ ঠান্ডা পানিতে দিতে পারবেন। Bleach দিবেন না"]}
+{"id": "197_Voltage_Stabilizer", "attempt": 1, "problems": []}
+{"id": "198_Ladies_Wallet", "attempt": 1, "problems": ["turn 3: check_availability is missing required argument 'quantity'", "turn 6: check_availability is missing required argument 'quantity'"]}
+{"id": "198_Ladies_Wallet", "attempt": 2, "problems": []}
+{"id": "199_Kurti", "attempt": 1, "problems": []}
+{"id": "200_Wall_Clock", "attempt": 1, "problems": []}
+{"id": "201_Mens_Hoodie", "attempt": 1, "problems": []}
+{"id": "202_Feeding_Bottle", "attempt": 1, "problems": ["turn 12: fact not supported by any tool result: কোনো advance লাগবে না"]}
+{"id": "202_Feeding_Bottle", "attempt": 2, "problems": ["turn 12: fact not supported by any tool result: কোনো advance লাগবে না"]}
+{"id": "202_Feeding_Bottle", "attempt": 3, "problems": []}
+{"id": "203_Laptop_Bag_Office", "attempt": 1, "problems": []}
+{"id": "204_Mouthwash", "attempt": 1, "problems": []}
+{"id": "205_Exhaust_Fan", "attempt": 1, "problems": ["turn 4: number 15 in the seller reply is not in any tool result or buyer message", "turn 4: number 20 in the seller reply is not in any tool result or buyer message"]}
+{"id": "205_Exhaust_Fan", "attempt": 2, "problems": ["turn 4: number 15 in the seller reply is not in any tool result or buyer message", "turn 4: number 20 in the seller reply is not in any tool result or buyer message"]}
+{"id": "205_Exhaust_Fan", "attempt": 3, "problems": ["turn 4: number 15 in the seller reply is not in any tool result or buyer message", "turn 4: number 20 in the seller reply is not in any tool result or buyer message"]}
+{"id": "206_Bridal_Jewelry_Set", "attempt": 1, "problems": []}
+{"id": "207_Beard_Oil", "attempt": 1, "problems": ["turn 8: number 2027 in the seller reply is not in any tool result or buyer message"]}
+{"id": "207_Beard_Oil", "attempt": 2, "problems": []}
+{"id": "208_Table_Runner", "attempt": 1, "problems": ["turn 7: check_availability is missing required argument 'quantity'"]}
+{"id": "208_Table_Runner", "attempt": 2, "problems": []}
+{"id": "209_Jamdani_Saree", "off_topic_dropped": [[5, "Measurement-টা দিবেন?", "Size chart পাঠাচ্ছি, ওখানে সব মাপ দেওয়া আছে। আপনার একটা পুরান জামার সাথে মিলিয়ে নিলে বুঝবেন।"]]}
+{"id": "209_Jamdani_Saree", "attempt": 1, "problems": ["turn 2: get_shop_policy result must be a JSON object"]}
+{"id": "209_Jamdani_Saree", "attempt": 2, "problems": ["turn 1: fact not supported by any tool result: রূপগঞ্জের তাঁতে"]}
+{"id": "209_Jamdani_Saree", "attempt": 3, "problems": ["turn 1: fact not supported by any tool result: রূপগঞ্জের তাঁতে"]}
+{"id": "209_Jamdani_Saree", "salvaged_by_dropping": ["turn 1: fact not supported by any tool result: রূপগঞ্জের তাঁতে"]}
+{"id": "210_Moisturizer", "attempt": 1, "problems": []}
+{"id": "211_Diaper_Pack", "off_topic_dropped": [[10, "ধোয়া যাবে?", "জি, হালকা গরম পানি আর baby-safe soap দিয়ে ধুতে পারবেন।"]]}
+{"id": "211_Diaper_Pack", "attempt": 1, "problems": []}
+{"id": "212_Turmeric_Powder", "attempt": 1, "problems": []}
+{"id": "213_Baby_Bathtub", "attempt": 1, "problems": []}
+{"id": "214_Menstrual_Cup", "attempt": 1, "problems": []}
+{"id": "215_Smart_Plug", "attempt": 1, "problems": ["turn 11: number 120 in the seller reply is not in any tool result or buyer message", "turn 13: number 1445 in the seller reply is not in any tool result or buyer message"]}
+{"id": "215_Smart_Plug", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: Shyamoli-তে আমাদের একটা ছোট outlet আছে"]}
+{"id": "215_Smart_Plug", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: Shyamoli-তে আমাদের একটা ছোট outlet আছে"]}
+{"id": "215_Smart_Plug", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: Shyamoli-তে আমাদের একটা ছোট outlet আছে"]}
+{"id": "216_Sweets_Box", "attempt": 1, "problems": []}
+{"id": "217_Face_Wash", "attempt": 1, "problems": ["turn 4: number 2028 in the seller reply is not in any tool result or buyer message"]}
+{"id": "217_Face_Wash", "attempt": 2, "problems": []}
+{"id": "218_Wall_Mirror", "attempt": 1, "problems": []}
+{"id": "219_Prayer_Mat", "attempt": 1, "problems": []}
+{"id": "220_Electric_Chopper", "attempt": 1, "problems": ["turn 4: get_shop_policy result must be a JSON object", "turn 4: get_shop_policy result must be a JSON object", "turn 10: number 70 in the seller reply is not in any tool result or buyer message", "turn 11: number 20 in the seller reply is not in any tool result or buyer message", "turn 11: number 50 in the seller reply is not in any tool result or buyer message", "turn 13: number 1450 in the seller reply is not in any tool result or buyer message"]}
+{"id": "220_Electric_Chopper", "attempt": 2, "problems": []}
+{"id": "221_Induction_Cooker", "attempt": 1, "problems": ["turn 4: get_shop_policy result must be a JSON object", "turn 4: get_shop_policy result must be a JSON object"]}
+{"id": "221_Induction_Cooker", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: Manual English-এ"]}
+{"id": "221_Induction_Cooker", "attempt": 3, "problems": []}
+{"id": "222_USB_Hub", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে", "turn 7: fact not supported by any tool result: Box-এ seal আর batch number থাকবে"]}
+{"id": "222_USB_Hub", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে", "turn 7: fact not supported by any tool result: Box-এ seal আর batch number থাকবে"]}
+{"id": "222_USB_Hub", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে", "turn 7: fact not supported by any tool result: Box-এ seal আর batch number থাকবে"]}
+{"id": "222_USB_Hub", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে", "turn 7: fact not supported by any tool result: Box-এ seal আর batch number থাকবে"]}
+{"id": "223_Air_Freshener_Spray", "attempt": 1, "problems": []}
+{"id": "224_Frozen_Paratha", "attempt": 1, "problems": []}
+{"id": "225_Vacuum_Storage_Bag", "attempt": 1, "problems": []}
+{"id": "226_Green_Tea", "attempt": 1, "problems": []}
+{"id": "227_Washing_Machine", "attempt": 1, "problems": ["turn 2: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "227_Washing_Machine", "attempt": 2, "problems": ["turn 2: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "227_Washing_Machine", "attempt": 3, "problems": ["turn 2: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "228_Building_Blocks", "attempt": 1, "problems": []}
+{"id": "229_Chinigura_Rice", "attempt": 1, "problems": []}
+{"id": "230_Mens_Bracelet", "attempt": 1, "problems": ["turn 7: number 80 in the seller reply is not in any tool result or buyer message", "turn 17: create_order item {'name': 'gift wrap', 'price': 80, 'qty': 1} needs product_id and an integer qty"]}
+{"id": "230_Mens_Bracelet", "attempt": 2, "problems": []}
+{"id": "231_Instant_Coffee", "attempt": 1, "problems": ["turn 4: check_availability is missing required argument 'quantity'", "turn 4: get_delivery_quote result is missing 'charge'", "turn 4: get_delivery_quote result is missing 'cod_available'"]}
+{"id": "231_Instant_Coffee", "attempt": 2, "problems": ["turn 10: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "231_Instant_Coffee", "attempt": 3, "problems": ["turn 10: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "231_Instant_Coffee", "salvaged_by_dropping": ["turn 10: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "232_Ring_Light", "attempt": 1, "problems": []}
+{"id": "233_Safe_Locker", "attempt": 1, "problems": ["turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "233_Safe_Locker", "attempt": 2, "problems": ["turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "233_Safe_Locker", "attempt": 3, "problems": ["turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "233_Safe_Locker", "salvaged_by_dropping": ["turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "234_Bike_Disc_Lock", "attempt": 1, "problems": []}
+{"id": "235_Multivitamin", "off_topic_dropped": [[3, "চালানো কি কঠিন? আব্বা-আম্মা use করবে।", "না, একদম easy. দুই-একবার দেখিয়ে দিলেই পারবেন।"], [5, "Warranty আছে?", "জি, ১২ মাসের warranty আছে। Box আর invoice রেখে দিয়েন।"], [7, "Battery কি সাথে দেয়?", "জি, প্রথমবারের battery box-এর সাথেই দেওয়া আছে।"]]}
+{"id": "235_Multivitamin", "attempt": 1, "problems": []}
+{"id": "236_Fish_Food", "attempt": 1, "problems": []}
+{"id": "237_Toaster", "attempt": 1, "problems": []}
+{"id": "238_Mens_Underwear_Pack", "attempt": 1, "problems": []}
+{"id": "239_Power_Bank_20000mAh", "attempt": 1, "problems": []}
+{"id": "240_Ladies_Handbag", "attempt": 1, "problems": []}
+{"id": "241_Baby_Stroller", "off_topic_dropped": [[6, "ধোয়া যাবে?", "জি, হালকা গরম পানি আর baby-safe soap দিয়ে ধুতে পারবেন।"]]}
+{"id": "241_Baby_Stroller", "attempt": 1, "problems": []}
+{"id": "242_Aromatic_Spices_Box", "attempt": 1, "problems": ["turn 4: fact not supported by any tool result: এলাচ বড় আর সবুজ"]}
+{"id": "242_Aromatic_Spices_Box", "attempt": 2, "problems": ["turn 8: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে"]}
+{"id": "242_Aromatic_Spices_Box", "attempt": 3, "problems": ["turn 8: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে"]}
+{"id": "242_Aromatic_Spices_Box", "salvaged_by_dropping": ["turn 8: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে"]}
+{"id": "243_Board_Game_Ludo_Carrom", "attempt": 1, "problems": []}
+{"id": "244_Blackout_Curtain", "attempt": 1, "problems": ["turn 9: fact not supported by any tool result: প্রথমবার আলাদা করে ঠান্ডা পানিতে ধুয়ে নিয়েন, তারপর আর সমস্যা হবে না।"]}
+{"id": "244_Blackout_Curtain", "attempt": 2, "problems": ["turn 9: fact not supported by any tool result: প্রথমবার আলাদা করে ঠান্ডা পানিতে ধুয়ে নিয়েন, তারপর আর সমস্যা হবে না।"]}
+{"id": "244_Blackout_Curtain", "attempt": 3, "problems": ["turn 9: fact not supported by any tool result: প্রথমবার আলাদা করে ঠান্ডা পানিতে ধুয়ে নিয়েন, তারপর আর সমস্যা হবে না।"]}
+{"id": "244_Blackout_Curtain", "salvaged_by_dropping": ["turn 9: fact not supported by any tool result: প্রথমবার আলাদা করে ঠান্ডা পানিতে ধুয়ে নিয়েন, তারপর আর সমস্যা হবে না।"]}
+{"id": "245_Garam_Masala", "attempt": 1, "problems": ["turn 6: get_shop_policy result must be a JSON object", "turn 6: get_shop_policy result must be a JSON object", "turn 12: get_shop_policy result must be a JSON object", "turn 13: get_shop_policy result must be a JSON object"]}
+{"id": "245_Garam_Masala", "attempt": 2, "problems": []}
+{"id": "246_Womens_Palazzo", "attempt": 1, "problems": ["turn 10: check_availability is missing required argument 'quantity'", "turn 10: check_availability result must be a JSON object"]}
+{"id": "246_Womens_Palazzo", "attempt": 2, "problems": []}
+{"id": "247_Unstitched_Salwar_Kameez", "attempt": 1, "problems": ["turn 6: check_availability is missing required argument 'quantity'"]}
+{"id": "247_Unstitched_Salwar_Kameez", "attempt": 2, "problems": ["turn 10: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "247_Unstitched_Salwar_Kameez", "attempt": 3, "problems": ["turn 10: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "247_Unstitched_Salwar_Kameez", "salvaged_by_dropping": ["turn 10: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "248_Kids_School_Shoes", "attempt": 1, "problems": []}
+{"id": "249_Bird_Cage", "attempt": 1, "problems": []}
+{"id": "250_IELTS_Book", "attempt": 1, "problems": ["turn 4: check_availability is missing required argument 'quantity'"]}
+{"id": "250_IELTS_Book", "attempt": 2, "problems": ["turn 3: fact not supported by any tool result: প্রথম পাতায় publisher-এর নাম-ঠিকানা আর hologram দেখে নিতে পারবেন", "turn 8: fact not supported by any tool result: শক্ত পেপার দিয়ে ভালো করে pack করে পাঠাই"]}
+{"id": "250_IELTS_Book", "attempt": 3, "problems": ["turn 3: fact not supported by any tool result: প্রথম পাতায় publisher-এর নাম-ঠিকানা আর hologram দেখে নিতে পারবেন", "turn 8: fact not supported by any tool result: শক্ত পেপার দিয়ে ভালো করে pack করে পাঠাই"]}
+{"id": "251_School_Bag", "attempt": 1, "problems": []}
+{"id": "252_Kajal", "attempt": 1, "problems": []}
+{"id": "253_Voice_Recorder", "attempt": 1, "problems": []}
+{"id": "254_Sunglasses", "attempt": 1, "problems": []}
+{"id": "255_Face_Mask_Pack", "attempt": 1, "problems": ["turn 1: fact not supported by any tool result: ফিতা নরম আর চওড়া"]}
+{"id": "255_Face_Mask_Pack", "attempt": 2, "problems": ["turn 1: fact not supported by any tool result: ফিতা নরম আর চওড়া", "turn 2: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি", "turn 7: fact not supported by any tool result: Pack-এ batch number আর expiry দেওয়া থাকবে", "turn 8: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই"]}
+{"id": "255_Face_Mask_Pack", "attempt": 3, "problems": ["turn 1: fact not supported by any tool result: ফিতা নরম আর চওড়া", "turn 2: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি", "turn 7: fact not supported by any tool result: Pack-এ batch number আর expiry দেওয়া থাকবে", "turn 8: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই"]}
+{"id": "255_Face_Mask_Pack", "salvaged_by_dropping": ["turn 1: fact not supported by any tool result: ফিতা নরম আর চওড়া"]}
+{"id": "256_Smart_Bulb", "attempt": 1, "problems": ["turn 4: get_offers result must be a JSON object", "turn 6: get_shop_policy result must be a JSON object", "turn 11: get_offers result must be a JSON object", "turn 11: number 20 in the seller reply is not in any tool result or buyer message", "turn 11: number 60 in the seller reply is not in any tool result or buyer message", "turn 12: get_shop_policy result must be a JSON object"]}
+{"id": "256_Smart_Bulb", "attempt": 2, "problems": []}
+{"id": "257_Doorbell_Wireless", "attempt": 1, "problems": ["turn 7: get_shop_policy result must be a JSON object", "turn 7: get_shop_policy result must be a JSON object"]}
+{"id": "257_Doorbell_Wireless", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।", "turn 7: fact not supported by any tool result: Shyamoli-তে আমাদের একটা ছোট outlet আছে"]}
+{"id": "257_Doorbell_Wireless", "attempt": 3, "problems": ["turn 7: get_shop_policy result must be a JSON object", "turn 11: number 70 in the seller reply is not in any tool result or buyer message", "turn 14: number 1487 in the seller reply is not in any tool result or buyer message"]}
+{"id": "257_Doorbell_Wireless", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।", "turn 7: fact not supported by any tool result: Shyamoli-তে আমাদের একটা ছোট outlet আছে"]}
+{"id": "258_Push_Up_Bar", "attempt": 1, "problems": ["turn 3: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "258_Push_Up_Bar", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "258_Push_Up_Bar", "attempt": 3, "problems": ["turn 3: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "259_Biscuit_Box", "attempt": 1, "problems": []}
+{"id": "260_Islamic_Wall_Frame", "attempt": 1, "problems": []}
+{"id": "261_Gas_Stove", "off_topic_dropped": [[4, "Food grade তো? বাচ্চারাও খাবে।", "জি, food grade material. কোনো গন্ধ নাই, শরীরের জন্য খারাপ কিছুও নাই।"]]}
+{"id": "261_Gas_Stove", "attempt": 1, "problems": []}
+{"id": "262_Isabgul", "attempt": 1, "problems": ["turn 7: fact not supported by any tool result: ৩৬০ টাকা পড়বে"]}
+{"id": "262_Isabgul", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: ৩৬০ টাকা পড়বে"]}
+{"id": "262_Isabgul", "attempt": 3, "problems": ["turn 3: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে", "turn 4: fact not supported by any tool result: ভালো করে pack করে পাঠাই, ফাটার chance নাই", "turn 7: fact not supported by any tool result: ৩৬০ টাকা পড়বে"]}
+{"id": "262_Isabgul", "salvaged_by_dropping": ["turn 7: fact not supported by any tool result: ৩৬০ টাকা পড়বে"]}
+{"id": "263_Nose_Pin", "attempt": 1, "problems": ["turn 6: number 60 in the seller reply is not in any tool result or buyer message"]}
+{"id": "263_Nose_Pin", "attempt": 2, "problems": []}
+{"id": "264_Womens_Sneakers", "attempt": 1, "problems": []}
+{"id": "265_Water_Filter_Candle", "attempt": 1, "problems": []}
+{"id": "266_Portable_Projector", "attempt": 1, "problems": []}
+{"id": "267_Mens_Jeans", "attempt": 1, "problems": ["turn 6: check_availability is missing required argument 'quantity'"]}
+{"id": "267_Mens_Jeans", "attempt": 2, "problems": []}
+{"id": "268_Hair_Straightener", "attempt": 1, "problems": []}
+{"id": "269_Balloon_Decoration_Set", "off_topic_dropped": [[6, "ভাঙা অবস্থায় আসলে কী হবে?", "Bubble wrap দিয়ে ভালো করে pack করি। তারপরও ভাঙা পেলে delivery man-এর সামনাই জানাবেন, আরেকটা পাঠাব।"], [8, "পরিষ্কার কিভাবে করব?", "শুকনা নরম কাপড় দিয়ে মুছলেই হবে।"]]}
+{"id": "269_Balloon_Decoration_Set", "attempt": 1, "problems": []}
+{"id": "270_Hair_Dryer", "attempt": 1, "problems": ["turn 8: number 220 in the seller reply is not in any tool result or buyer message"]}
+{"id": "270_Hair_Dryer", "attempt": 2, "problems": []}
+{"id": "271_Bath_Towel", "attempt": 1, "problems": []}
+{"id": "272_Portable_SSD_512GB", "attempt": 1, "problems": []}
+{"id": "273_Body_Wash", "attempt": 1, "problems": ["turn 8: fact not supported by any tool result: গোসলের পর কিছুক্ষণ হালকা গন্ধ থাকে"]}
+{"id": "273_Body_Wash", "attempt": 2, "problems": []}
+{"id": "274_Toy_Kitchen_Set", "attempt": 1, "problems": []}
+{"id": "275_Quilt_Nakshi_Kantha", "attempt": 1, "problems": []}
+{"id": "276_Hiking_Backpack", "attempt": 1, "problems": []}
+{"id": "277_Thermos_Flask", "attempt": 1, "problems": []}
+{"id": "278_Couple_Watch", "attempt": 1, "problems": ["turn 8: number 130 in the seller reply is not in any tool result or buyer message", "turn 11: number 1508 in the seller reply is not in any tool result or buyer message"]}
+{"id": "278_Couple_Watch", "attempt": 2, "problems": []}
+{"id": "279_Digital_Door_Lock", "attempt": 1, "problems": []}
+{"id": "280_Car_Dash_Camera", "attempt": 1, "problems": []}
+{"id": "281_Kitchen_Rack", "attempt": 1, "problems": ["turn 3: fact not supported by any tool result: দুইটা চাকায় lock আছে"]}
+{"id": "281_Kitchen_Rack", "attempt": 2, "problems": []}
+{"id": "282_Lint_Remover", "off_topic_dropped": [[5, "Plug কি তিন পিনের?", "জি, তিন পিনের plug. আপনার socket দুই পিনের হলে একটা multi plug লাগবে।"]]}
+{"id": "282_Lint_Remover", "attempt": 1, "problems": []}
+{"id": "283_Perfume_Men", "attempt": 1, "problems": []}
+{"id": "284_Bicycle", "attempt": 1, "problems": []}
+{"id": "285_Cooler_Box", "attempt": 1, "problems": []}
+{"id": "286_Printer", "attempt": 1, "problems": ["turn 9: number 80 in the seller reply is not in any tool result or buyer message", "turn 12: number 1516 in the seller reply is not in any tool result or buyer message"]}
+{"id": "286_Printer", "attempt": 2, "problems": ["turn 2: fact not supported by any tool result: already discount price-এ দেওয়া"]}
+{"id": "286_Printer", "attempt": 3, "problems": ["turn 2: fact not supported by any tool result: already discount price-এ দেওয়া"]}
+{"id": "287_Bike_Helmet", "attempt": 1, "problems": ["turn 5: number 57 in the seller reply is not in any tool result or buyer message", "turn 5: number 58 in the seller reply is not in any tool result or buyer message", "turn 5: number 59 in the seller reply is not in any tool result or buyer message", "turn 5: number 60 in the seller reply is not in any tool result or buyer message"]}
+{"id": "287_Bike_Helmet", "attempt": 2, "problems": ["turn 9: fact not supported by any tool result: যেকোনো mechanic ৫ মিনিটে লাগিয়ে দিবে"]}
+{"id": "287_Bike_Helmet", "attempt": 3, "problems": ["turn 9: fact not supported by any tool result: যেকোনো mechanic ৫ মিনিটে লাগিয়ে দিবে"]}
+{"id": "287_Bike_Helmet", "salvaged_by_dropping": ["turn 9: fact not supported by any tool result: যেকোনো mechanic ৫ মিনিটে লাগিয়ে দিবে"]}
+{"id": "288_Doormat", "attempt": 1, "problems": []}
+{"id": "289_Mosquito_Bat", "attempt": 1, "problems": []}
+{"id": "290_Floor_Cleaner", "attempt": 1, "problems": []}
+{"id": "291_School_Bag_Water_Bottle_Combo", "off_topic_dropped": [[6, "Quality কেমন? অফিসে use করব।", "Quality বেশ ভালো, আমাদের অনেক corporate customer regular নেন।"]]}
+{"id": "291_School_Bag_Water_Bottle_Combo", "attempt": 1, "problems": []}
+{"id": "292_Baby_Mosquito_Net", "attempt": 1, "problems": []}
+{"id": "293_Honey", "attempt": 1, "problems": []}
+{"id": "294_Cushion_Cover", "attempt": 1, "problems": []}
+{"id": "295_Dried_Fish", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।", "turn 6: fact not supported by any tool result: ফাটার chance নাই।", "turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "295_Dried_Fish", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।", "turn 6: fact not supported by any tool result: ফাটার chance নাই।", "turn 7: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি।", "turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "295_Dried_Fish", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।", "turn 6: fact not supported by any tool result: ফাটার chance নাই।", "turn 7: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি।", "turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "296_First_Aid_Box", "off_topic_dropped": [[6, "Battery কি সাথে দেয়?", "জি, প্রথমবারের battery box-এর সাথেই দেওয়া আছে।"], [7, "চালানো কি কঠিন? আব্বা-আম্মা use করবে।", "না, একদম easy. দুই-একবার দেখিয়ে দিলেই পারবেন।"]]}
+{"id": "296_First_Aid_Box", "attempt": 1, "problems": ["turn 4: fact not supported by any tool result: sealed box-এ পাবেন"]}
+{"id": "296_First_Aid_Box", "attempt": 2, "problems": []}
+{"id": "297_Liquid_Lipstick", "attempt": 1, "problems": ["turn 4: number 60 in the seller reply is not in any tool result or buyer message", "turn 6: number 2028 in the seller reply is not in any tool result or buyer message"]}
+{"id": "297_Liquid_Lipstick", "attempt": 2, "problems": []}
+{"id": "298_Sketchbook", "attempt": 1, "problems": ["turn 3: fact not supported by any tool result: ১০টার বেশি নিলে আলাদা দাম দিতে পারব"]}
+{"id": "298_Sketchbook", "attempt": 2, "problems": ["turn 3: fact not supported by any tool result: ১০টার বেশি নিলে আলাদা দাম দিতে পারব"]}
+{"id": "298_Sketchbook", "attempt": 3, "problems": ["turn 3: fact not supported by any tool result: ১০টার বেশি নিলে আলাদা দাম দিতে পারব"]}
+{"id": "299_Basketball", "attempt": 1, "problems": []}
+{"id": "300_Bluetooth_Speaker", "attempt": 1, "problems": ["turn 8: get_offers result must be a JSON object"]}
+{"id": "300_Bluetooth_Speaker", "attempt": 2, "problems": []}
+{"id": "301_Red_Lentil", "attempt": 1, "problems": []}
+{"id": "302_Travel_Duffel_Bag", "attempt": 1, "problems": ["turn 4: check_availability is missing required argument 'quantity'"]}
+{"id": "302_Travel_Duffel_Bag", "attempt": 2, "problems": []}
+{"id": "303_Digital_Sports_Watch", "attempt": 1, "problems": ["turn 2: number 50 in the seller reply is not in any tool result or buyer message", "turn 4: check_availability is missing required argument 'quantity'"]}
+{"id": "303_Digital_Sports_Watch", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: চাইলে আমরাই আপনার মাপ মতো করে পাঠাতে পারি"]}
+{"id": "303_Digital_Sports_Watch", "attempt": 3, "problems": ["turn 7: fact not supported by any tool result: চাইলে আমরাই আপনার মাপ মতো করে পাঠাতে পারি"]}
+{"id": "303_Digital_Sports_Watch", "salvaged_by_dropping": ["turn 7: fact not supported by any tool result: চাইলে আমরাই আপনার মাপ মতো করে পাঠাতে পারি"]}
+{"id": "304_Attar", "attempt": 1, "problems": ["turn 8: number 80 in the seller reply is not in any tool result or buyer message"]}
+{"id": "304_Attar", "attempt": 2, "problems": []}
+{"id": "305_Abaya", "attempt": 1, "problems": ["turn 2: number 54 in the seller reply is not in any tool result or buyer message", "turn 6: check_availability is missing required argument 'quantity'"]}
+{"id": "305_Abaya", "attempt": 2, "problems": ["turn 2: number 54 in the seller reply is not in any tool result or buyer message"]}
+{"id": "305_Abaya", "attempt": 3, "problems": ["turn 2: number 54 in the seller reply is not in any tool result or buyer message"]}
+{"id": "306_Bed_Side_Table", "attempt": 1, "problems": []}
+{"id": "307_Electric_Tester", "attempt": 1, "problems": []}
+{"id": "308_Head_Lamp", "attempt": 1, "problems": ["turn 7: fact not supported by any tool result: Box-এ seal আর batch number থাকবে"]}
+{"id": "308_Head_Lamp", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে", "turn 7: fact not supported by any tool result: Box-এ seal আর batch number থাকবে", "turn 8: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি"]}
+{"id": "308_Head_Lamp", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে", "turn 7: fact not supported by any tool result: Box-এ seal আর batch number থাকবে", "turn 8: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি"]}
+{"id": "308_Head_Lamp", "salvaged_by_dropping": ["turn 7: fact not supported by any tool result: Box-এ seal আর batch number থাকবে"]}
+{"id": "309_USB-C_Cable", "attempt": 1, "problems": []}
+{"id": "310_Fabric_Softener", "attempt": 1, "problems": ["turn 6: number 2027 in the seller reply is not in any tool result or buyer message"]}
+{"id": "310_Fabric_Softener", "attempt": 2, "problems": []}
+{"id": "311_Hand_Fan_Bamboo", "attempt": 1, "problems": []}
+{"id": "312_Garden_Tool_Set", "attempt": 1, "problems": []}
+{"id": "313_Soybean_Oil", "attempt": 1, "problems": []}
+{"id": "314_Self_Help_Book", "attempt": 1, "problems": []}
+{"id": "315_Contact_Lens_Case", "off_topic_dropped": [[5, "মুখে বেশি বড় লাগবে না তো?", "Medium size, বেশিরভাগ মুখেই সুন্দর মানায়। চাইলে মাপ পাঠাচ্ছি।"]]}
+{"id": "315_Contact_Lens_Case", "attempt": 1, "problems": []}
+{"id": "316_Pressure_Cooker_Gasket", "off_topic_dropped": [[5, "Food grade তো? বাচ্চারাও খাবে।", "জি, food grade material. কোনো গন্ধ নাই, শরীরের জন্য খারাপ কিছুও নাই।"]]}
+{"id": "316_Pressure_Cooker_Gasket", "attempt": 1, "problems": []}
+{"id": "317_Mens_Polo_Shirt", "attempt": 1, "problems": []}
+{"id": "318_Chess_Set", "attempt": 1, "problems": ["turn 5: number 80 in the seller reply is not in any tool result or buyer message"]}
+{"id": "318_Chess_Set", "attempt": 2, "problems": []}
+{"id": "319_Magnetic_Wireless_Charger", "attempt": 1, "problems": []}
+{"id": "320_Laptop_Battery", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।"]}
+{"id": "320_Laptop_Battery", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।"]}
+{"id": "320_Laptop_Battery", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।"]}
+{"id": "320_Laptop_Battery", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: একদম নতুন batch. গত সপ্তাহেই মাল আসছে।"]}
+{"id": "321_LED_TV_32_inch", "attempt": 1, "problems": []}
+{"id": "322_LED_Bulb_Pack", "off_topic_dropped": [[5, "Box-এ কী কী থাকবে?", "Main tool আর দরকারি accessories থাকবে। ছবিতে যা দেখছেন সবই পাবেন।"]]}
+{"id": "322_LED_Bulb_Pack", "attempt": 1, "problems": []}
+{"id": "323_Bean_Bag", "attempt": 1, "problems": []}
+{"id": "324_Screwdriver_Set", "attempt": 1, "problems": []}
+{"id": "325_Floor_Lamp", "attempt": 1, "problems": []}
+{"id": "326_Novel_Bangla", "attempt": 1, "problems": ["turn 3: get_shop_policy result must be a JSON object", "turn 6: number 80 in the seller reply is not in any tool result or buyer message", "turn 10: get_shop_policy result must be a JSON object"]}
+{"id": "326_Novel_Bangla", "attempt": 2, "problems": []}
+{"id": "327_Baby_Lotion", "attempt": 1, "problems": []}
+{"id": "328_Seat_Cushion", "attempt": 1, "problems": []}
+{"id": "329_School_Uniform_Shirt", "attempt": 1, "problems": []}
+{"id": "330_Sandwich_Maker", "attempt": 1, "problems": []}
+{"id": "331_Soap_Pack", "attempt": 1, "problems": []}
+{"id": "332_Toothpaste_Herbal", "attempt": 1, "problems": ["turn 1: fact not supported by any tool result: অল্প একটু fluoride আছে", "turn 3: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই", "turn 6: fact not supported by any tool result: Pack-এ batch number আর expiry দেওয়া থাকবে"]}
+{"id": "332_Toothpaste_Herbal", "attempt": 2, "problems": []}
+{"id": "333_Cordless_Drill", "attempt": 1, "problems": []}
+{"id": "334_Mens_T-shirt_Pack", "attempt": 1, "problems": ["turn 11: get_shop_policy result must be a JSON object", "turn 12: get_shop_policy result must be a JSON object"]}
+{"id": "334_Mens_T-shirt_Pack", "attempt": 2, "problems": ["turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "334_Mens_T-shirt_Pack", "attempt": 3, "problems": ["turn 2: fact not supported by any tool result: আমরা পাঠানোর আগে একবার check করে দেই", "turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "335_Laptop_Cooling_Pad", "attempt": 1, "problems": []}
+{"id": "336_UPS_for_PC", "attempt": 1, "problems": []}
+{"id": "337_Raincoat", "attempt": 1, "problems": []}
+{"id": "338_Cat_Litter", "attempt": 1, "problems": []}
+{"id": "339_Camping_Tent", "attempt": 1, "problems": []}
+{"id": "340_Electric_Iron", "attempt": 1, "problems": []}
+{"id": "341_Glass_Set", "attempt": 1, "problems": []}
+{"id": "342_Padlock", "off_topic_dropped": [[5, "Box-এ কী কী থাকবে?", "Main tool আর দরকারি accessories থাকবে। ছবিতে যা দেখছেন সবই পাবেন।"], [6, "আমি আগে কখনো এসব use করি নাই। পারব?", "পারবেন, একদম কঠিন না। সাথে একটা ছোট manual দেওয়া থাকে।"]]}
+{"id": "342_Padlock", "attempt": 1, "problems": []}
+{"id": "343_Mens_Sweater", "attempt": 1, "problems": []}
+{"id": "344_Mustard_Oil", "attempt": 1, "problems": []}
+{"id": "345_Printer_Ink", "attempt": 1, "problems": ["turn 4: get_shop_policy result must be a JSON object", "turn 4: get_shop_policy result must be a JSON object", "turn 5: get_offers result must be a JSON object", "turn 6: get_offers result must be a JSON object", "turn 10: get_offers result must be a JSON object", "turn 10: number 20 in the seller reply is not in any tool result or buyer message", "turn 10: number 50 in the seller reply is not in any tool result or buyer message", "turn 12: number 1575 in the seller reply is not in any tool result or buyer message"]}
+{"id": "345_Printer_Ink", "attempt": 2, "problems": ["turn 4: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "345_Printer_Ink", "attempt": 3, "problems": ["turn 4: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "345_Printer_Ink", "salvaged_by_dropping": ["turn 4: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "346_Dinner_Set", "attempt": 1, "problems": ["turn 2: fact not supported by any tool result: food grade material", "turn 4: fact not supported by any tool result: Steel wool দিয়ে ঘষবেন না শুধু", "turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব", "turn 7: fact not supported by any tool result: already discount price-এ দেওয়া"]}
+{"id": "346_Dinner_Set", "attempt": 2, "problems": ["turn 2: fact not supported by any tool result: food grade material", "turn 4: fact not supported by any tool result: Steel wool দিয়ে ঘষবেন না শুধু", "turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব", "turn 7: fact not supported by any tool result: already discount price-এ দেওয়া"]}
+{"id": "346_Dinner_Set", "attempt": 3, "problems": ["turn 2: fact not supported by any tool result: food grade material", "turn 4: fact not supported by any tool result: Steel wool দিয়ে ঘষবেন না শুধু", "turn 6: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব", "turn 7: fact not supported by any tool result: already discount price-এ দেওয়া"]}
+{"id": "347_Cricket_Bat", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "347_Cricket_Bat", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "347_Cricket_Bat", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "347_Cricket_Bat", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "348_Womens_Shawl", "attempt": 1, "problems": []}
+{"id": "349_Mens_Analog_Watch", "attempt": 1, "problems": ["turn 6: check_availability is missing required argument 'quantity'", "turn 7: number 80 in the seller reply is not in any tool result or buyer message", "turn 14: create_order item {'name': 'gift wrap', 'price': 80, 'qty': 1} needs product_id and an integer qty"]}
+{"id": "349_Mens_Analog_Watch", "attempt": 2, "problems": ["turn 7: number 80 in the seller reply is not in any tool result or buyer message"]}
+{"id": "349_Mens_Analog_Watch", "attempt": 3, "problems": []}
+{"id": "350_Picnic_Mat", "attempt": 1, "problems": []}
+{"id": "351_Car_Sunshade", "attempt": 1, "problems": []}
+{"id": "352_Mobile_Lens_Kit", "attempt": 1, "problems": []}
+{"id": "353_Laptop_Stand", "off_topic_dropped": [[6, "একটু চালু করে একটা video দেখাতে পারবেন?", "জি, চালু অবস্থায় একটা ছোট video পাঠাচ্ছি, দেখে নেন।"]]}
+{"id": "353_Laptop_Stand", "attempt": 1, "problems": ["turn 8: fact not supported by any tool result: Box-এ seal আর batch number থাকবে", "turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "353_Laptop_Stand", "attempt": 2, "problems": ["turn 8: fact not supported by any tool result: Box-এ seal আর batch number থাকবে", "turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "353_Laptop_Stand", "attempt": 3, "problems": ["turn 8: fact not supported by any tool result: Box-এ seal আর batch number থাকবে", "turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "353_Laptop_Stand", "salvaged_by_dropping": ["turn 8: fact not supported by any tool result: Box-এ seal আর batch number থাকবে", "turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "354_Vitamin_C_Serum", "attempt": 1, "problems": ["turn 6: number 100 in the seller reply is not in any tool result or buyer message"]}
+{"id": "354_Vitamin_C_Serum", "attempt": 2, "problems": []}
+{"id": "355_Lunch_Box", "attempt": 1, "problems": []}
+{"id": "356_Cycling_Helmet", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: এখন কালো, সাদা আর লাল আছে।"]}
+{"id": "356_Cycling_Helmet", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি"]}
+{"id": "356_Cycling_Helmet", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "357_Gaming_Mouse_Pad", "attempt": 1, "problems": ["turn 6: get_shop_policy result must be a JSON object", "turn 6: get_shop_policy result must be a JSON object", "turn 6: number 24 in the seller reply is not in any tool result or buyer message", "turn 11: get_shop_policy result must be a JSON object"]}
+{"id": "357_Gaming_Mouse_Pad", "attempt": 2, "problems": []}
+{"id": "358_Smoke_Detector", "attempt": 1, "problems": []}
+{"id": "359_Gift_Hamper", "attempt": 1, "problems": ["turn 1: fact not supported by any tool result: ২টা chocolate bar, cookies-এর টিন, কফির ছোট বোতল"]}
+{"id": "359_Gift_Hamper", "attempt": 2, "problems": ["turn 1: fact not supported by any tool result: ২টা chocolate bar, cookies-এর টিন, কফির ছোট বোতল"]}
+{"id": "359_Gift_Hamper", "attempt": 3, "problems": ["turn 1: fact not supported by any tool result: ২টা chocolate bar, cookies-এর টিন, কফির ছোট বোতল"]}
+{"id": "359_Gift_Hamper", "salvaged_by_dropping": ["turn 1: fact not supported by any tool result: ২টা chocolate bar, cookies-এর টিন, কফির ছোট বোতল"]}
+{"id": "360_Kabli_Set", "attempt": 1, "problems": ["turn 2: check_availability is missing required argument 'quantity'"]}
+{"id": "360_Kabli_Set", "attempt": 2, "problems": []}
+{"id": "361_Bed_Sheet_Single", "attempt": 1, "problems": []}
+{"id": "362_Color_Pencil_Set", "attempt": 1, "problems": []}
+{"id": "363_Gaming_Headphone", "attempt": 1, "problems": ["turn 2: fact not supported by any tool result: ৩-৪ ঘণ্টা পরেও আরাম লাগে"]}
+{"id": "363_Gaming_Headphone", "attempt": 2, "problems": ["turn 2: fact not supported by any tool result: ৩-৪ ঘণ্টা পরেও আরাম লাগে"]}
+{"id": "363_Gaming_Headphone", "attempt": 3, "problems": ["turn 2: fact not supported by any tool result: ৩-৪ ঘণ্টা পরেও আরাম লাগে"]}
+{"id": "363_Gaming_Headphone", "salvaged_by_dropping": ["turn 2: fact not supported by any tool result: ৩-৪ ঘণ্টা পরেও আরাম লাগে"]}
+{"id": "364_Table_Tennis_Set", "attempt": 1, "problems": []}
+{"id": "365_Remote_Control_Car", "attempt": 1, "problems": ["turn 6: unknown tool 'get_delivery_days'"]}
+{"id": "365_Remote_Control_Car", "attempt": 2, "problems": []}
+{"id": "366_Sanitary_Pad", "attempt": 1, "problems": ["turn 4: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই"]}
+{"id": "366_Sanitary_Pad", "attempt": 2, "problems": ["turn 4: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই"]}
+{"id": "366_Sanitary_Pad", "attempt": 3, "problems": ["turn 4: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই"]}
+{"id": "366_Sanitary_Pad", "salvaged_by_dropping": ["turn 4: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই"]}
+{"id": "367_Non-stick_Fry_Pan", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "367_Non-stick_Fry_Pan", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "367_Non-stick_Fry_Pan", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "368_Spin_Mop", "off_topic_dropped": [[7, "ধোয়া কি ঝামেলা?", "না, গরম পানি আর liquid soap দিয়ে ধুলেই হয়ে যায়। Steel wool দিয়ে ঘষবেন না শুধু।"]]}
+{"id": "368_Spin_Mop", "attempt": 1, "problems": []}
+{"id": "369_Garment_Steamer", "attempt": 1, "problems": []}
+{"id": "370_Airtight_Container_Set", "attempt": 1, "problems": ["turn 4: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "370_Airtight_Container_Set", "attempt": 2, "problems": ["turn 4: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "370_Airtight_Container_Set", "attempt": 3, "problems": ["turn 4: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "371_Play_Dough_Set", "attempt": 1, "problems": []}
+{"id": "372_Party_Supplies", "off_topic_dropped": [[7, "পরিষ্কার কিভাবে করব?", "শুকনা নরম কাপড় দিয়ে মুছলেই হবে।"]]}
+{"id": "372_Party_Supplies", "attempt": 1, "problems": []}
+{"id": "373_Nail_Polish_Set", "attempt": 1, "problems": []}
+{"id": "374_Waist_Belt_Bag", "attempt": 1, "problems": []}
+{"id": "375_Pet_Shampoo", "attempt": 1, "problems": []}
+{"id": "376_Stylus_Pen", "attempt": 1, "problems": []}
+{"id": "377_Hijab", "attempt": 1, "problems": []}
+{"id": "378_Car_Phone_Holder", "attempt": 1, "problems": []}
+{"id": "379_Kids_Tricycle", "attempt": 1, "problems": []}
+{"id": "380_Gold_Plated_Earrings", "attempt": 1, "problems": []}
+{"id": "381_Measuring_Tape", "attempt": 1, "problems": []}
+{"id": "382_Rubber_Gloves", "attempt": 1, "problems": []}
+{"id": "383_Breast_Pump", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "383_Breast_Pump", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "383_Breast_Pump", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "383_Breast_Pump", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "384_Room_Heater", "attempt": 1, "problems": ["turn 7: number 220 in the seller reply is not in any tool result or buyer message"]}
+{"id": "384_Room_Heater", "attempt": 2, "problems": []}
+{"id": "385_Wireless_Earbuds", "attempt": 1, "problems": ["turn 4: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "385_Wireless_Earbuds", "attempt": 2, "problems": ["turn 4: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "385_Wireless_Earbuds", "attempt": 3, "problems": ["turn 4: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "385_Wireless_Earbuds", "salvaged_by_dropping": ["turn 4: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "386_Blender", "attempt": 1, "problems": ["turn 7: number 220 in the seller reply is not in any tool result or buyer message"]}
+{"id": "386_Blender", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি।"]}
+{"id": "386_Blender", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি।"]}
+{"id": "387_Saree_Cotton", "attempt": 1, "problems": ["turn 7: check_availability is missing required argument 'quantity'"]}
+{"id": "387_Saree_Cotton", "attempt": 2, "problems": []}
+{"id": "388_Pressure_Cooker_3L", "attempt": 1, "problems": []}
+{"id": "389_Infrared_Cooker", "attempt": 1, "problems": ["turn 7: get_shop_policy result must be a JSON object", "turn 7: get_shop_policy result must be a JSON object"]}
+{"id": "389_Infrared_Cooker", "attempt": 2, "problems": []}
+{"id": "390_Showpiece", "attempt": 1, "problems": ["turn 6: number 80 in the seller reply is not in any tool result or buyer message"]}
+{"id": "390_Showpiece", "attempt": 2, "problems": []}
+{"id": "391_Cookware_Set", "attempt": 1, "problems": []}
+{"id": "392_Walkie_Talkie", "attempt": 1, "problems": []}
+{"id": "393_Car_Air_Freshener", "attempt": 1, "problems": []}
+{"id": "394_Storage_Box", "attempt": 1, "problems": []}
+{"id": "395_Shaker_Bottle", "attempt": 1, "problems": ["turn 3: check_availability is missing required argument 'quantity'"]}
+{"id": "395_Shaker_Bottle", "attempt": 2, "problems": []}
+{"id": "396_Fast_Charger_33W", "attempt": 1, "problems": ["turn 2: number 50 in the seller reply is not in any tool result or buyer message", "turn 2: number 60 in the seller reply is not in any tool result or buyer message"]}
+{"id": "396_Fast_Charger_33W", "attempt": 2, "problems": []}
+{"id": "397_Socks_Pack", "attempt": 1, "problems": ["turn 7: fact not supported by any tool result: সেলাই বেশ মজবুত"]}
+{"id": "397_Socks_Pack", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: সেলাই বেশ মজবুত"]}
+{"id": "397_Socks_Pack", "attempt": 3, "problems": ["turn 7: fact not supported by any tool result: সেলাই বেশ মজবুত"]}
+{"id": "397_Socks_Pack", "salvaged_by_dropping": ["turn 7: fact not supported by any tool result: সেলাই বেশ মজবুত"]}
+{"id": "398_Portable_Stove", "attempt": 1, "problems": []}
+{"id": "399_Gur_Molasses", "attempt": 1, "problems": []}
+{"id": "400_Treadmill", "attempt": 1, "problems": []}
+{"id": "401_Soft_Drink_Pack", "attempt": 1, "problems": ["turn 8: number 70 in the seller reply is not in any tool result or buyer message", "turn 10: number 1631 in the seller reply is not in any tool result or buyer message"]}
+{"id": "401_Soft_Drink_Pack", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে"]}
+{"id": "401_Soft_Drink_Pack", "attempt": 3, "problems": []}
+{"id": "402_Diary_2027", "attempt": 1, "problems": ["turn 4: check_availability is missing required argument 'quantity'"]}
+{"id": "402_Diary_2027", "attempt": 2, "problems": ["turn 4: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।"]}
+{"id": "402_Diary_2027", "attempt": 3, "problems": ["turn 4: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।"]}
+{"id": "403_Chocolate_Box", "attempt": 1, "problems": []}
+{"id": "404_Ab_Roller", "attempt": 1, "problems": []}
+{"id": "405_Wall_Art_Canvas", "attempt": 1, "problems": ["turn 3: number 60 in the seller reply is not in any tool result or buyer message"]}
+{"id": "405_Wall_Art_Canvas", "attempt": 2, "problems": []}
+{"id": "406_Monitor_24_inch", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "406_Monitor_24_inch", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "406_Monitor_24_inch", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "406_Monitor_24_inch", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "407_Notebook_Pack", "attempt": 1, "problems": []}
+{"id": "408_Laundry_Detergent", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: already discount price-এ দেওয়া"]}
+{"id": "408_Laundry_Detergent", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: already discount price-এ দেওয়া"]}
+{"id": "408_Laundry_Detergent", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: already discount price-এ দেওয়া"]}
+{"id": "409_Ladder", "attempt": 1, "problems": ["turn 2: check_availability is missing required argument 'quantity'"]}
+{"id": "409_Ladder", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: delivery man উপরে পৌঁছে দিবে"]}
+{"id": "409_Ladder", "attempt": 3, "problems": ["turn 7: fact not supported by any tool result: delivery man উপরে পৌঁছে দিবে"]}
+{"id": "409_Ladder", "salvaged_by_dropping": ["turn 7: fact not supported by any tool result: delivery man উপরে পৌঁছে দিবে"]}
+{"id": "410_Shaving_Foam", "attempt": 1, "problems": []}
+{"id": "411_Electric_Toothbrush", "off_topic_dropped": [[6, "পাঠানোর সময় লিক হবে না তো?", "না, মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই।"]]}
+{"id": "411_Electric_Toothbrush", "attempt": 1, "problems": []}
+{"id": "412_A4_Paper_Ream", "attempt": 1, "problems": []}
+{"id": "413_Car_Microfiber_Cloth", "off_topic_dropped": [[6, "লাগানো কি কঠিন?", "না, নিজেই লাগাতে পারবেন। না পারলে যেকোনো mechanic ৫ মিনিটে লাগিয়ে দিবে।"]]}
+{"id": "413_Car_Microfiber_Cloth", "attempt": 1, "problems": []}
+{"id": "414_Kitchen_Scale", "attempt": 1, "problems": []}
+{"id": "415_Silk_Saree", "attempt": 1, "problems": []}
+{"id": "416_Baby_Formula", "off_topic_dropped": [[6, "ধোয়া যাবে?", "জি, হালকা গরম পানি আর baby-safe soap দিয়ে ধুতে পারবেন।"]]}
+{"id": "416_Baby_Formula", "attempt": 1, "problems": []}
+{"id": "417_Bike_Phone_Holder", "attempt": 1, "problems": []}
+{"id": "418_Educational_Tablet_Toy", "attempt": 1, "problems": []}
+{"id": "419_Name_Keychain", "attempt": 1, "problems": ["turn 8: fact not supported by any tool result: ১টা NameTag রাখলাম"]}
+{"id": "419_Name_Keychain", "attempt": 2, "problems": []}
+{"id": "420_Dustbin", "attempt": 1, "problems": ["turn 4: check_availability is missing required argument 'quantity'", "turn 6: check_availability is missing required argument 'quantity'"]}
+{"id": "420_Dustbin", "attempt": 2, "problems": []}
+{"id": "421_Doll_House", "attempt": 1, "problems": []}
+{"id": "422_Beef_Bone_Broth", "attempt": 1, "problems": []}
+{"id": "423_Tiffin_Carrier_Steel", "attempt": 1, "problems": ["turn 3: number 400 in the seller reply is not in any tool result or buyer message"]}
+{"id": "423_Tiffin_Carrier_Steel", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: Steel wool দিয়ে ঘষবেন না শুধু"]}
+{"id": "423_Tiffin_Carrier_Steel", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: Steel wool দিয়ে ঘষবেন না শুধু।"]}
+{"id": "423_Tiffin_Carrier_Steel", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: Steel wool দিয়ে ঘষবেন না শুধু।"]}
+{"id": "424_Chia_Seeds", "attempt": 1, "problems": []}
+{"id": "425_Game_Controller", "attempt": 1, "problems": ["turn 7: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "425_Game_Controller", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি।"]}
+{"id": "425_Game_Controller", "attempt": 3, "problems": ["turn 7: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "426_Gabardine_Pant", "attempt": 1, "problems": []}
+{"id": "427_Dishwashing_Liquid", "attempt": 1, "problems": ["turn 2: number 2027 in the seller reply is not in any tool result or buyer message"]}
+{"id": "427_Dishwashing_Liquid", "attempt": 2, "problems": []}
+{"id": "428_Foundation", "attempt": 1, "problems": []}
+{"id": "429_Mango_Box", "attempt": 1, "problems": []}
+{"id": "430_Phone_Cover", "attempt": 1, "problems": []}
+{"id": "431_Memory_Foam_Pillow", "attempt": 1, "problems": ["turn 8: number 80 in the seller reply is not in any tool result or buyer message", "turn 9: number 20 in the seller reply is not in any tool result or buyer message", "turn 9: number 60 in the seller reply is not in any tool result or buyer message", "turn 12: number 1661 in the seller reply is not in any tool result or buyer message"]}
+{"id": "431_Memory_Foam_Pillow", "attempt": 2, "problems": []}
+{"id": "432_Drawing_Tablet", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: Box-এ seal আর batch number থাকবে"]}
+{"id": "432_Drawing_Tablet", "attempt": 2, "problems": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "432_Drawing_Tablet", "attempt": 3, "problems": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "432_Drawing_Tablet", "salvaged_by_dropping": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "433_Sewing_Machine", "attempt": 1, "problems": []}
+{"id": "434_Mineral_Water", "attempt": 1, "problems": ["turn 2: get_shop_policy result must be a JSON object", "turn 2: get_shop_policy result must be a JSON object", "turn 3: get_product_details result must be a JSON object", "turn 3: number 2027 in the seller reply is not in any tool result or buyer message", "turn 11: get_shop_policy result must be a JSON object"]}
+{"id": "434_Mineral_Water", "attempt": 2, "problems": ["turn 4: fact not supported by any tool result: প্রতিটার মুখে seal থাকবে", "turn 6: fact not supported by any tool result: ভালো করে pack করে পাঠাই", "turn 7: fact not supported by any tool result: এই সপ্তাহেই নতুন stock আসছে"]}
+{"id": "434_Mineral_Water", "attempt": 3, "problems": ["turn 4: fact not supported by any tool result: প্রতিটার মুখে seal থাকবে"]}
+{"id": "434_Mineral_Water", "salvaged_by_dropping": ["turn 4: fact not supported by any tool result: প্রতিটার মুখে seal থাকবে"]}
+{"id": "435_Trolley_Luggage", "attempt": 1, "problems": []}
+{"id": "436_Baby_Carrier", "attempt": 1, "problems": []}
+{"id": "437_Karahi", "attempt": 1, "problems": ["turn 4: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি"]}
+{"id": "437_Karahi", "attempt": 2, "problems": []}
+{"id": "438_Yoga_Mat", "attempt": 1, "problems": ["turn 3: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "438_Yoga_Mat", "attempt": 2, "problems": ["turn 3: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "438_Yoga_Mat", "attempt": 3, "problems": ["turn 3: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "439_Umbrella", "attempt": 1, "problems": ["turn 3: check_availability is missing required argument 'quantity'", "turn 7: check_availability is missing required argument 'quantity'"]}
+{"id": "439_Umbrella", "attempt": 2, "problems": []}
+{"id": "440_Hair_Oil", "attempt": 1, "problems": []}
+{"id": "441_Jigsaw_Puzzle", "attempt": 1, "problems": []}
+{"id": "442_Body_Spray_Women", "attempt": 1, "problems": ["turn 5: number 100 in the seller reply is not in any tool result or buyer message"]}
+{"id": "442_Body_Spray_Women", "attempt": 2, "problems": []}
+{"id": "443_Folding_Table", "attempt": 1, "problems": ["turn 6: number 30 in the seller reply is not in any tool result or buyer message", "turn 6: number 40 in the seller reply is not in any tool result or buyer message"]}
+{"id": "443_Folding_Table", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে"]}
+{"id": "443_Folding_Table", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে"]}
+{"id": "443_Folding_Table", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: আমাদের লোক গিয়ে করে দিতে পারে, Dhaka-র ভেতরে"]}
+{"id": "444_Mens_Wallet", "off_topic_dropped": [[5, "হাতলের সেলাই শক্ত তো? ভারী জিনিস রাখব।", "জি, double সেলাই দেওয়া। Normal ভার নিতে কোনো সমস্যা নাই।"]]}
+{"id": "444_Mens_Wallet", "attempt": 1, "problems": []}
+{"id": "445_Neckband_Earphone", "attempt": 1, "problems": []}
+{"id": "446_Running_Shoes", "attempt": 1, "problems": ["turn 6: check_availability is missing required argument 'quantity'"]}
+{"id": "446_Running_Shoes", "attempt": 2, "problems": ["turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "446_Running_Shoes", "attempt": 3, "problems": ["turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "446_Running_Shoes", "salvaged_by_dropping": ["turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "447_Womens_Flat_Sandal", "attempt": 1, "problems": []}
+{"id": "448_Soft_Teddy_Bear", "attempt": 1, "problems": ["turn 2: number 50 in the seller reply is not in any tool result or buyer message"]}
+{"id": "448_Soft_Teddy_Bear", "attempt": 2, "problems": []}
+{"id": "449_Mechanical_Keyboard", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: Box-এ seal আর batch number থাকবে"]}
+{"id": "449_Mechanical_Keyboard", "attempt": 2, "problems": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "449_Mechanical_Keyboard", "attempt": 3, "problems": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "449_Mechanical_Keyboard", "salvaged_by_dropping": ["turn 9: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "450_Bottle_Cleaning_Brush", "off_topic_dropped": [[7, "Food grade তো? বাচ্চারাও খাবে।", "জি, food grade material. কোনো গন্ধ নাই, শরীরের জন্য খারাপ কিছুও নাই।"], [9, "ওজন কেমন? খুব ভারী হলে আম্মা use করতে পারবে না।", "মাঝারি ওজন, হাতে নিতে কষ্ট হবে না।"]]}
+{"id": "450_Bottle_Cleaning_Brush", "attempt": 1, "problems": []}
+{"id": "451_Kids_Smart_Watch", "attempt": 1, "problems": []}
+{"id": "452_Oil_Dispenser_Bottle", "attempt": 1, "problems": ["turn 4: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি"]}
+{"id": "452_Oil_Dispenser_Bottle", "attempt": 2, "problems": []}
+{"id": "453_Seeds_Pack", "attempt": 1, "problems": []}
+{"id": "454_Vegetable_Cutter", "attempt": 1, "problems": []}
+{"id": "455_Chicken_Nuggets", "attempt": 1, "problems": []}
+{"id": "456_Womens_Three_Piece", "attempt": 1, "problems": []}
+{"id": "457_Trimmer", "attempt": 1, "problems": ["turn 9: number 70 in the seller reply is not in any tool result or buyer message", "turn 11: number 1687 in the seller reply is not in any tool result or buyer message"]}
+{"id": "457_Trimmer", "attempt": 2, "problems": []}
+{"id": "458_Dish_Rack", "off_topic_dropped": [[5, "Food grade তো? বাচ্চারাও খাবে।", "জি, food grade material. কোনো গন্ধ নাই, শরীরের জন্য খারাপ কিছুও নাই।"]]}
+{"id": "458_Dish_Rack", "attempt": 1, "problems": []}
+{"id": "459_Wireless_Mouse", "attempt": 1, "problems": []}
+{"id": "460_Mortar_and_Pestle", "attempt": 1, "problems": []}
+{"id": "461_Digital_Camera_Bag", "attempt": 1, "problems": []}
+{"id": "462_Spice_Rack", "attempt": 1, "problems": []}
+{"id": "463_Hanger_Set", "attempt": 1, "problems": []}
+{"id": "464_Tea_Leaves", "attempt": 1, "problems": []}
+{"id": "465_Electric_Toothbrush_Kids", "off_topic_dropped": [[3, "Seal করা থাকবে তো?", "জি, একদম sealed পাবেন।"], [4, "পাঠানোর সময় লিক হবে না তো?", "না, মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই।"], [7, "Expiry date কবে?", "এই stock-এর expiry ২০২৭ সালের ডিসেম্বর পর্যন্ত।"]]}
+{"id": "465_Electric_Toothbrush_Kids", "attempt": 1, "problems": []}
+{"id": "466_Car_Phone_Charger", "attempt": 1, "problems": ["turn 6: number 12 in the seller reply is not in any tool result or buyer message"]}
+{"id": "466_Car_Phone_Charger", "attempt": 2, "problems": ["turn 6: number 12 in the seller reply is not in any tool result or buyer message"]}
+{"id": "466_Car_Phone_Charger", "attempt": 3, "problems": ["turn 6: number 12 in the seller reply is not in any tool result or buyer message"]}
+{"id": "467_Bangles_Set", "attempt": 1, "problems": ["turn 6: check_availability is missing required argument 'quantity'"]}
+{"id": "467_Bangles_Set", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: এখন ২.৪, ২.৬ আর ২.৮ পাওয়া যাচ্ছে।", "turn 11: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে।"]}
+{"id": "467_Bangles_Set", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: এখন ২.৪, ২.৬ আর ২.৮ পাওয়া যাচ্ছে।"]}
+{"id": "468_Islamic_Book", "attempt": 1, "problems": ["turn 1: fact not supported by any tool result: আরবি, বাংলা উচ্চারণ আর অর্থ—তিনটাই দেওয়া।", "turn 2: fact not supported by any tool result: অক্ষর মোটামুটি বড়, পড়তে কষ্ট হবে না।", "turn 7: fact not supported by any tool result: Original print, পাতা আর ছাপা দুইটাই ভালো।"]}
+{"id": "468_Islamic_Book", "attempt": 2, "problems": []}
+{"id": "469_Calculator_Scientific", "attempt": 1, "problems": []}
+{"id": "470_Dates", "attempt": 1, "problems": []}
+{"id": "471_Mosquito_Repellent_Machine", "attempt": 1, "problems": []}
+{"id": "472_Electric_Kettle", "attempt": 1, "problems": ["turn 3: number 220 in the seller reply is not in any tool result or buyer message"]}
+{"id": "472_Electric_Kettle", "attempt": 2, "problems": []}
+{"id": "473_Shampoo", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই", "turn 6: fact not supported by any tool result: একদম sealed পাবেন", "turn 7: fact not supported by any tool result: Pack-এ batch number আর expiry দেওয়া থাকবে"]}
+{"id": "473_Shampoo", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই", "turn 6: fact not supported by any tool result: একদম sealed পাবেন", "turn 7: fact not supported by any tool result: Pack-এ batch number আর expiry দেওয়া থাকবে"]}
+{"id": "473_Shampoo", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই", "turn 6: fact not supported by any tool result: একদম sealed পাবেন", "turn 7: fact not supported by any tool result: Pack-এ batch number আর expiry দেওয়া থাকবে"]}
+{"id": "473_Shampoo", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: মুখে tape দিয়ে আলাদা packet-এ ভালো করে pack করে পাঠাই", "turn 6: fact not supported by any tool result: একদম sealed পাবেন", "turn 7: fact not supported by any tool result: Pack-এ batch number আর expiry দেওয়া থাকবে"]}
+{"id": "474_Peanut_Butter", "attempt": 1, "problems": []}
+{"id": "475_Water_Purifier", "attempt": 1, "problems": ["turn 2: check_availability is missing required argument 'quantity'"]}
+{"id": "475_Water_Purifier", "attempt": 2, "problems": []}
+{"id": "476_Calculator_Basic", "attempt": 1, "problems": ["turn 8: fact not supported by any tool result: ১০টার বেশি নিলে আলাদা দাম দিতে পারব"]}
+{"id": "476_Calculator_Basic", "attempt": 2, "problems": ["turn 8: fact not supported by any tool result: ১০টার বেশি নিলে আলাদা দাম দিতে পারব"]}
+{"id": "476_Calculator_Basic", "attempt": 3, "problems": ["turn 8: fact not supported by any tool result: ১০টার বেশি নিলে আলাদা দাম দিতে পারব"]}
+{"id": "476_Calculator_Basic", "salvaged_by_dropping": ["turn 8: fact not supported by any tool result: ১০টার বেশি নিলে আলাদা দাম দিতে পারব"]}
+{"id": "477_Mens_Shorts", "attempt": 1, "problems": []}
+{"id": "478_Fire_Extinguisher", "attempt": 1, "problems": []}
+{"id": "479_Action_Camera", "attempt": 1, "problems": ["turn 4: number 60 in the seller reply is not in any tool result or buyer message", "turn 4: number 70 in the seller reply is not in any tool result or buyer message", "turn 4: number 1080 in the seller reply is not in any tool result or buyer message"]}
+{"id": "479_Action_Camera", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "479_Action_Camera", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "479_Action_Camera", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "480_Digital_Alarm_Clock", "attempt": 1, "problems": ["turn 2: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি", "turn 10: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "480_Digital_Alarm_Clock", "attempt": 2, "problems": ["turn 2: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি", "turn 10: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "480_Digital_Alarm_Clock", "attempt": 3, "problems": ["turn 2: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি", "turn 10: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "480_Digital_Alarm_Clock", "salvaged_by_dropping": ["turn 2: fact not supported by any tool result: আমরা প্রায় ৪ বছর ধরে আছি", "turn 10: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "481_Baby_Wipes", "off_topic_dropped": [[2, "ধোয়া যাবে?", "জি, হালকা গরম পানি আর baby-safe soap দিয়ে ধুতে পারবেন।"]]}
+{"id": "481_Baby_Wipes", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: sealed box-এ পাবেন"]}
+{"id": "481_Baby_Wipes", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: sealed box-এ পাবেন"]}
+{"id": "481_Baby_Wipes", "attempt": 3, "problems": ["turn 4: fact not supported by any tool result: আমাদের নিজেদের তোলা ছবি পাঠাচ্ছি"]}
+{"id": "482_Pulse_Oximeter", "attempt": 1, "problems": ["turn 6: fact not supported by any tool result: sealed box-এ পাবেন"]}
+{"id": "482_Pulse_Oximeter", "attempt": 2, "problems": ["turn 6: fact not supported by any tool result: sealed box-এ পাবেন"]}
+{"id": "482_Pulse_Oximeter", "attempt": 3, "problems": ["turn 6: fact not supported by any tool result: sealed box-এ পাবেন"]}
+{"id": "482_Pulse_Oximeter", "salvaged_by_dropping": ["turn 6: fact not supported by any tool result: sealed box-এ পাবেন"]}
+{"id": "483_Bathroom_Mat", "attempt": 1, "problems": ["turn 8: fact not supported by any tool result: dryer-এ দিবেন না"]}
+{"id": "483_Bathroom_Mat", "attempt": 2, "problems": []}
+{"id": "484_Table_Clock", "attempt": 1, "problems": []}
+{"id": "485_Kids_Table_Chair_Set", "attempt": 1, "problems": ["turn 6: number 80 in the seller reply is not in any tool result or buyer message"]}
+{"id": "485_Kids_Table_Chair_Set", "attempt": 2, "problems": ["turn 4: fact not supported by any tool result: ৩ থেকে ৮ বছরের বাচ্চার জন্য এটা ভালো হবে।"]}
+{"id": "485_Kids_Table_Chair_Set", "attempt": 3, "problems": ["turn 4: fact not supported by any tool result: ৩ থেকে ৮ বছরের বাচ্চার জন্য এটা ভালো হবে।"]}
+{"id": "485_Kids_Table_Chair_Set", "salvaged_by_dropping": ["turn 4: fact not supported by any tool result: ৩ থেকে ৮ বছরের বাচ্চার জন্য এটা ভালো হবে।"]}
+{"id": "486_Coloring_Book_Set", "attempt": 1, "problems": ["turn 5: fact not supported by any tool result: রং পেন্সিলে ঘষলে ছিঁড়বে না"]}
+{"id": "486_Coloring_Book_Set", "attempt": 2, "problems": ["turn 5: fact not supported by any tool result: রং পেন্সিলে ঘষলে ছিঁড়বে না"]}
+{"id": "486_Coloring_Book_Set", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: রং পেন্সিলে ঘষলে ছিঁড়বে না"]}
+{"id": "486_Coloring_Book_Set", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: রং পেন্সিলে ঘষলে ছিঁড়বে না"]}
+{"id": "487_Feature_Phone", "attempt": 1, "problems": ["turn 7: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "487_Feature_Phone", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "487_Feature_Phone", "attempt": 3, "problems": ["turn 7: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "487_Feature_Phone", "salvaged_by_dropping": ["turn 7: fact not supported by any tool result: গত সপ্তাহেই মাল আসছে"]}
+{"id": "488_Tyre_Inflator", "attempt": 1, "problems": []}
+{"id": "489_Football_Boots", "attempt": 1, "problems": []}
+{"id": "490_Mattress", "attempt": 1, "problems": ["turn 7: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।"]}
+{"id": "490_Mattress", "attempt": 2, "problems": ["turn 7: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।"]}
+{"id": "490_Mattress", "attempt": 3, "problems": ["turn 7: fact not supported by any tool result: আজকে order দিলে কালকেই পাঠিয়ে দিব।"]}
+{"id": "491_Laundry_Basket", "attempt": 1, "problems": []}
+{"id": "492_Bookshelf", "attempt": 1, "problems": ["turn 5: number 30 in the seller reply is not in any tool result or buyer message"]}
+{"id": "492_Bookshelf", "attempt": 2, "problems": []}
+{"id": "493_Smart_TV_43_inch", "attempt": 1, "problems": []}
+{"id": "494_Fairy_Lights", "attempt": 1, "problems": ["turn 10: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "494_Fairy_Lights", "attempt": 2, "problems": ["turn 10: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "494_Fairy_Lights", "attempt": 3, "problems": ["turn 10: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "494_Fairy_Lights", "salvaged_by_dropping": ["turn 10: fact not supported by any tool result: Delivery man call দিয়ে সন্ধ্যায় আসবে"]}
+{"id": "495_Bicycle_Lock", "attempt": 1, "problems": []}
+{"id": "496_Swimming_Costume", "attempt": 1, "problems": []}
+{"id": "497_Scented_Candle", "off_topic_dropped": [[7, "পরিষ্কার কিভাবে করব?", "শুকনা নরম কাপড় দিয়ে মুছলেই হবে।"]]}
+{"id": "497_Scented_Candle", "attempt": 1, "problems": []}
+{"id": "498_Womens_Cardigan", "attempt": 1, "problems": []}
+{"id": "499_Quran_with_Translation", "attempt": 1, "problems": ["turn 1: fact not supported by any tool result: চশমা ছাড়াও পড়া যায়"]}
+{"id": "499_Quran_with_Translation", "attempt": 2, "problems": ["turn 1: fact not supported by any tool result: চশমা ছাড়াও পড়া যায়"]}
+{"id": "499_Quran_with_Translation", "attempt": 3, "problems": ["turn 5: fact not supported by any tool result: শক্ত পেপার দিয়ে ভালো করে pack করে পাঠাই"]}
+{"id": "499_Quran_with_Translation", "salvaged_by_dropping": ["turn 5: fact not supported by any tool result: শক্ত পেপার দিয়ে ভালো করে pack করে পাঠাই"]}
+{"id": "500_Pillow", "attempt": 1, "problems": []}
+{"id": "501_Rechargeable_Fan", "attempt": 1, "problems": ["turn 7: get_shop_policy result must be a JSON object", "turn 7: get_shop_policy result must be a JSON object", "turn 10: get_offers result must be a JSON object", "turn 10: get_delivery_quote result must be a JSON object", "turn 10: number 20 in the seller reply is not in any tool result or buyer message", "turn 10: number 50 in the seller reply is not in any tool result or buyer message", "turn 11: get_shop_policy result must be a JSON object"]}
+{"id": "501_Rechargeable_Fan", "attempt": 2, "problems": []}
+{"id": "502_Makeup_Brush_Set", "off_topic_dropped": [[3, "Expiry কবে?", "এই batch-এর expiry ২০২৮ সালের মার্চ পর্যন্ত, অনেক সময় আছে।"], [4, "আমার skin একটু sensitive. কোনো সমস্যা হবে?", "প্রথমবার লাগানোর আগে হাতের কব্জিতে একটু লাগিয়ে patch test করে নিয়েন। জ্বালা না করলে টেনশন ছাড়া use করতে পারেন।"]]}
+{"id": "502_Makeup_Brush_Set", "attempt": 1, "problems": []}
+{"id": "503_Hand_Sanitizer", "attempt": 1, "problems": []}
+{"id": "504_Emergency_Light", "attempt": 1, "problems": []}
+{"id": "505_Toilet_Cleaner", "attempt": 1, "problems": ["turn 1: number 20 in the seller reply is not in any tool result or buyer message", "turn 1: number 30 in the seller reply is not in any tool result or buyer message"]}
+{"id": "505_Toilet_Cleaner", "attempt": 2, "problems": []}
+{"id": "506_Fishing_Rod", "attempt": 1, "problems": []}
+{"id": "507_Webcam", "attempt": 1, "problems": []}
+{"id": "508_Ceiling_Light", "attempt": 1, "problems": ["turn 2: number 15 in the seller reply is not in any tool result or buyer message", "turn 2: number 20 in the seller reply is not in any tool result or buyer message"]}
+{"id": "508_Ceiling_Light", "attempt": 2, "problems": []}
+{"id": "509_Tea_Cup_Set", "attempt": 1, "problems": []}
+{"id": "510_Football", "attempt": 1, "problems": []}

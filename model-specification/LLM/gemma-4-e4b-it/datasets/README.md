@@ -21,3 +21,4 @@ Rules:
 |---|---|---|---|---|
 | `smoke-chat` | v1 | 16 | infrastructure smoke | `r-2905e70c`, `r-98940898` |
 | `toolfmt-synthetic` | v1 | 20 | tool-call format test | `r-9ee46006` |
+| `seller-ecommerce` | v1 | 1,282 | Sales Assistant style + tool calls (experiments A-D) | none yet |

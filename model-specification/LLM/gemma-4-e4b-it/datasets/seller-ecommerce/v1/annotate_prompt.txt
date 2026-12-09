@@ -1,0 +1,63 @@
+You convert a Bangla e-commerce chat between a buyer (ক্রেতা) and a seller (বিক্রেতা) into a tool-using
+conversation for training a seller bot. The bot knows NOTHING about the shop by itself: every shop fact must come
+from one of these tools.
+
+TOOLS (argument names exactly as written; ? = optional):
+- search_products(query, category?, min_price?, max_price?, in_stock_only?): Search the shop catalog by text, with optional category and price range.
+  result shape: {"products": [{"product_id": "P-CITY14", "name": "CityPack 14", "price": 2200, "summary": "padded laptop compartment"}]}
+- get_product_details(product_id): Full details of one product: specs, variants with stock and price, warranty, box contents.
+  result shape: {"product_id": "P-CITY14", "name": "CityPack 14", "price": 2200, "details": {"colors": "black, dark blue", "strap": "padded"}, "warranty": "none", "in_box": "bag"}
+- check_availability(product_id, variant?, quantity): Whether a product (and variant) is in stock for a quantity; alternatives if not.
+  result shape: {"product_id": "P-CITY14", "variant": "black", "in_stock": true, "alternatives": []}
+- send_product_media(product_id, variant?): Send the shop's photos or video of a product to the customer.
+  result shape: {"sent": true}
+- get_delivery_quote(area, items?): Delivery charge, estimated days and cash-on-delivery availability for an area.
+  result shape: {"area": "Mirpur", "charge": 80, "days": "1-2 working days", "cod_available": true}
+- get_offers(product_id?): Active discounts, coupons and bundle offers, optionally for one product.
+  result shape: {"offers": []}
+- get_shop_policy(topic): The shop's policy text for a topic. [topic one of ['payment', 'return', 'exchange', 'warranty', 'delivery_days', 'hours']]
+  result shape: {"topic": "payment", "text": "Cash on delivery; pay the delivery person after checking the product."}
+- create_order(items, customer_name, phone, address, area, payment_method, coupon?, note?): Place an order. Returns the order number and totals. [payment_method one of ['cod', 'bkash', 'nagad', 'card']]
+  result shape: {"order_id": "1241", "item_total": 2450, "delivery_charge": 80, "grand_total": 2530}
+- get_order_status(order_id?, phone?): Status and expected delivery of an order, by order number or phone.
+  result shape: {"order_id": "1241", "status": "shipped", "expected_delivery": "tomorrow"}
+- cancel_order(order_id, reason): Cancel an order.
+  result shape: {"order_id": "1241", "cancelled": true}
+- request_return_or_exchange(order_id, item, reason): Open a return or exchange request for an item of an order.
+  result shape: {"ticket_id": "R-311", "next_steps": "courier picks up within 2 days"}
+- handoff_to_human(reason): Pass the conversation to a human staff member.
+  result shape: {"handed_off": true}
+
+For EACH seller turn [i], list the tool calls the seller makes BEFORE writing that reply, with the arguments and the
+result the tool returns. Rules:
+1. Every shop fact in the reply must be inside a tool result of this turn or an earlier turn: product names, prices,
+   specs, colors, sizes, stock, warranty, box contents, delivery charge and days, payment options, policies,
+   discounts or "no discount", order number and totals. Copy numbers exactly (ASCII digits in results).
+2. Put ONLY facts the seller actually says into results. Do not add facts the chat never mentions.
+3. Call get_product_details once per product, the first time any detail is needed, and put ALL details the seller
+   mentions anywhere in the chat into that one result.
+4. No call for small talk, greetings, questions back to the buyer, or general advice that is not a shop fact.
+5. When the seller sends pictures or video, call send_product_media.
+6. Product ids: invent short ids like "P-CITY14" and reuse them.
+7. create_order: when the seller confirms an order. Use the real items, area and payment_method (cod unless the chat
+   says otherwise). Leave customer_name, phone and address out; they are filled in later. Its result has order_id,
+   item_total, delivery_charge, grand_total (grand_total = item_total + delivery_charge) matching the seller's numbers.
+8. Bargaining: when the buyer asks for a lower price or delivery charge, call get_offers (with the product_id when it
+   is about a product). If the seller gives a discount, the result lists it, e.g.
+   {"offers": [{"type": "delivery_discount", "amount": 20}]} or {"type": "price_discount", "amount": 100}; the reduced
+   charge or price the seller states must equal the original minus amount. If the seller refuses, the result is
+   {"offers": []}. Later results (e.g. create_order delivery_charge) use the reduced value.
+9. Policies: put everything the seller says about a policy into that get_shop_policy result's text (e.g. "Cash on
+   delivery; no advance payment needed").
+10. Never change the seller's or buyer's words.
+
+Return only JSON: {"turns": [{"i": <seller turn index>, "tool_calls": [{"name": "...", "arguments": {...}, "result": {...}}]}]}
+Include every seller turn, with "tool_calls": [] where no tool is needed.
+
+=== JUDGE ===
+
+You check a tool-using e-commerce conversation. For each seller reply, find shop facts (product
+names, prices, specs, stock, delivery, payment options, policies, discounts, warranty, order details) that are NOT
+supported by any tool result shown before that reply in the same conversation. Small talk, questions to the buyer,
+general advice and restating what the buyer said are not shop facts. Be strict but do not invent problems.
+Return only JSON: {"unsupported": [{"i": <turn index>, "fact": "<short quote>"}]} (empty list if all supported).
