@@ -126,10 +126,10 @@ const generating = (over: Partial<VideoState> = {}): VideoState =>
 const renderEl = (v: VideoState, t: TtsBatch, extra: Partial<Parameters<typeof PrepareProgress>[0]> = {}) =>
   render(<PrepareProgress video={v} steps={EL_PROGRESS_STEPS} tts={t} onRetry={noop} onStop={noop} onResume={noop} {...extra} />);
 
-test("ElevenLabs steps are Read sheet, Generate, Prepare, Scribe check and Bangla script", () => {
+test("ElevenLabs steps are Read file, Generate, Prepare, Scribe check and Bangla script", () => {
   renderEl(generating(), tts());
   const labels = screen.getAllByRole("listitem").map((li) => li.querySelector(".pipeline__label")?.textContent);
-  expect(labels).toEqual(["Read sheet", "Generate", "Prepare", "Scribe check", "Bangla script"]);
+  expect(labels).toEqual(["Read file", "Generate", "Prepare", "Scribe check", "Bangla script"]);
   expect(EL_PROGRESS_STEPS.map((s) => s.weight)).toEqual([5, 70, 5, 15, 5]);
 });
 

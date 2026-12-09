@@ -38,7 +38,7 @@ export function SheetImport({ datasetId, video, onUploaded, onStarted }: Props) 
   if (video.status === "awaiting_cut") return <PlanPanel datasetId={datasetId} video={video} onStarted={onStarted} />;
   return (
     <div className="import">
-      <p className="muted">Reading the sheet…</p>
+      <p className="muted">Reading the file…</p>
     </div>
   );
 }
@@ -76,7 +76,7 @@ function SheetUpload({ datasetId, onUploaded }: { datasetId: string; onUploaded:
 
   return (
     <div className="import sheet-import sheet-import--upload">
-      <h3 className="stage__title">Import a script sheet</h3>
+      <h3 className="stage__title">Import a script sheet or transcript</h3>
       <fieldset className="seg sheet-import__side">
         <legend>Side to generate</legend>
         <div className="seg__options">
@@ -89,12 +89,13 @@ function SheetUpload({ datasetId, onUploaded }: { datasetId: string; onUploaded:
             Customer
           </label>
         </div>
+        <p className="field__hint">Text files: every line is spoken</p>
       </fieldset>
       <div
         className={dragOver ? "dropzone dropzone--over" : "dropzone"}
         role="button"
         tabIndex={0}
-        aria-label="Drop a sheet file or click to choose one"
+        aria-label="Drop a sheet or transcript file, or click to choose one"
         aria-disabled={sent ? true : undefined}
         onClick={() => !sent && input.current?.click()}
         onKeyDown={(e) => {
@@ -112,12 +113,12 @@ function SheetUpload({ datasetId, onUploaded }: { datasetId: string; onUploaded:
       >
         <Icon name="upload" />
         <span>
-          Drop an .xlsx sheet, or <span className="dropzone__choose">choose one</span>
+          Drop an .xlsx sheet or a .txt transcript, or <span className="dropzone__choose">choose one</span>
         </span>
         <input
           ref={input}
           type="file"
-          accept=".xlsx"
+          accept=".xlsx,.txt"
           className="visually-hidden"
           aria-label="Choose a sheet"
           disabled={sent !== null}
@@ -145,6 +146,7 @@ function SheetUpload({ datasetId, onUploaded }: { datasetId: string; onUploaded:
 }
 
 function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: StudioVideo; onStarted: (videoId: string) => void }) {
+  const transcript = video.source === "transcript";
   const [plan, setPlan] = useState<SheetPlan | null>(null);
   const [sub, setSub] = useState<Subscription | null>(null);
   const [subDone, setSubDone] = useState(false);
@@ -294,9 +296,15 @@ function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: 
             {plan.pilot && (
               <>
                 <button type="button" className="btn" disabled={!canStart} onClick={() => void start(true)}>
-                  {`Generate pilot (${n(plan.pilot.chars)} credits)`}
+                  {transcript
+                    ? `Generate pilot (first ${plan.pilot.lines} lines, ${n(plan.pilot.chars)} credits)`
+                    : `Generate pilot (${n(plan.pilot.chars)} credits)`}
                 </button>
-                <p className="field__hint">{`The pilot generates the first sheet only (${plan.pilot.conv}, ${plan.pilot.lines} lines), so you can listen before spending the rest.`}</p>
+                <p className="field__hint">
+                  {transcript
+                    ? `The pilot generates the first ${plan.pilot.lines} lines only, so you can listen before spending the rest.`
+                    : `The pilot generates the first sheet only (${plan.pilot.conv}, ${plan.pilot.lines} lines), so you can listen before spending the rest.`}
+                </p>
               </>
             )}
           </div>
@@ -309,6 +317,7 @@ function PlanPanel({ datasetId, video, onStarted }: { datasetId: string; video: 
 /** A finished pilot: the rest of the sheet starts with the pilot's stability; the cap covers the rest of the sheet
  * (the parent's plan), up to the credits left. */
 function PilotDone({ datasetId, pilot, onStarted }: { datasetId: string; pilot: StudioVideo; onStarted: (videoId: string) => void }) {
+  const what = pilot.source === "transcript" ? "transcript" : "sheet";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const tts = pilot.tts!;
@@ -320,7 +329,7 @@ function PilotDone({ datasetId, pilot, onStarted }: { datasetId: string; pilot: 
       const [plan, sub] = await Promise.all([getPlan(datasetId, tts.parent!), getSubscription()]);
       const cap = Math.min(plan.chars, sub.remaining);
       if (cap < 1) {
-        setError(sub.remaining <= 0 ? "No credits left." : "Nothing left to generate in this sheet.");
+        setError(sub.remaining <= 0 ? "No credits left." : `Nothing left to generate in this ${what}.`);
         return;
       }
       const r = await startBatch(datasetId, tts.parent!, {
@@ -338,7 +347,7 @@ function PilotDone({ datasetId, pilot, onStarted }: { datasetId: string; pilot: 
 
   return (
     <div className="notice sheet-import__pilot">
-      <p>Pilot finished. Review its clips, then generate the rest of the sheet.</p>
+      <p>{`Pilot finished. Review its clips, then generate the rest of the ${what}.`}</p>
       <button type="button" className="btn btn--primary" disabled={busy} onClick={() => void generateAll()}>
         Generate all with these settings
       </button>

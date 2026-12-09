@@ -64,6 +64,20 @@ test("the chosen model and voice are submitted", async () => {
   );
 });
 
+test("Eleven v4 Turbo is a model choice", async () => {
+  vi.mocked(api.getVoices).mockResolvedValue(voices);
+  const onCreate = setup();
+  fireEvent.click(screen.getByLabelText("ElevenLabs voice"));
+  const voice = await screen.findByLabelText("Voice");
+  await waitFor(() => expect((voice as HTMLSelectElement).value).toBe("fake_lina"));
+  const model = screen.getByLabelText("Model") as HTMLSelectElement;
+  expect(Array.from(model.options).map((o) => [o.value, o.textContent])).toEqual([
+    ["eleven_v3", "Eleven v3"], ["eleven_v4", "Eleven v4"], ["eleven_v4_turbo", "Eleven v4 Turbo"]]);
+  fireEvent.change(model, { target: { value: "eleven_v4_turbo" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create dataset" }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ tts_model: "eleven_v4_turbo" })));
+});
+
 test("a voices error shows the key message and disables Create", async () => {
   vi.mocked(api.getVoices).mockRejectedValue(new api.ApiError(400, { detail: { error: "tts_key_missing", message: "x" } }));
   const onCreate = setup();

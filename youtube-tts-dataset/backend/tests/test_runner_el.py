@@ -687,3 +687,52 @@ def test_finish_paused_batch_reviews_what_exists(env):
     r.enqueue(ds)
     assert r.wait_idle(IDLE_S)
     assert [x["text"] for x in tts.calls] == [l1, l2, l3]
+
+
+# --- transcripts (.txt)
+def add_text_batch(store, settings, ds, vid, text: str, *, cap=100_000, title="s.txt"):
+    store.add_video(ds, vid, "", origin="elevenlabs", source="transcript", status="queued")
+    store.update_video(ds, vid, credit_cap=cap, title=title)
+    p = video_dir(settings.data_dir, ds, vid) / "transcript.txt"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+
+
+def test_parse_picks_transcript_parser(env):
+    store, bus, settings, make = env
+    ds = el_dataset(store)
+    a = line("ক", 6)
+    add_text_batch(store, settings, ds, "t1", f"{a[:-1]}\n\n{line('খ', 7)}\n")
+    tts = FakeTts()
+    run(make(Fakes(), tts), ds)
+    assert video(store, ds, "t1")["status"] == "done"
+    clips = by_idx(store, ds, "t1")
+    assert [(c["text_src"], c["conv"], c["turn"], c["context_prev"]) for c in clips] == [
+        (a, "s.txt", 1, None), (line("খ", 7), "s.txt", 3, None)]
+    assert [(c["text"], c["context"]) for c in tts.calls] == [(a, None), (line("খ", 7), None)]
+
+
+def test_second_transcript_skips_lines_already_generated(env):
+    store, bus, settings, make = env
+    ds = el_dataset(store)
+    a, b, c = line("ক", 6), line("খ", 7), line("গ", 8)
+    add_text_batch(store, settings, ds, "t1", f"{a}\n{b}\n")
+    tts = FakeTts()
+    r = make(Fakes(), tts)
+    run(r, ds)
+    add_text_batch(store, settings, ds, "t2", f"{b}\n{c}\n", cap=None, title="full.txt")
+    r.enqueue(ds)
+    assert r.wait_idle(IDLE_S)
+    assert [x["gen_state"] for x in by_idx(store, ds, "t2")] == ["skipped_dup", "pending"]
+
+
+def test_parse_bad_transcript_fails_with_its_message(env):
+    store, bus, settings, make = env
+    ds = el_dataset(store)
+    store.add_video(ds, "t1", "", origin="elevenlabs", source="transcript", status="queued")
+    p = video_dir(settings.data_dir, ds, "t1") / "transcript.txt"
+    p.parent.mkdir(parents=True)
+    p.write_bytes("এক।".encode("utf-16"))
+    run(make(Fakes(), FakeTts()), ds)
+    v = video(store, ds, "t1")
+    assert v["status"] == "failed" and "UTF-8" in v["error"]
