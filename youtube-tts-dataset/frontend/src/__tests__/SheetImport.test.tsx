@@ -190,3 +190,24 @@ test("no credits left says so and blocks generating", async () => {
   expect(await screen.findByText("No credits left.")).toBeTruthy();
   expect((screen.getByRole("button", { name: "Generate all (200 credits)" }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+test("the drop zone takes an .xlsx sheet or a .txt transcript", async () => {
+  render(<SheetImport datasetId="d1" video={null} onUploaded={() => {}} onStarted={() => {}} />);
+  expect(screen.getByText(/Drop an \.xlsx sheet or a \.txt transcript/)).toBeTruthy();
+  expect((screen.getByLabelText("Choose a sheet") as HTMLInputElement).accept).toBe(".xlsx,.txt");
+  expect(screen.getByText("Text files: every line is spoken")).toBeTruthy();
+  const f = new File(["এক।"], "s.txt");
+  choose(f);
+  await waitFor(() => expect(api.uploadSheet).toHaveBeenCalledWith("d1", f, "seller", expect.any(Function)));
+});
+
+test("a transcript's pilot is its first lines", async () => {
+  vi.mocked(api.getPlan).mockResolvedValue({
+    conversations: [{ conv: "s.txt", lines: 97, chars: 15472, dup: 0, cut: 0 }], lines: 97, chars: 15472,
+    pilot: { conv: "s.txt", lines: 10, chars: 640 },
+  });
+  vi.mocked(api.getSubscription).mockResolvedValue(sub(19617));
+  render(<SheetImport datasetId="d1" video={batch({ title: "s.txt", source: "transcript", tts: { ...batch().tts!, side: null } })} onUploaded={() => {}} onStarted={() => {}} />);
+  expect(await screen.findByRole("button", { name: "Generate pilot (first 10 lines, 640 credits)" })).toBeTruthy();
+  expect(screen.getByText(/The pilot generates the first 10 lines/).textContent).not.toMatch(/sheet/);
+});

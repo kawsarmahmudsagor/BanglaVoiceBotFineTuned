@@ -164,7 +164,8 @@ function uploadRaw(
 export const uploadStudioFile = (id: string, file: File, onProgress: (sent: number, total: number) => void) =>
   uploadRaw(`${ds(id)}/studio/upload?filename=${encodeURIComponent(file.name)}`, file, onProgress);
 
-/** Uploads a script sheet (.xlsx) for the speaker `side` to generate; a 409 carries the existing batch's `video_id`. */
+/** Uploads a script sheet (.xlsx; `side` = the speaker to generate) or a transcript (.txt; every line, `side` ignored);
+ * a 409 carries the existing batch's `video_id`. */
 export const uploadSheet = (
   id: string,
   file: File,

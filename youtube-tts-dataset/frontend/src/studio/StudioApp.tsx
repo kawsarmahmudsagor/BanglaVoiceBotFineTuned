@@ -327,7 +327,9 @@ export function StudioWorkspace({ dataset, datasets, onSelectDataset, onDatasetC
         <header className="stage__head">
           <h2 className="stage__title">{current.title || current.id}</h2>
           <span className="stage__meta muted">
-            {current.source === "sheet" ? (
+            {current.source === "transcript" ? (
+              `Transcript${current.tts?.pilot ? " · Pilot" : ""}`
+            ) : current.source === "sheet" ? (
               `Script sheet${current.tts?.side ? ` · ${current.tts.side === "seller" ? "Seller" : "Customer"}` : ""}${current.tts?.pilot ? " · Pilot" : ""}`
             ) : (
               <>

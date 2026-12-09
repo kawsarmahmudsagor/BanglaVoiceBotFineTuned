@@ -15,7 +15,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
   quality: "Quality checks",
   select: "Pick best text",
   punctuate: "Punctuate clips",
-  parse: "Read sheet",
+  parse: "Read file",
   generate: "Generate voice",
   prepare: "Prepare audio",
   check: "Check speech",
@@ -134,7 +134,7 @@ export function VideoRail({ rows, selected, liveById, reviewCounts, onSelect, on
                       onClick={() => onSelect(r.id)}
                     >
                       <span className="studio__title">
-                        {lines && <Icon name="sheet" size={14} />} {r.title || r.id}
+                        {lines && <Icon name={r.source === "transcript" ? "text" : "sheet"} size={14} />} {r.title || r.id}
                       </span>
                       <span className="studio__meta">
                         <span className={`pill pill--${r.status}`}>{sheets && r.status === "awaiting_cut" ? "Ready to generate" : STATUS_TEXT[r.status]}</span>

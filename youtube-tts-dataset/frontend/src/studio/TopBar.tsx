@@ -65,7 +65,8 @@ export interface NewDatasetBody {
   tts_model?: TtsModel;
 }
 
-const TTS_MODELS: TtsModel[] = ["eleven_v3", "eleven_v4"];
+const TTS_MODELS: TtsModel[] = ["eleven_v3", "eleven_v4", "eleven_v4_turbo"];
+const TTS_MODEL_LABEL: Record<TtsModel, string> = { eleven_v3: "Eleven v3", eleven_v4: "Eleven v4", eleven_v4_turbo: "Eleven v4 Turbo" };
 const KEY_HINT = "Set ELEVENLABS_TTS_KEY in youtube-tts-dataset/.env and restart.";
 const KEY_REJECTED = "ElevenLabs rejected the key. Check ELEVENLABS_TTS_KEY in youtube-tts-dataset/.env and restart.";
 
@@ -183,7 +184,7 @@ function NewDataset({ onCreate }: { onCreate: (body: NewDatasetBody) => Promise<
                 <select className="select" value={model} onChange={(e) => setModel(e.target.value as TtsModel)}>
                   {TTS_MODELS.map((m) => (
                     <option key={m} value={m}>
-                      {m}
+                      {TTS_MODEL_LABEL[m]}
                     </option>
                   ))}
                 </select>

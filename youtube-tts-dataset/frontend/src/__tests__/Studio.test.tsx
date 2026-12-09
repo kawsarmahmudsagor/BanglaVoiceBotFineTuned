@@ -571,3 +571,14 @@ test("the sheet rail adds a sheet through the import panel", async () => {
   expect(await screen.findByLabelText("Choose a sheet")).toBeTruthy();
   expect(screen.getByRole("radio", { name: "Customer" })).toBeTruthy();
 });
+
+test("a transcript batch is labelled Transcript with a text-file icon in the rail", async () => {
+  vi.mocked(api.listStudioVideos).mockResolvedValue([
+    sheet({ id: "t1", title: "sonya.txt", source: "transcript", status: "running", stages: { parse: true } as StudioVideo["stages"],
+      tts: { ...sheet().tts!, side: null } }),
+  ]);
+  const { container } = renderEl();
+  expect(await screen.findByRole("button", { name: "Stop" })).toBeTruthy();
+  expect(container.querySelector(".stage__meta")!.textContent).toBe("Transcript");
+  expect(container.querySelector('.studio__item svg[data-icon="text"]')).toBeTruthy();
+});
