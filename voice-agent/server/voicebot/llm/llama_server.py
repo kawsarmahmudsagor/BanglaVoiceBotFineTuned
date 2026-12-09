@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import atexit
 import logging
+import posixpath
 import shutil
 import socket
 import subprocess
@@ -14,6 +15,7 @@ from typing import Callable
 
 from voicebot.config import REPO_ROOT, Settings
 from voicebot.llm.base import LLMError
+from voicebot.llm.select import is_file_model
 
 log = logging.getLogger(__name__)
 LOG_TAIL_LINES = 30
@@ -59,11 +61,12 @@ def wait_for_health(base_url: str, timeout: float, *, status=http_status, sleep=
 
 
 class LlamaServer:
-    def __init__(self, settings: Settings, *, popen=subprocess.Popen, status=http_status, sleep=time.sleep,
+    def __init__(self, settings: Settings, *, model=None, popen=subprocess.Popen, status=http_status, sleep=time.sleep,
                  clock=time.monotonic, port_check=port_in_use,
                  log_path: Path = REPO_ROOT / "logs/llama-server.log", run=subprocess.run,
                  which=shutil.which, home: Path | None = None) -> None:
         self.settings = settings
+        self.model = model  # a catalog llm Entry; None: LLAMA_HF_REPO (no catalog)
         self._popen, self._status, self._sleep, self._clock = popen, status, sleep, clock
         self._run, self._which = run, which
         self._home = Path.home() if home is None else home
@@ -76,18 +79,30 @@ class LlamaServer:
     def docker(self) -> bool:
         return self.settings.llama_runtime == "docker"
 
+    def _model_args(self) -> tuple[list[str], list[str]]:
+        """(docker mounts, llama-server model args): -hf <repo:quant>, or -m <file> for a .gguf entry. In docker the
+        file's folder is mounted read-only at /models (a Linux path: posixpath, also when tests run on Windows)."""
+        m = self.model
+        if m is None or not is_file_model(m):
+            return [], ["-hf", m.model if m is not None else self.settings.llama_hf_repo, "--no-mmproj"]
+        if self.docker:
+            folder, name = posixpath.split(m.model.replace("\\", "/"))
+            return ["-v", f"{folder}:/models:ro"], ["-m", f"/models/{name}"]
+        return [], ["-m", m.model]
+
     def command(self) -> list[str]:
         s = self.settings
+        mounts, model = self._model_args()
         if self.docker:
             return ["docker", "run", "--rm", "--name", s.llama_container, "--gpus", "all",
                     "-p", f"127.0.0.1:{s.llama_port}:8080",
                     "-v", f"{self._home}/.cache/llama.cpp:/root/.cache/llama.cpp",
                     # Newer llama.cpp stores -hf downloads in the Hugging Face cache. Persist it (in a folder of
                     # its own: the container writes as root) so a --rm container does not re-download the GGUF.
-                    "-v", f"{self._home}/.cache/llama.cpp/hf:/root/.cache/huggingface", s.llama_image,
-                    "-hf", s.llama_hf_repo, "--no-mmproj", "--jinja", "-ngl", "99", "-np", "1",
+                    "-v", f"{self._home}/.cache/llama.cpp/hf:/root/.cache/huggingface", *mounts, s.llama_image,
+                    *model, "--jinja", "-ngl", "99", "-np", "1",
                     "-c", str(s.llama_ctx), "--host", "0.0.0.0", "--port", "8080"]
-        return [str(s.llama_server_path), "-hf", s.llama_hf_repo, "--no-mmproj", "--jinja",
+        return [str(s.llama_server_path), *model, "--jinja",
                 "-ngl", "99", "-np", "1", "-c", str(s.llama_ctx), "--host", s.llama_host, "--port", str(s.llama_port)]
 
     def start(self) -> None:
