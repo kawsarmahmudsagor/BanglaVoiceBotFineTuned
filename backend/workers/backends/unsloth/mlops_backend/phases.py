@@ -20,8 +20,7 @@ def _dispatch(phase: Phase) -> Handler:
         if info is None or info.family not in _FAMILY_MODULE:
             print(f"unsupported base_model '{cfg.base_model}' for backend {BACKEND}", file=sys.stderr)
             return 1
-        if not info.unsloth_compile:
-            os.environ["UNSLOTH_COMPILE_DISABLE"] = "1"  # read when unsloth is imported, so set it first
+        os.environ.update(dict(info.unsloth_env))  # before the family module imports unsloth
         # Family modules import torch/unsloth at call time only.
         try:
             mod = importlib.import_module(f".{_FAMILY_MODULE[info.family]}", __package__)
