@@ -49,7 +49,8 @@ Add a row for each new version and say what it changed.
 |---|---|---|---|---|
 | `smoke-chat` v1 | `smoke-llm-sft-1796798693@v1`, `efcf87eadc5fbc42` | 16 (12/2) | `r-2905e70c`, `r-98940898` | exposed G1-G3; pipeline works after fixes |
 | `toolfmt-synthetic` v1 | `g4-toolfmt-1796804411@v1`, `5019ccbd8d9bea89` | 20 (14/4) | `r-9ee46006` | tool-call format works end to end; found G4, G5 |
-| `seller-ecommerce` v1 | `seller-ecommerce@v1`, `d407ebb4d7928244` | 1,282 (1,219/25, test 38) | none yet | 472 of 500 conversations; Sales Assistant prompt; see its DATASET.md |
+| `seller-ecommerce` v1 | `seller-ecommerce@v1`, `d407ebb4d7928244` | 1,282 (1,219/25, test 38) | none (do not train) | 472 of 500 conversations; Sales Assistant prompt; **G11: dependent calls in one step** |
+| `seller-ecommerce` v2 | `seller-ecommerce@v2`, `b495f5fb2c472e75` | 1,282 (1,219/25, test 38) | none yet | v1 with dependent calls in later steps (G11 fixed); use this one |
 
 ## 3. Training settings
 
@@ -197,7 +198,25 @@ Experiments on the same held-out set, same steps and seed (2 seeds for the final
 - C: B + value shuffling + failure cases.
 - D: C + tool definitions varied across examples (tests renamed tools).
 
-Metrics: next-action accuracy per turn (right tool or none, argument accuracy), grounding (no number in a reply
+Implemented (G5 fix, `app/core/evaluation.py` `run_llm_tool_eval`, `app/core/toolcalls.py`): for eval rows with
+`tools`, every assistant message is a test point given the gold history (up to `hparams.eval.max_samples`, default
+200, spread evenly over the rows). Point the recipe's eval dataset at `seller-ecommerce@v2` split `test`.
+
+| Metric | Meaning |
+|---|---|
+| `tool/decision_acc` | called a tool when the gold did, answered in text when the gold did |
+| `tool/call_exact` | gold-call turns with the same tool names and the same arguments (no extra ones) |
+| `tool/name_f1` | tool-name overlap per gold-call turn |
+| `tool/arg_acc` | gold argument keys matched (numbers and Bangla digits normalized; free text such as `query` by word overlap >= 0.5) |
+| `tool/missed_call_rate` | gold-call turns answered in text (likely invented facts) |
+| `tool/false_call_rate` | gold-text turns where it called a tool |
+| `tool/parse_error_rate` | malformed tool-call output |
+| `tool/ungrounded_number_rate` | text replies with a number > 10 not in the conversation (buyer text, tool results), not a multiple, sum of 2-3 or difference of them |
+| `bangla_script_share`, `markdown_rate`, `emoji_rate`, `avg_reply_chars` | style, on text replies only |
+
+Base-model metrics use the same code (`base/` prefix); the baseline cache key has `eval_version: 2`.
+
+Planned metrics still to build: next-action accuracy per turn (right tool or none, argument accuracy), grounding (no number in a reply
 missing from tool results), unavailable-product handling, style (blind A/B by the user, plus an LLM judge), then
 simulated whole conversations (order completion).
 
@@ -246,11 +265,14 @@ Each entry: symptom, cause, fix, where, and how to check it.
 - **Check:** `POST /apply-template` with a tool conversation must not end with `<|channel>thought`; replies carry no
   `reasoning_content`.
 
-### G5. The platform eval does not pass tool definitions (open)
+### G5. The platform eval does not pass tool definitions (fixed)
 
 - **Cause:** `_make_generate` in `llm.py` calls `apply_chat_template(prompt, ...)` without `tools`, so eval prompts
   differ from training prompts for tool rows.
-- **Fix:** pass the row's `tools`; add tool-call metrics (section 7). Planned with the tool-call eval work.
+- **Fix (2026-12-09, branch `feat/tool-eval`):** `_make_generate` returns `generate_raw(prompt, tools)`, which passes
+  `tools`, sets `enable_thinking=False`, keeps special tokens so calls can be parsed, and stops at `<turn|>` or
+  `<|tool_response>` (both are in Gemma 4's `eos_token_id` [1, 106, 50] anyway). Eval rows with `tools` go to
+  `run_llm_tool_eval` (section 7 metrics). The eval also strips `<|channel>...<channel|>` thoughts from text replies.
 
 ### G6. The voice agent's speech filter strips `<think>` but not Gemma's thought channel (open)
 
@@ -280,6 +302,18 @@ Each entry: symptom, cause, fix, where, and how to check it.
 
 - Dataset refs need `name@vN`, and the 16-row fixture needs a 70/15/15 split so val is not empty (main `26a75f1`).
   The audio fixture builder still needs numpy in the backend venv on the VM; for an LLM-only smoke, skip it.
+
+### G11. `seller-ecommerce` v1 calls a tool with an ID it has not seen yet (fixed in v2)
+
+- **Symptom:** in 1,237 of 1,282 v1 rows an exchange's calls are all in one step, e.g.
+  `search_products{query: backpack}` and `get_product_details{product_id: P-CITY14}` together, although P-CITY14
+  only appears in the search result. Training on it teaches the model to invent product IDs.
+- **Cause:** `sellerds` rendered all calls of an exchange as one assistant message with parallel `tool_calls`.
+- **Fix (2026-12-09):** a call whose arguments use a value first seen in an earlier call's result goes in a later
+  step (assistant tool_calls -> tool results -> next tool_calls). Gemma 4 renders the steps inside one model turn
+  (`<|tool_call>...<|tool_response>...<tool_response|><|tool_call>...`); the chat prep stays prefix-stable and labels
+  each step. `sellerds restage` made v2 from v1 without re-annotation; token counts are unchanged.
+- **Check:** in v2 every `get_product_details` product_id appears earlier in the conversation.
 
 ## 9. Production checklist
 

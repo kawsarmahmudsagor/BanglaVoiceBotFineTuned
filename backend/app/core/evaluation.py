@@ -17,6 +17,7 @@ from app.core.contract import (
 )
 from app.core.metrics import bangla_script_share, cer, has_emoji, has_markdown, sample_wer, wer
 from app.core.text import bn_normalize
+from app.core.toolcalls import clean_text, context_numbers, match_calls, parse_output, ungrounded_numbers
 
 if TYPE_CHECKING:
     import numpy as np
@@ -31,8 +32,113 @@ def _mean(xs: list[float]) -> float:
     return sum(xs) / len(xs) if xs else 0.0
 
 
+def _reply_metrics(replies: list[str]) -> dict[str, float]:
+    return {"bangla_script_share": _mean([bangla_script_share(r) for r in replies]),
+            "markdown_rate": _mean([1.0 if has_markdown(r) else 0.0 for r in replies]),
+            "emoji_rate": _mean([1.0 if has_emoji(r) else 0.0 for r in replies]),
+            "avg_reply_chars": _mean([float(len(r)) for r in replies])}
+
+
+def _gold_calls(msg: dict) -> list[dict]:
+    out = []
+    for tc in msg.get("tool_calls") or []:
+        fn = tc.get("function") or {}
+        args = fn.get("arguments") or {}
+        if isinstance(args, str):
+            args = json.loads(args) if args.strip() else {}
+        out.append({"name": fn.get("name"), "arguments": args})
+    return out
+
+
+def _show_calls(calls: list[dict]) -> str:
+    return "\n".join(f"{c['name']}({json.dumps(c['arguments'], ensure_ascii=False, sort_keys=True)})" for c in calls)
+
+
+def _spread(items: list, cap: int) -> list:
+    """At most `cap` items, evenly spaced (keeps every conversation represented)."""
+    if len(items) <= cap:
+        return items
+    return [items[(i * len(items)) // cap] for i in range(cap)]
+
+
+def run_llm_tool_eval(rd: RunDir, rep: "Reporter", rows: list[dict],
+                      generate_raw: Callable[[list[dict], list[dict]], str], *,
+                      loss: float | None, prefix: str = "", max_samples: int = 200) -> dict[str, float]:
+    """Turn-level eval for rows with `tools`: every assistant message is a test point, given the gold history.
+    Gold tool-call message -> the model must call the same tools with the same arguments; gold text -> the model
+    must answer in text, and every number it says must come from the conversation (tool results, buyer text)."""
+    if prefix == "":
+        reset_eval_samples(rd)
+    points = [(row, i) for row in rows for i, m in enumerate(row["messages"]) if m.get("role") == "assistant"]
+    points = _spread(points, max_samples)
+    n_call = n_text = 0
+    decision_ok = false_calls = missed = parse_err = 0
+    f1s: list[float] = []
+    keys_total = keys_ok = exact = 0
+    ungrounded = 0
+    replies: list[str] = []
+    for k, (row, i) in enumerate(points, 1):
+        msgs = row["messages"]
+        gold = msgs[i]
+        raw = generate_raw(msgs[:i], row["tools"])
+        calls, text, err = parse_output(raw)
+        parse_err += err
+        gcalls = _gold_calls(gold)
+        rec: dict = {"sample_id": row.get("sample_id"), "turn": i, "prompt": msgs[max(0, i - 6):i],
+                     "reference": _show_calls(gcalls) if gcalls else (gold.get("content") or ""),
+                     "reply": _show_calls(calls) if calls else text}
+        if gcalls:
+            n_call += 1
+            if calls:
+                decision_ok += 1
+                mc = match_calls(gcalls, calls)
+                f1s.append(mc["name_f1"])
+                keys_total += mc["keys_total"]
+                keys_ok += mc["keys_ok"]
+                exact += mc["calls_exact"]
+                rec["calls_exact"] = mc["calls_exact"]
+            else:
+                missed += 1
+                f1s.append(0.0)
+                rec["calls_exact"] = False
+        else:
+            n_text += 1
+            if calls:
+                false_calls += 1
+            else:
+                decision_ok += 1
+                replies.append(text)
+                bad = ungrounded_numbers(text, context_numbers(msgs[:i]))
+                ungrounded += bool(bad)
+                if bad:
+                    rec["ungrounded_numbers"] = bad
+        if prefix == "":
+            append_eval_sample(rd, rec)
+        rep.status(Phase.eval, step=k, total_steps=len(points))
+    m: dict[str, float] = {}
+    if loss is not None:
+        m["eval_loss"] = loss
+        m["perplexity"] = math.exp(loss)
+    total = n_call + n_text
+    m["tool/test_points"] = float(total)
+    m["tool/decision_acc"] = decision_ok / total if total else 0.0
+    m["tool/call_exact"] = exact / n_call if n_call else 0.0
+    m["tool/name_f1"] = _mean(f1s)
+    m["tool/arg_acc"] = keys_ok / keys_total if keys_total else 0.0
+    m["tool/missed_call_rate"] = missed / n_call if n_call else 0.0
+    m["tool/false_call_rate"] = false_calls / n_text if n_text else 0.0
+    m["tool/parse_error_rate"] = parse_err / total if total else 0.0
+    m["tool/ungrounded_number_rate"] = ungrounded / len(replies) if replies else 0.0
+    m.update(_reply_metrics(replies))
+    return {prefix + k: v for k, v in m.items()}
+
+
 def run_llm_eval(rd: RunDir, rep: "Reporter", rows: list[dict], generate: Callable[[list[dict]], str], *,
-                 loss: float | None, prefix: str = "", max_samples: int = 200) -> dict[str, float]:
+                 loss: float | None, prefix: str = "", max_samples: int = 200,
+                 generate_raw: Callable[[list[dict], list[dict]], str] | None = None) -> dict[str, float]:
+    if generate_raw is not None and any(r.get("tools") for r in rows):
+        return run_llm_tool_eval(rd, rep, [r for r in rows if r.get("tools")], generate_raw,
+                                 loss=loss, prefix=prefix, max_samples=max_samples)
     if prefix == "":
         reset_eval_samples(rd)
     items = []
@@ -55,10 +161,7 @@ def run_llm_eval(rd: RunDir, rep: "Reporter", rows: list[dict], generate: Callab
     if loss is not None:
         m["eval_loss"] = loss
         m["perplexity"] = math.exp(loss)
-    m["bangla_script_share"] = _mean([bangla_script_share(r) for r in replies])
-    m["markdown_rate"] = _mean([1.0 if has_markdown(r) else 0.0 for r in replies])
-    m["emoji_rate"] = _mean([1.0 if has_emoji(r) else 0.0 for r in replies])
-    m["avg_reply_chars"] = _mean([float(len(r)) for r in replies])
+    m.update(_reply_metrics(replies))
     return {prefix + k: v for k, v in m.items()}
 
 

@@ -5,7 +5,7 @@ import pytest
 from app.core.contract import DatasetRef, RunConfig, RunDir, read_eval_results, read_eval_samples
 from app.core.backend_kit import Reporter
 from app.core.evaluation import (
-    baseline_metrics, merge_results, run_asr_eval, run_llm_eval, run_tts_eval,
+    baseline_metrics, merge_results, run_asr_eval, run_llm_eval, run_llm_tool_eval, run_tts_eval,
 )
 
 
@@ -148,3 +148,54 @@ def test_asr_eval_caps_at_2000_when_max_samples_unset(rd, rep, monkeypatch):
     seen.clear()
     run_asr_eval(rd, rep, rows, lambda p: (seen.extend(p), ["x"] * len(p))[1], prefix="base/", max_samples=5)
     assert len(seen) == 5  # an explicit eval.max_samples still wins
+
+
+def _tool_row():
+    tc = {"id": "c1", "type": "function", "function": {"name": "get_delivery_quote", "arguments": {"area": "Mirpur"}}}
+    return {"sample_id": "t", "tools": [{"type": "function", "function": {"name": "get_delivery_quote"}}],
+            "messages": [{"role": "system", "content": "s"}, {"role": "user", "content": "Mirpur-এ কত?"},
+                         {"role": "assistant", "content": None, "tool_calls": [tc]},
+                         {"role": "tool", "tool_call_id": "c1", "name": "get_delivery_quote", "content": '{"charge": 60}'},
+                         {"role": "assistant", "content": "৬০ টাকা।"}]}
+
+
+Q = '<|"|>'
+
+
+def test_tool_eval_perfect_model(rd, rep):
+    def gen(msgs, tools):
+        assert tools
+        if msgs[-1]["role"] == "user":
+            return f"<|tool_call>call:get_delivery_quote{{area:{Q}Mirpur{Q}}}<tool_call|><|tool_response>"
+        return "Mirpur-এ ৬০ টাকা।<turn|>"
+    m = run_llm_eval(rd, rep, [_tool_row()], lambda msgs: "unused", loss=None, generate_raw=gen)
+    assert m["tool/test_points"] == 2 and m["tool/decision_acc"] == 1.0 and m["tool/call_exact"] == 1.0
+    assert m["tool/arg_acc"] == 1.0 and m["tool/ungrounded_number_rate"] == 0.0
+    s = read_eval_samples(rd, 0, 10)[0]
+    assert s[0]["reference"] == 'get_delivery_quote({"area": "Mirpur"})' and s[0]["calls_exact"] is True
+
+
+def test_tool_eval_counts_mistakes(rd, rep):
+    def gen(msgs, tools):
+        if msgs[-1]["role"] == "user":
+            return "৮০ টাকা লাগবে।"            # answered without calling the tool
+        return f"<|tool_call>call:get_offers{{}}<tool_call|>"  # called a tool where text was expected
+    m = run_llm_tool_eval(rd, rep, [_tool_row()], gen, loss=0.1)
+    assert m["tool/decision_acc"] == 0.0 and m["tool/missed_call_rate"] == 1.0 and m["tool/false_call_rate"] == 1.0
+    assert m["eval_loss"] == 0.1
+
+
+def test_tool_eval_flags_invented_price(rd, rep):
+    def gen(msgs, tools):
+        if msgs[-1]["role"] == "user":
+            return f"<|tool_call>call:get_delivery_quote{{area:{Q}Mirpur{Q}}}<tool_call|>"
+        return "৯০ টাকা।"
+    m = run_llm_tool_eval(rd, rep, [_tool_row()], gen, loss=None)
+    assert m["tool/ungrounded_number_rate"] == 1.0
+    assert read_eval_samples(rd, 0, 10)[0][1]["ungrounded_numbers"] == [90.0]
+
+
+def test_rows_without_tools_keep_text_eval(rd, rep):
+    rows = [{"sample_id": "a", "messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]}]
+    m = run_llm_eval(rd, rep, rows, lambda msgs: "ok", loss=None, generate_raw=lambda m, t: 1 / 0)
+    assert "tool/decision_acc" not in m and m["avg_reply_chars"] == 2.0

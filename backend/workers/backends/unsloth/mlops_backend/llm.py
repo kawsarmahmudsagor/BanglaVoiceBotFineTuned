@@ -22,6 +22,8 @@ from .prepare.chat import prepare_llm as prepare  # noqa: F401
 
 BACKEND = "unsloth"
 TARGET_MODULES = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+# Generation ends at the end of a turn, or after a tool call (the tool result comes from outside).
+STOP_STRINGS = ("<turn|>", "<|tool_response>", "</tool_call>", "<|im_end|>")
 InitPlan = Literal["base", "attach_adapter", "merge_adapter", "full_weights", "full_then_adapter"]
 
 
@@ -180,22 +182,35 @@ def _make_generate(model, tok):
 
     FastLanguageModel.for_inference(model)
 
-    def generate(prompt: list[dict]) -> str:
-        enc = tok.apply_chat_template(prompt, add_generation_prompt=True, tokenize=True,
-                                      return_tensors="pt", return_dict=True).to(model.device)
-        out = model.generate(**enc, max_new_tokens=512, do_sample=False)
-        return tok.decode(out[0][enc["input_ids"].shape[1]:], skip_special_tokens=True)
+    text_tok = _text_tokenizer(tok)
 
-    return generate
+    def _run(prompt: list[dict], tools: list[dict] | None, skip_special: bool) -> str:
+        kw = {"tools": tools} if tools else {}
+        enc = tok.apply_chat_template(prompt, add_generation_prompt=True, tokenize=True, enable_thinking=False,
+                                      return_tensors="pt", return_dict=True, **kw).to(model.device)
+        out = model.generate(**enc, max_new_tokens=512, do_sample=False,
+                             stop_strings=list(STOP_STRINGS), tokenizer=text_tok)
+        return text_tok.decode(out[0][enc["input_ids"].shape[1]:], skip_special_tokens=skip_special)
+
+    def generate(prompt: list[dict]) -> str:
+        return _run(prompt, None, True)
+
+    def generate_raw(prompt: list[dict], tools: list[dict]) -> str:
+        """Special tokens kept, so tool calls can be parsed (Gemma 4 <|tool_call>, Hermes <tool_call>)."""
+        return _run(prompt, tools, False)
+
+    return generate, generate_raw
 
 
 def _eval_one(model, tok, rd, cfg, rep, rows, *, prefix: str, max_samples: int) -> dict[str, float]:
     loss = _eval_loss(model, tok, rd, cfg)
-    return run_llm_eval(rd, rep, rows, _make_generate(model, tok), loss=loss, prefix=prefix, max_samples=max_samples)
+    generate, generate_raw = _make_generate(model, tok)
+    return run_llm_eval(rd, rep, rows, generate, loss=loss, prefix=prefix, max_samples=max_samples,
+                        generate_raw=generate_raw)
 
 
 def _baseline_eval_key(cfg: RunConfig, max_samples: int, max_seq_len: int) -> dict:
-    key: dict = {"max_samples": max_samples, "max_seq_len": max_seq_len,
+    key: dict = {"eval_version": 2, "max_samples": max_samples, "max_seq_len": max_seq_len,
                  "load_in_4bit": _method(cfg) == "qlora"}
     if cfg.init_from is not None:
         key["init"] = [cfg.init_from.source_run, cfg.init_from.checkpoint]
