@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 from app.core.backend_kit.audio_refs import probed_rows, progress_ticker
 from app.core.prepare import BuildResult, PrepareError, PrepSpec, Skip, empty_split_error
 from app.core.text import BN_NORMALIZE_VERSION, bn_normalize
-from app.core.tts_refs import DEFAULT_SPEAKER, pick_reference
+from app.core.tts_refs import DEFAULT_SPEAKER, pick_reference, speaker_pace, write_pace
 
 SAMPLE_RATE = 24000
 MAX_SECONDS = 30
@@ -90,7 +90,7 @@ def f5_text(text: str) -> str:
 
 
 def f5_spec(cfg, base_vocab_sha16: str) -> PrepSpec:
-    return PrepSpec(family="f5-arrow", version=3, params={  # 3: 6-12 s reference with a pause
+    return PrepSpec(family="f5-arrow", version=4, params={  # 3: 6-12 s reference with a pause; 4: refs/*.pace.json
         "base_model": cfg.base_model,
         "sample_rate": SAMPLE_RATE,
         "bn_normalize_version": BN_NORMALIZE_VERSION,
@@ -137,15 +137,24 @@ def _write_split(out: Path, split: str, recs: list[dict]) -> None:
 
 
 def _write_refs(out: Path, recs: list[dict], load: Callable) -> None:
-    from app.core.backend_kit.audio import trailing_silence_s, write_wav
+    """refs/<speaker>.wav|txt, plus refs/<speaker>.pace.json: the speaker's real pace over all their clips, which
+    the playground's F5 worker turns into a speed for whatever reference it is given."""
+    from app.core.backend_kit.audio import trailing_silence_s, voiced_seconds, write_wav
 
     def tail(r: dict) -> float:
         return trailing_silence_s(load(r["audio_path"], SAMPLE_RATE), SAMPLE_RATE)
 
+    def voiced(r: dict) -> float:
+        return voiced_seconds(load(r["audio_path"], SAMPLE_RATE), SAMPLE_RATE)
+
+    paces = speaker_pace(recs, voiced)
     for spk, r in pick_reference(recs, tail_s=tail).items():
         name = _safe(spk)
-        write_wav(out / "refs" / f"{name}.wav", load(r["audio_path"], SAMPLE_RATE), SAMPLE_RATE)
+        wav = out / "refs" / f"{name}.wav"
+        write_wav(wav, load(r["audio_path"], SAMPLE_RATE), SAMPLE_RATE)
         (out / "refs" / f"{name}.txt").write_text(r["text"], encoding="utf-8")
+        if spk in paces:
+            write_pace(wav, spk, paces[spk])
 
 
 def build_f5(base_vocab: list[str], rep=None, probe: Callable | None = None,

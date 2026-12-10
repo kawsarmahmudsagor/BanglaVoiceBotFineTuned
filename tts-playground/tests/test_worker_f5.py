@@ -96,3 +96,38 @@ def test_speak_sentence_trims_the_lead():
     lead_then_speech = np.concatenate([np.zeros(700, dtype=np.float32), np.ones(100, dtype=np.float32)])
     speak_sentence("আপনি কেমন আছেন, আমি ভালো আছি।", lambda t: lead_then_speech, 1000, chunks.append)
     assert len(chunks) == 1 and len(chunks[0]) == int(EDGE_KEEP_S * 1000) + 100 + int(END_PAUSE_S * 1000)
+
+
+
+def _ref(tmp_path, seconds, sr=1000):
+    import numpy as np
+    import soundfile as sf
+
+    p = tmp_path / "ref.wav"
+    sf.write(str(p), np.zeros(int(seconds * sr), dtype="float32"), sr)
+    return str(p)
+
+
+def test_pace_speed_matches_the_speakers_real_pace(tmp_path):
+    from worker_f5 import pace_speed
+
+    ref = _ref(tmp_path, 2.0)  # 100 bytes in 2 s = 50 bytes/s
+    assert pace_speed(ref, "a" * 100, 45.0) == pytest.approx(0.9)
+    assert pace_speed(ref, "a" * 100, 50.0) == pytest.approx(1.0)
+
+
+def test_pace_speed_without_a_target_or_reference_keeps_the_old_default(tmp_path):
+    from worker_f5 import PACE_SPEED, pace_speed
+
+    ref = _ref(tmp_path, 2.0)
+    assert pace_speed(ref, "a" * 100, None) == PACE_SPEED
+    assert pace_speed(str(tmp_path / "missing.wav"), "a" * 100, 45.0) == PACE_SPEED
+    assert pace_speed(ref, "", 45.0) == PACE_SPEED
+
+
+def test_pace_speed_is_clamped(tmp_path):
+    from worker_f5 import SPEED_RANGE, pace_speed
+
+    ref = _ref(tmp_path, 2.0)
+    assert pace_speed(ref, "a" * 100, 5.0) == SPEED_RANGE[0]
+    assert pace_speed(ref, "a" * 100, 500.0) == SPEED_RANGE[1]
