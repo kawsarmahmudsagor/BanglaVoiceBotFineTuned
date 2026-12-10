@@ -22,8 +22,9 @@ trl 1.15.0, torch 2.7.1+cu128, llama.cpp image `ghcr.io/ggml-org/llama.cpp:serve
 |---|---|
 | Training backbone (LoRA train, eval, merged + GGUF export, warm start) | **Works.** Main `3669ccd`, smoke runs `r-2905e70c` and `r-98940898` |
 | Tool-call format: platform prep, HF generate, llama-server `--jinja` | **Works.** Format test run `r-9ee46006` (section 5) |
-| Seller-style e-commerce dataset | **Built**: `seller-ecommerce@v1` (section 2a, 6) |
-| Tool-call evaluation in the platform | Not built (G5) |
+| Seller-style e-commerce dataset | **Built**: `seller-ecommerce@v2` (section 2a, 6) |
+| Tool-call evaluation in the platform | **Works** (G5 fixed; section 7) |
+| Experiment B (style + tool calls) | **First run done**: `r-48218d8d`, call_exact 0.90 vs base 0.05; overfits after ~1 epoch (G12) |
 | Voice agent serving a fine-tuned Gemma 4 | Not done (G4, G6, G7) |
 
 ## 2. Runs
@@ -33,6 +34,29 @@ trl 1.15.0, torch 2.7.1+cu128, llama.cpp image `ghcr.io/ggml-org/llama.cpp:serve
 | `r-2905e70c` | infrastructure smoke | `smoke-chat` v1 | LoRA r16/a32, lr 1e-5, 20 steps, max_seq_len 512 | eval loss 4.70 vs base 4.87; merged 16.0 GB, Q4_K_M GGUF 5.34 GB |
 | `r-98940898` | warm start from `r-2905e70c` | same | same | eval loss 4.08 vs parent 4.70 |
 | `r-9ee46006` | tool-call format test | `toolfmt-synthetic` v1 | LoRA r16/a32, lr 2e-4, 40 steps, max_seq_len 2048 | eval loss 0.047 vs base 2.28 (overfit on purpose); correct tool calls in HF and llama-server |
+| `r-28af04b6` | eval check (cancelled in the baseline pass) | `seller-ecommerce` v2 | as below, 100 steps | tuned only: 73/80 gold-call turns exact |
+| `r-48218d8d` | Experiment B, first full run | `seller-ecommerce` v2, eval = its `test` (200 points) | LoRA r16/a32, lr 2e-4, 2 epochs = 306 steps, batch 2 x accum 4, max_seq_len 4096; 31 min train, 68 min total | see below; Q4_K_M GGUF 5.34 GB |
+
+`r-48218d8d` vs untuned base (same 200 test points):
+
+| Metric | Tuned | Base |
+|---|---|---|
+| eval_loss (test) | 0.320 | 2.384 |
+| tool/decision_acc | 0.965 | 0.700 |
+| tool/call_exact | 0.900 | 0.050 |
+| tool/name_f1 | 0.950 | 0.250 |
+| tool/arg_acc | 0.974 | 0.942 (on its few calls) |
+| tool/missed_call_rate | 0.050 | 0.750 |
+| tool/false_call_rate | 0.025 | 0.000 |
+| tool/ungrounded_number_rate | 0.000 | 0.000 (see G13) |
+| avg_reply_chars | 60 | 88 |
+| markdown / emoji | 0 / 0 | 0.008 / 0.008 |
+
+Of the 8 non-exact call turns: 3 are close search wording (kitten food vs cat food, doorbell vs calling bell, "moshari"),
+1 is return vs exchange, 2 asked the budget first instead of searching (the source does both: 726 train rows ask first,
+493 search first), and 2 are real misses: "আমাদের নিজেদের তোলা ছবি" without calling send_product_media, and the
+invented "আমরা প্রায় ৪ বছর ধরে আছি" instead of get_shop_policy (that line is in 88 train rows, G14). The 3 false calls are
+defensible: check_availability when the buyer picks a colour (2), search instead of asking the budget (1).
 
 Failed runs kept on the VM for reference: `r-9c42e324` (G1), `r-eead2f0f` (G2), `r-7c70cce2` (G3).
 
@@ -314,6 +338,25 @@ Each entry: symptom, cause, fix, where, and how to check it.
   (`<|tool_call>...<|tool_response>...<tool_response|><|tool_call>...`); the chat prep stays prefix-stable and labels
   each step. `sellerds restage` made v2 from v1 without re-annotation; token counts are unchanged.
 - **Check:** in v2 every `get_product_details` product_id appears earlier in the conversation.
+
+### G12. Experiment B overfits after about one epoch (open)
+
+- **Symptom:** `r-48218d8d` val loss is lowest at step 100 (0.238) and rises to 0.365 at step 306 while train loss
+  falls to 0.03. The run keeps the last checkpoint.
+- **Cause:** 1,219 rows that repeat a small set of stock lines (58% of test replies appear verbatim in train), lr 2e-4.
+- **Fix to try:** 1 epoch (~150 steps) or lr 1e-4, or keep the best-val checkpoint. Compare on the same eval.
+
+### G13. `tool/ungrounded_number_rate` ignores text answers on turns that needed a tool (open)
+
+- **Cause:** numbers are only checked on gold-text turns. When a model answers in text where it should have called a
+  tool (base model: 75% of those turns), any price it gives is invented, but it is not counted.
+- **Fix:** check numbers on every text reply and report `missed_call_with_number_rate`.
+
+### G14. Unsupported shop facts survived annotation (open, data)
+
+- **Symptom:** "আমরা প্রায় ৪ বছর ধরে আছি" (we've been around ~4 years) is in 88 train rows; the model says it on test.
+- **Fix:** add a shop-info topic to `get_shop_policy` (about: years in business, outlets, own photos) so such facts come
+  from a tool, or drop the lines; make v3.
 
 ## 9. Production checklist
 

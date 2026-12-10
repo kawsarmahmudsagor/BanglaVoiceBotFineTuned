@@ -22,4 +22,4 @@ Rules:
 | `smoke-chat` | v1 | 16 | infrastructure smoke | `r-2905e70c`, `r-98940898` |
 | `toolfmt-synthetic` | v1 | 20 | tool-call format test | `r-9ee46006` |
 | `seller-ecommerce` | v1 | 1,282 | Sales Assistant style + tool calls; superseded (G11) | none |
-| `seller-ecommerce` | v2 | 1,282 | v1 with dependent calls in later steps (experiments A-D) | none yet |
+| `seller-ecommerce` | v2 | 1,282 | v1 with dependent calls in later steps (experiments A-D) | `r-28af04b6`, `r-48218d8d` |

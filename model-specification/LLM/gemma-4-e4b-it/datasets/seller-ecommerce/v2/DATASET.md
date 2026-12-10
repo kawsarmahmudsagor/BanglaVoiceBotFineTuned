@@ -8,4 +8,4 @@
 - **Prep check:** all rows pass the Gemma 4 chat prep, none skipped; 1,906-2,567 tokens (mean 2,177), same as v1.
 - **Files:** `data.jsonl` (as ingested); the other files are copied from v1 (`style_only.jsonl` has no tool calls, so
   it is the same; `review.md` shows v1's one-step layout).
-- **Runs:** none yet. Use this version, not v1, for every tool-calling experiment.
+- **Runs:** `r-28af04b6` (check, cancelled), `r-48218d8d` (Experiment B; spec section 2). Found G12-G14.
