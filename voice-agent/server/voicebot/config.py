@@ -142,6 +142,12 @@ class Settings:
     # Tool calling with the mock shop (voicebot.shop, spec 2026-12-10): on at start; the UI switches it per session
     tools_enabled: bool = False
     shop_data: Path | None = None   # SHOP_DATA: the shop JSON; None = voicebot/shop/mock_shop.json
+    # Latin words respelled in Bangla script before the TTS (voicebot.bn.latin)
+    translit: bool = True
+    translit_learn: str = "batch"    # off | batch (log misses, learn later) | live (Ollama learns in the background)
+    translit_model: str = "gemma4:26b"
+    translit_learned: Path = REPO_ROOT / "data" / "translit_learned.tsv"
+    translit_misses: Path = REPO_ROOT / "logs" / "translit_misses.jsonl"
 
     @classmethod
     def load(cls, env: Mapping[str, str] | None = None, env_file: Path | None = None, *,
@@ -239,4 +245,9 @@ class Settings:
             llm_model=get("LLM_MODEL", ""),
             tools_enabled=tools_enabled,
             shop_data=path_or_none("SHOP_DATA"),
+            translit=get("TRANSLIT", "true", _bool),
+            translit_learn=get("TRANSLIT_LEARN", "batch", _choice("off", "batch", "live")),
+            translit_model=get("TRANSLIT_MODEL", "gemma4:26b"),
+            translit_learned=path_or_none("TRANSLIT_LEARNED") or REPO_ROOT / "data" / "translit_learned.tsv",
+            translit_misses=path_or_none("TRANSLIT_MISSES") or REPO_ROOT / "logs" / "translit_misses.jsonl",
         )

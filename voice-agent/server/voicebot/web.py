@@ -159,6 +159,8 @@ def build_session(settings: Settings):
     gpu = GpuSampler()
     stt_stream = StreamingTranscriber(s.stt_silence_sec)
 
+    translit = _build_translit(s)
+
     def new_session():
         return VoiceSession(
             backend=backend, audio=audio, stream=stream,
@@ -169,7 +171,7 @@ def build_session(settings: Settings):
             models=models, callbacks=callbacks, rag=rag,
             word_aligner=_build_word_aligner(s), word_align=s.word_align,
             diarizer_factory=_build_diarizer_factory(s), stt_stream=stt_stream,
-            shop=_load_shop(s), tools_enabled=s.tools_enabled,
+            shop=_load_shop(s), tools_enabled=s.tools_enabled, translit=translit,
             unsupported=UNSUPPORTED, record_extras=make_record_extras(
                 models=models, get_stream=lambda: session.stream, get_recorder=lambda: session.audio.recorder,
                 stt_stream=stt_stream, gpu=gpu))
@@ -211,6 +213,21 @@ def _load_shop(s: Settings):
     except (OSError, ValueError) as e:
         log.warning("mock shop not loaded from %s: %s; tool calling is unavailable", s.shop_data or "default", e)
         return None
+
+
+def _build_translit(s: Settings):
+    """The TTS-side Latin -> Bangla converter (voicebot.bn.latin), warmed with the shop's names; None when off."""
+    from voicebot.bn.latin import from_settings
+    tr = from_settings(s)
+    if tr is not None:
+        try:
+            shop_file = s.shop_data or Path(__file__).parent / "shop" / "mock_shop.json"
+            new = tr.warm([shop_file.read_text(encoding="utf-8")])
+            if new:
+                log.info("translit: %d shop words not in the table (TRANSLIT_LEARN=%s)", new, s.translit_learn)
+        except OSError:
+            pass
+    return tr
 
 
 def make_close(session, gpu, backend, *, rag=None, stt_stream=None) -> Callable[[], None]:
