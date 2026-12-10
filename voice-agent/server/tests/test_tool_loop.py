@@ -1,0 +1,91 @@
+import json, threading
+from voicebot.llm.base import GenerationParams
+from voicebot.shop.mock_shop import MockShop
+from voicebot.tool_loop import MAX_ROUNDS, ToolTurn
+
+P = GenerationParams(0.7, 0.8, 128)
+
+
+class ScriptedBackend:
+    """Each stream() call plays the next step: a list of text chunks, or a list of tool calls (dicts)."""
+    supports_tools = True
+    def __init__(self, steps):
+        self.steps, self.calls, self.last_tool_calls = list(steps), [], []
+    def stream(self, messages, params, stop_event, *, tools=None, tool_choice=None):
+        self.calls.append({"messages": [dict(m) for m in messages], "tools": tools, "tool_choice": tool_choice})
+        step = self.steps.pop(0) if self.steps else ["(empty)"]
+        self.last_tool_calls = [s for s in step if isinstance(s, dict)]
+        for s in step:
+            if isinstance(s, str):
+                yield s
+
+
+def call(name, args, id="c1"):
+    return {"id": id, "name": name, "arguments": json.dumps(args, ensure_ascii=False)}
+
+
+def test_plain_reply_needs_one_round():
+    b = ScriptedBackend([["জি", " বলুন।"]]); t = ToolTurn(b, MockShop.load(), [{"t": 1}])
+    assert list(t.stream([{"role": "user", "content": "হাই"}], P, threading.Event())) == ["জি", " বলুন।"]
+    assert t.steps == [] and t.calls == [] and b.calls[0]["tools"] == [{"t": 1}]
+
+
+def test_tool_call_then_grounded_reply():
+    seen = []
+    b = ScriptedBackend([[call("search_products", {"query": "শাড়ি"})], ["সিল্ক শাড়ি 2500 টাকা।"]])
+    t = ToolTurn(b, MockShop.load(), [{"t": 1}], on_call=seen.append)
+    out = list(t.stream([{"role": "user", "content": "শাড়ি আছে?"}], P, threading.Event()))
+    assert out == ["সিল্ক শাড়ি 2500 টাকা।"]
+    assert t.steps[0] == {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "search_products", "arguments": '{"query": "শাড়ি"}'}}]}
+    tool_msg = t.steps[1]
+    assert (tool_msg["role"], tool_msg["tool_call_id"], tool_msg["name"]) == ("tool", "c1", "search_products")
+    assert json.loads(tool_msg["content"])["products"][0]["product_id"] == "202"
+    assert b.calls[1]["messages"][-2:] == t.steps            # the second round sees the call and its result
+    assert seen[0]["name"] == "search_products" and seen[0]["arguments"] == {"query": "শাড়ি"}
+    assert seen[0]["result"]["products"] and isinstance(seen[0]["ms"], int) and t.calls == seen
+
+
+def test_dependent_calls_over_two_rounds():
+    b = ScriptedBackend([[call("search_products", {"query": "কুর্তি"})],
+                         [call("get_product_details", {"product_id": "203"}, id="c2")], ["ok"]])
+    t = ToolTurn(b, MockShop.load(), [{}])
+    assert list(t.stream([], P, threading.Event())) == ["ok"]
+    assert [c["name"] for c in t.calls] == ["search_products", "get_product_details"] and len(t.steps) == 4
+
+
+def test_bad_json_arguments_reach_the_model_as_an_error():
+    b = ScriptedBackend([[{"id": "c1", "name": "get_offers", "arguments": "{oops"}], ["ok"]])
+    t = ToolTurn(b, MockShop.load(), [{}])
+    list(t.stream([], P, threading.Event()))
+    assert "error" in json.loads(t.steps[1]["content"]) and t.calls[0]["arguments"] == "{oops"
+
+
+def test_missing_call_id_gets_one():
+    b = ScriptedBackend([[{"id": None, "name": "get_offers", "arguments": ""}], ["ok"]])
+    t = ToolTurn(b, MockShop.load(), [{}]); list(t.stream([], P, threading.Event()))
+    cid = t.steps[0]["tool_calls"][0]["id"]
+    assert cid and t.steps[1]["tool_call_id"] == cid and t.steps[0]["tool_calls"][0]["function"]["arguments"] == "{}"
+
+
+def test_rounds_are_capped_and_the_last_round_forbids_tools():
+    loop = [[call("get_offers", {}, id=f"c{i}")] for i in range(MAX_ROUNDS)] + [["শেষ।"]]
+    b = ScriptedBackend(loop); t = ToolTurn(b, MockShop.load(), [{}])
+    assert list(t.stream([], P, threading.Event())) == ["শেষ।"]
+    assert len(b.calls) == MAX_ROUNDS + 1 and b.calls[-1]["tool_choice"] == "none"
+    assert all(c["tool_choice"] is None for c in b.calls[:-1])
+
+
+def test_stop_event_ends_before_running_tools():
+    ev = threading.Event(); ev.set()
+    b = ScriptedBackend([[call("cancel_order", {"order_id": "1202", "reason": "x"})], ["x"]])
+    shop = MockShop.load(); t = ToolTurn(b, shop, [{}])
+    assert list(t.stream([], P, ev)) == [] and t.calls == []
+    assert shop.call("get_order_status", {"order_id": "1202"})["status"] == "processing"
+
+
+def test_text_before_a_tool_call_is_spoken_once():
+    b = ScriptedBackend([["একটু দেখছি। ", call("get_offers", {})], ["কোনো অফার নেই।"]])
+    t = ToolTurn(b, MockShop.load(), [{}])
+    assert "".join(t.stream([], P, threading.Event())) == "একটু দেখছি। কোনো অফার নেই।"
+    assert t.steps[0]["content"] is None

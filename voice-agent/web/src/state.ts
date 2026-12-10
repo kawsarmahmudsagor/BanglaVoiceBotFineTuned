@@ -1,6 +1,8 @@
-import type { CatalogEntry, DiarState, Defaults, Metrics, RagCollection, RagDocument, RagEmbedder, RagSettings, RagSource, Role, ServerConfig, ServerEvent, Status, WordAlignState } from "./protocol";
+import type { CatalogEntry, DiarState, Defaults, Metrics, RagCollection, RagDocument, RagEmbedder, RagSettings, RagSource, Role, ServerConfig, ServerEvent, Status, ToolCall, WordAlignState } from "./protocol";
 
 export interface ChatMessage { id: number; role: "user" | "assistant"; text: string; streaming: boolean; interrupted: boolean; sources?: RagSource[];
+  /** The reply's tool calls with their results, in order. */
+  tools?: ToolCall[];
   /** The part of an interrupted reply that was never heard. */
   unheard?: string;
   speaker?: number | "unknown"; ignored?: boolean }
@@ -172,6 +174,13 @@ function applyServer(state: AppState, e: ServerEvent): AppState {
       // Sources can arrive before the first delta: open the bubble the same way assistant_delta does.
       return { ...state, messages: addMessage(state.messages, { role: "assistant", text: "", streaming: true, interrupted: false, sources: e.sources }) };
     }
+    case "tool_call": {
+      if (e.turn_id !== state.turnId) return state;
+      const { type: _t, turn_id: _id, ...call } = e;
+      const cur = streamingAssistant(state.messages);
+      if (cur) return { ...state, messages: state.messages.map(m => (m === cur ? { ...m, tools: [...(m.tools ?? []), call] } : m)) };
+      return { ...state, messages: addMessage(state.messages, { role: "assistant", text: "", streaming: true, interrupted: false, tools: [call] }) };
+    }
   }
 }
 
@@ -181,7 +190,7 @@ export function reducer(state: AppState, action: Action): AppState {
       const t = action.event.type;
       // Every reply follows a user_transcript that sets turnId; with none (after Clear / End call),
       // these are the tail of a reply the user threw away.
-      if (state.turnId === null && (t === "assistant_delta" || t === "assistant_done" || t === "rag_sources")) return state;
+      if (state.turnId === null && (t === "assistant_delta" || t === "assistant_done" || t === "rag_sources" || t === "tool_call")) return state;
       return applyServer(state, action.event);
     }
     case "connected":

@@ -1369,3 +1369,82 @@ def test_llm_switch_while_listening_keeps_listening_status(session_with_llm, rec
     wait_for(lambda: any(e["type"] == "model_status" and e["state"] == "ready" for e in events))
     time.sleep(0.05)
     assert [e["state"] for e in events if e["type"] == "status"][-1] == "listening"
+
+
+# ---------- tool calls with the mock shop (spec 2026-12-10) ----------
+
+from voicebot.shop.mock_shop import MockShop
+from voicebot.shop.tools_v1 import SELLER_SYSTEM_PROMPT, TOOLS
+
+
+class ToolBackend(FakeBackend):
+    supports_tools = True
+    def __init__(self, steps):
+        super().__init__(); self.steps, self.last_tool_calls, self.tool_kw = list(steps), [], []
+    def stream(self, messages, params, stop_event, *, tools=None, tool_choice=None):
+        self.calls.append((messages, params)); self.tool_kw.append(tools)
+        step = self.steps.pop(0) if self.steps else ["ok"]
+        self.last_tool_calls = [s for s in step if isinstance(s, dict)]
+        for s in step:
+            if isinstance(s, str): yield s
+
+
+def _idle(events):
+    wait_for(lambda: types(events)[-1:] == ["status"] and events[-1]["state"] == "idle")
+
+
+OFFERS = {"id": "c1", "name": "get_offers", "arguments": "{}"}
+
+
+def test_tools_on_runs_the_calls_and_reports_them(make, events, conv, sink):
+    s = make(shop=MockShop.load()); s.backend = b = ToolBackend([[OFFERS], ["অফার আছে।"]])
+    s.handle({"type": "update_settings", "tools": True})
+    s.handle({"type": "send_text", "text": "অফার আছে?"}); _idle(events)
+    assert b.tool_kw == [TOOLS, TOOLS]
+    call = next(e for e in events if e["type"] == "tool_call")
+    assert call["name"] == "get_offers" and call["result"]["offers"] and call["turn_id"] == 1
+    assert next(e for e in events if e["type"] == "assistant_done")["text"] == "অফার আছে।"
+    hist = conv.messages("next")
+    assert [m["role"] for m in hist] == ["system", "user", "assistant", "tool", "assistant", "user"]
+    rec = sink[-1]
+    assert rec["tools_enabled"] is True and rec["tool_calls"][0]["name"] == "get_offers"
+
+
+def test_tools_off_sends_no_tools(make, events):
+    s = make(shop=MockShop.load()); s.backend = b = ToolBackend([["হ্যালো।"]])
+    s.handle({"type": "send_text", "text": "হাই"}); _idle(events)
+    assert b.tool_kw == [None] and not any(e["type"] == "tool_call" for e in events)
+
+
+def test_tools_need_a_shop_and_a_tool_capable_llm(make, events):
+    s = make()
+    s.handle({"type": "update_settings", "tools": True})
+    assert events[-1]["type"] == "error" and "shop" in events[-1]["message"]
+    s2 = make(shop=MockShop.load())            # FakeBackend has no supports_tools
+    s2.handle({"type": "update_settings", "tools": True})
+    assert events[-1]["type"] == "error" and "tool" in events[-1]["message"]
+    s2.handle({"type": "update_settings", "tools": "yes"})
+    assert "true or false" in events[-1]["message"]
+
+
+def test_tool_capable_backend_switched_away_answers_without_tools(make, events):
+    s = make(shop=MockShop.load(), tools_enabled=True)
+    s.backend = b = FakeBackend()             # e.g. a transformers LLM after a switch
+    s.handle({"type": "send_text", "text": "হাই"}); _idle(events)
+    assert b.calls and not any(e["type"] == "error" for e in events)
+
+
+def test_config_reports_tools_and_the_seller_prompt(make):
+    s = make(shop=MockShop.load(), tools_enabled=True)
+    cfg = s.config()
+    assert cfg["defaults"]["tools"] is True and cfg["tools_available"] is True
+    assert cfg["seller_prompt"] == SELLER_SYSTEM_PROMPT and "{context}" in cfg["seller_rag_template"]
+    assert make().config()["tools_available"] is False
+
+
+def test_rag_stays_on_with_tools(make, events, rag):
+    rag.result = Retrieval(chunks=[Hit("d1", "shop.txt", 0, "রঙধনু", 0.9)], context="[shop.txt, part 1]\nরঙধনু পোশাক ঘর")
+    s = make(rag=rag, shop=MockShop.load(), tools_enabled=True); s.backend = b = ToolBackend([["জি।"]])
+    s.handle({"type": "send_text", "text": "দোকানের নাম কী?"}); _idle(events)
+    assert rag.queries == ["দোকানের নাম কী?"] and b.tool_kw == [TOOLS]
+    assert "রঙধনু পোশাক ঘর" in b.calls[0][0][0]["content"]

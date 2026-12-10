@@ -25,7 +25,7 @@ trl 1.15.0, torch 2.7.1+cu128, llama.cpp image `ghcr.io/ggml-org/llama.cpp:serve
 | Seller-style e-commerce dataset | **Built**: `seller-ecommerce@v2` (section 2a, 6) |
 | Tool-call evaluation in the platform | **Works** (G5 fixed; section 7) |
 | Experiment B (style + tool calls) | **First run done**: `r-48218d8d`, call_exact 0.90 vs base 0.05; overfits after ~1 epoch (G12) |
-| Voice agent serving a fine-tuned Gemma 4 | Not done (G4, G6, G7) |
+| Voice agent serving a fine-tuned Gemma 4 | **Tool calling built** (2026-12-10, main): the 12 trained tools + a mock shop, the training prompt, thinking off per request (G4). Live check on the VM pending; G6, G7 open |
 
 ## 2. Runs
 

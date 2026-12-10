@@ -74,3 +74,13 @@ def test_word_align_settings():
     assert (s.word_align, s.word_align_device) == (False, "cuda")
     s = Settings.load(env={"WORD_ALIGN": "true", "WORD_ALIGN_DEVICE": "cpu"})
     assert (s.word_align, s.word_align_device) == (True, "cpu")
+
+
+def test_tools_settings():   # spec 2026-12-10
+    from voicebot.shop.tools_v1 import SELLER_SYSTEM_PROMPT
+    s = Settings.load(env={})
+    assert s.tools_enabled is False and s.shop_data is None and s.system_prompt == DEFAULT_SYSTEM_PROMPT_BN
+    s = Settings.load(env={"TOOLS_ENABLED": "true", "SHOP_DATA": "data/shop.json"})
+    assert s.tools_enabled is True and s.shop_data == REPO_ROOT / "data/shop.json"
+    assert s.system_prompt == SELLER_SYSTEM_PROMPT          # the prompt the seller model was trained with
+    assert Settings.load(env={"TOOLS_ENABLED": "true", "SYSTEM_PROMPT": "X"}).system_prompt == "X"

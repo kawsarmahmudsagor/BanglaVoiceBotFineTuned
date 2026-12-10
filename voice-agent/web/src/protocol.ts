@@ -10,7 +10,9 @@ export interface Defaults { system_prompt: string; temperature: number; top_p: n
   barge_in_mode?: BargeInMode; barge_in_min_ms?: number;
   /** Reference voice id and F5 sampling steps of a worker TTS model (null: none yet). */
   tts_ref?: string | null; nfe_step?: number | null;
-  diarization?: boolean; diar_mode?: DiarMode; diar_wait_ms?: number }
+  diarization?: boolean; diar_mode?: DiarMode; diar_wait_ms?: number;
+  /** Tool calling with the server's mock shop (absent: an older server). */
+  tools?: boolean }
 export type Role = "stt_final" | "stt_realtime" | "tts" | "llm";
 export interface CatalogEntry { slug: string; kind: "stt" | "tts" | "llm"; role: "final" | "realtime" | null; device: "cpu" | "cuda";
   vram_mb: number; runtime: "inprocess" | "worker"; streaming: boolean;
@@ -30,7 +32,11 @@ export interface ServerConfig { llm_backend: "transformers" | "llamacpp"; audio_
   /** Catalog slug of the LLM in use and whether it can be switched (absent: no llm role on this server). */
   llm?: string; llm_switchable?: boolean;
   /** Features this server refuses, with the reason (keys: word_align, barge_in_words). */
-  unsupported?: Record<string, string> }
+  unsupported?: Record<string, string>;
+  /** The server loaded a mock shop, so tools can be switched on; seller_prompt: the seller LLM's training prompt. */
+  tools_available?: boolean; seller_prompt?: string; seller_rag_template?: string }
+/** One tool call of a reply: arguments as the model sent them (the raw text when not JSON), the shop's result. */
+export interface ToolCall { name: string; arguments: unknown; result: unknown; ms: number }
 export interface RagSettings { enabled: boolean; top_k: number; min_score: number; max_context_chars: number;
   chunk_size: number; chunk_overlap: number; embedder: string }
 export interface RagEmbedder { slug: string; available: boolean; reason?: string }
@@ -59,7 +65,8 @@ export type ServerEvent = ({ type: "config" } & ServerConfig) | { type: "status"
   | { type: "user_partial"; text: string }
   | { type: "rag_config"; settings: RagSettings; embedders: RagEmbedder[]; collection: RagCollection | null; error?: string }
   | { type: "rag_status"; documents: RagDocument[]; indexing: { done: number; total: number } | null }
-  | { type: "rag_sources"; turn_id: number; sources: RagSource[] };
+  | { type: "rag_sources"; turn_id: number; sources: RagSource[] }
+  | ({ type: "tool_call"; turn_id: number } & ToolCall);
 export type ClientCommand = { type: "start_listening" } | { type: "stop_listening" } | { type: "stop_speaking" }
   | { type: "send_text"; text: string } | ({ type: "update_settings" } & Partial<Defaults>) | { type: "clear" }
   | { type: "playback_started"; turn_id: number }

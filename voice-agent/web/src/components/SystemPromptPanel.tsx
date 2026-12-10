@@ -7,9 +7,13 @@ interface Props {
   defaults: Defaults | null;
   disabled: boolean;
   onChange(patch: Partial<Defaults>): void;
+  /** The seller LLM's training prompt (server config seller_prompt), offered for tool-calling tests. */
+  sellerPrompt?: string;
+  /** The RAG template that leaves shop facts to the tools; set together with the seller prompt. */
+  sellerRagTemplate?: string;
 }
 
-export function SystemPromptPanel({ settings, defaults, disabled, onChange }: Props) {
+export function SystemPromptPanel({ settings, defaults, disabled, onChange, sellerPrompt, sellerRagTemplate }: Props) {
   const off = disabled || !settings;
   // The template is held locally so an invalid edit stays visible but is never sent.
   const [template, setTemplate] = useState(settings?.rag_template ?? "");
@@ -31,6 +35,13 @@ export function SystemPromptPanel({ settings, defaults, disabled, onChange }: Pr
           <label htmlFor="system-prompt">System prompt</label>
           <button type="button" className="ghost small" disabled={off || !defaults}
             onClick={() => defaults && onChange({ system_prompt: defaults.system_prompt })}>Reset</button>
+          {sellerPrompt && (
+            <button type="button" className="ghost small" disabled={off} title="The prompt the seller LLM was fine-tuned with"
+              onClick={() => {
+                onChange({ system_prompt: sellerPrompt });
+                if (sellerRagTemplate) editTemplate(sellerRagTemplate);
+              }}>Seller prompt (trained)</button>
+          )}
         </div>
         <textarea id="system-prompt" rows={10} value={settings?.system_prompt ?? ""} disabled={off}
           onChange={e => onChange({ system_prompt: e.target.value })} />

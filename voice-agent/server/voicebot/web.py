@@ -162,13 +162,14 @@ def build_session(settings: Settings):
     def new_session():
         return VoiceSession(
             backend=backend, audio=audio, stream=stream,
-            conversation=Conversation(s.system_prompt, s.history_turns),
+            conversation=_conversation(s),
             params=GenerationParams(s.llm_temperature, s.llm_top_p, s.llm_max_tokens),
             voice=voice, voices=voices, info=info, timer=timer,
             metrics_sink=lambda record: (append_jsonl(TURNS_LOG, record), append_turn_text(TURNS_TEXT_LOG, record)),
             models=models, callbacks=callbacks, rag=rag,
             word_aligner=_build_word_aligner(s), word_align=s.word_align,
             diarizer_factory=_build_diarizer_factory(s), stt_stream=stt_stream,
+            shop=_load_shop(s), tools_enabled=s.tools_enabled,
             unsupported=UNSUPPORTED, record_extras=make_record_extras(
                 models=models, get_stream=lambda: session.stream, get_recorder=lambda: session.audio.recorder,
                 stt_stream=stt_stream, gpu=gpu))
@@ -191,6 +192,25 @@ def start_with_sampler(gpu, build: Callable[[], Any], cleanup: Callable[[], None
         _safe_call(gpu.stop, "gpu.stop")
         _safe_call(cleanup, "cleanup after a failed session build")
         raise
+
+
+def _conversation(s: Settings):
+    """TOOLS_ENABLED: the RAG template that leaves shop facts to the tools (the default one forbids anything else)."""
+    from voicebot.conversation import Conversation
+    if s.tools_enabled:
+        from voicebot.shop.tools_v1 import SELLER_RAG_TEMPLATE
+        return Conversation(s.system_prompt, s.history_turns, rag_template=SELLER_RAG_TEMPLATE)
+    return Conversation(s.system_prompt, s.history_turns)
+
+
+def _load_shop(s: Settings):
+    """A fresh mock shop per session (orders placed in a call stay in memory); None when its data cannot load."""
+    from voicebot.shop.mock_shop import MockShop
+    try:
+        return MockShop.load(s.shop_data)
+    except (OSError, ValueError) as e:
+        log.warning("mock shop not loaded from %s: %s; tool calling is unavailable", s.shop_data or "default", e)
+        return None
 
 
 def make_close(session, gpu, backend, *, rag=None, stt_stream=None) -> Callable[[], None]:

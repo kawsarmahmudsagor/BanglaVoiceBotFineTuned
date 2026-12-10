@@ -11,27 +11,33 @@ class Conversation:
         self.rag_template = rag_template
         self.history_turns = history_turns
         self._turns: list[tuple[str, str]] = []
+        self._steps: list[list[dict]] = []   # per exchange: the tool calls and results before the reply
 
     @property
     def turns(self) -> list[tuple[str, str]]:
         return list(self._turns)
 
-    def messages(self, user_text: str, context: str = "") -> list[dict[str, str]]:
+    def messages(self, user_text: str, context: str = "") -> list[dict]:
         """Context goes into this request's system message only; history never stores it.
         The template is filled with str.replace, not str.format, so other braces are kept."""
         system = self.system_prompt
         if context:
             system += "\n\n" + self.rag_template.replace("{context}", context)
         msgs = [{"role": "system", "content": system}]
-        recent = self._turns[-self.history_turns:] if self.history_turns > 0 else []
-        for user, assistant in recent:
+        n = self.history_turns if self.history_turns > 0 else 0
+        recent = list(zip(self._turns, self._steps))[-n:] if n else []
+        for (user, assistant), steps in recent:
             msgs.append({"role": "user", "content": user})
+            msgs.extend(dict(m) for m in steps)
             msgs.append({"role": "assistant", "content": assistant})
         msgs.append({"role": "user", "content": user_text})
         return msgs
 
-    def add_exchange(self, user: str, assistant: str) -> None:
+    def add_exchange(self, user: str, assistant: str, *, steps: list[dict] | None = None) -> None:
+        """steps: the reply's tool calls and results (voicebot.tool_loop), kept so later turns know the product ids."""
         self._turns.append((user, assistant))
+        self._steps.append([dict(m) for m in steps or []])
 
     def clear(self) -> None:
         self._turns.clear()
+        self._steps.clear()

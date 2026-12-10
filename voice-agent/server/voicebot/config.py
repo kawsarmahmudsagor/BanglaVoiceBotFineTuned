@@ -78,6 +78,11 @@ def _choice(*allowed: str) -> Callable[[str], str]:
     return parse
 
 
+def _seller_prompt() -> str:
+    from voicebot.shop.tools_v1 import SELLER_SYSTEM_PROMPT   # the seller LLM's training prompt (TOOLS_ENABLED)
+    return SELLER_SYSTEM_PROMPT
+
+
 @dataclass(frozen=True)
 class Settings:
     llm_backend: str
@@ -134,6 +139,9 @@ class Settings:
     voice_runs_root: Path = Path("/srv/mlops/runs")
     # LLM_MODEL: catalog slug of the LLM to start with; "" = the llm entry whose model is LLAMA_HF_REPO
     llm_model: str = ""
+    # Tool calling with the mock shop (voicebot.shop, spec 2026-12-10): on at start; the UI switches it per session
+    tools_enabled: bool = False
+    shop_data: Path | None = None   # SHOP_DATA: the shop JSON; None = voicebot/shop/mock_shop.json
 
     @classmethod
     def load(cls, env: Mapping[str, str] | None = None, env_file: Path | None = None, *,
@@ -173,6 +181,7 @@ class Settings:
             missing = "WEB_SSL_KEYFILE" if keyfile is None else "WEB_SSL_CERTFILE"
             raise ConfigError(f"{missing} is required when the other WEB_SSL_* variable is set")
 
+        tools_enabled = get("TOOLS_ENABLED", "false", _bool)
         host = get("LLAMA_HOST", "127.0.0.1")
         port = get("LLAMA_PORT", "8091", int)
 
@@ -194,7 +203,7 @@ class Settings:
             stt_compute_type=get("STT_COMPUTE_TYPE", "int8"),
             stt_silence_sec=get("STT_SILENCE_SEC", "0.6", float),
             tts_voice=get("TTS_VOICE", "af_heart"),
-            system_prompt=get("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT_BN),
+            system_prompt=get("SYSTEM_PROMPT", _seller_prompt() if tools_enabled else DEFAULT_SYSTEM_PROMPT_BN),
             llm_temperature=get("LLM_TEMPERATURE", "0.7", float),
             llm_top_p=get("LLM_TOP_P", "0.8", float),
             llm_max_tokens=get("LLM_MAX_TOKENS", "256", int),
@@ -228,4 +237,6 @@ class Settings:
             llama_container=get("LLAMA_CONTAINER", "voice-agent-llama"),
             voice_runs_root=Path(get("VOICE_RUNS_ROOT", "/srv/mlops/runs")),
             llm_model=get("LLM_MODEL", ""),
+            tools_enabled=tools_enabled,
+            shop_data=path_or_none("SHOP_DATA"),
         )

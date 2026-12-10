@@ -97,6 +97,18 @@ describe("reducer", () => {
     s = srv(s, { type: "assistant_delta", text: "x" });
     expect(s.messages).toHaveLength(2);
   });
+  it("tool_call attaches the call to the current turn's reply", () => {
+    const CALL = { name: "get_offers", arguments: {}, result: { offers: [] }, ms: 2 };
+    let s = srv(initialState, { type: "user_transcript", text: "q", turn_id: 2 });
+    s = srv(s, { type: "tool_call", turn_id: 2, ...CALL });          // before any text: opens the bubble
+    expect(s.messages[1]).toMatchObject({ role: "assistant", streaming: true, text: "", tools: [CALL] });
+    s = srv(s, { type: "tool_call", turn_id: 2, ...CALL, name: "get_shop_policy" });
+    expect(s.messages[1].tools?.map(t => t.name)).toEqual(["get_offers", "get_shop_policy"]);
+    s = srv(s, { type: "assistant_delta", text: "x" });
+    expect(s.messages).toHaveLength(2);
+    expect(srv(s, { type: "tool_call", turn_id: 1, ...CALL }).messages[1].tools).toHaveLength(2);   // another turn
+    expect(reducer({ ...s, turnId: null }, { kind: "server", event: { type: "tool_call", turn_id: 2, ...CALL } }).messages[1].tools).toHaveLength(2);
+  });
   it("rag_config and rag_status fill rag state", () => {
     const RAG_DEFAULTS = { enabled: true, top_k: 4, min_score: 0.3, max_context_chars: 3000, chunk_size: 800, chunk_overlap: 100, embedder: "e" };
     const DOC = { doc_id: "d", name: "a.txt", ext: ".txt", size: 1, state: "indexed", chunks: 1 };

@@ -1,0 +1,55 @@
+"""One reply with tool calls (spec 2026-12-10 voice-agent tools): stream from the LLM with the trained tool set;
+when the model calls tools, run them on the shop, add the call and the results to the messages and ask again, up to
+MAX_ROUNDS times. Only text is yielded (it is what TTS speaks); the steps are kept for the chat history, as in
+training (assistant tool_calls, then one role "tool" message per call, then the next step)."""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from typing import Callable, Iterator
+
+from voicebot.llm.base import GenerationParams
+
+MAX_ROUNDS = 4   # tool rounds per reply; the round after the last one must answer in text (tool_choice "none")
+
+
+class ToolTurn:
+    def __init__(self, backend, shop, tools: list[dict], *, on_call: Callable[[dict], None] | None = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self.backend, self.shop, self.tools = backend, shop, tools
+        self.on_call, self._clock = on_call, clock
+        self.steps: list[dict] = []   # messages this reply added before its text: assistant tool_calls + tool results
+        self.calls: list[dict] = []   # {"name", "arguments" (dict, or the raw text when not JSON), "result", "ms"}
+
+    def stream(self, messages: list[dict], params: GenerationParams, stop_event: threading.Event) -> Iterator[str]:
+        msgs = list(messages)
+        for round_no in range(MAX_ROUNDS + 1):
+            last = round_no == MAX_ROUNDS
+            yield from self.backend.stream(msgs, params, stop_event, tools=self.tools,
+                                           tool_choice="none" if last else None)
+            calls = [] if last else list(getattr(self.backend, "last_tool_calls", None) or [])
+            if not calls or stop_event.is_set():
+                return
+            n0 = len(self.calls)
+            tool_calls = [{"id": c.get("id") or f"call_{n0 + i + 1}", "type": "function",
+                           "function": {"name": c.get("name") or "", "arguments": c.get("arguments") or "{}"}}
+                          for i, c in enumerate(calls)]
+            step = [{"role": "assistant", "content": None, "tool_calls": tool_calls}]
+            for tc in tool_calls:
+                name, raw = tc["function"]["name"], tc["function"]["arguments"]
+                start = self._clock()
+                try:
+                    args = json.loads(raw)
+                    result = self.shop.call(name, args)
+                except json.JSONDecodeError as e:
+                    args, result = raw, {"error": f"arguments are not valid JSON: {e}"}
+                record = {"name": name, "arguments": args, "result": result,
+                          "ms": int(round((self._clock() - start) * 1000))}
+                self.calls.append(record)
+                if self.on_call is not None:
+                    self.on_call(record)
+                step.append({"role": "tool", "tool_call_id": tc["id"], "name": name,
+                             "content": json.dumps(result, ensure_ascii=False)})
+            msgs.extend(step)
+            self.steps.extend(step)

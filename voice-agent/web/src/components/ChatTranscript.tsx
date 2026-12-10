@@ -28,6 +28,21 @@ export function ChatTranscript({ messages, partial }: { messages: ChatMessage[];
             {m.streaming && <span className="cursor" aria-hidden="true" />}
             {m.interrupted && <span className="tag">interrupted</span>}
           </div>
+          {m.tools && m.tools.length > 0 && (
+            <details className="sources tools">
+              <summary>Tool calls ({m.tools.length})</summary>
+              <ul>
+                {m.tools.map((t, i) => (
+                  <li key={`${t.name}-${i}`}>
+                    <span className="source-name">{t.name}</span>
+                    <span className="source-score"> {t.ms} ms</span>
+                    <div className="source-preview tool-args">{typeof t.arguments === "string" ? t.arguments : JSON.stringify(t.arguments)}</div>
+                    <div className="source-preview tool-result">{"→ "}{JSON.stringify(t.result)}</div>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {m.sources && m.sources.length > 0 && (
             <details className="sources">
               <summary>Sources ({m.sources.length})</summary>

@@ -103,6 +103,24 @@ The default prompt (`DEFAULT_SYSTEM_PROMPT_BN` in `server/voicebot/config.py`) m
 
 Writing a knowledge file for it (see `mock_rag.txt` if present): plain sentences, one topic per paragraph, each paragraph starting with the business and topic name ("রঙধনু পোশাক ঘরের ডেলিভারি খরচ ও সময়।") and under 500 characters, everyday synonyms the callers use (ছেলেদের for পুরুষদের), summary paragraphs for questions across items (price list, cheapest, what is not sold), worked examples for rules with arithmetic, and no Latin text (an email address is written as it is spoken). In the RAG tab use chunk size 500 and overlap 0 so each paragraph is its own chunk.
 
+## Tool calling (seller LLM + mock shop)
+
+For the fine-tuned seller LLM (Gemma 4 E4B on `seller-ecommerce`; pick its run in the LLM dropdown). The
+**Tool calling (mock shop)** switch sends the 12 tools the model was trained with (`server/voicebot/shop/tools_v1.py`,
+a copy of `llm-dataset/sellerds` that a test keeps identical). When the model calls a tool, the agent answers from a
+mock shop (`server/voicebot/shop/mock_shop.json`: the products, prices, delivery and policies of `mock_rag.txt`, plus
+stock per colour and size and four existing orders) and asks the model again, up to 4 rounds; only the final text is
+spoken. The calls and results stay in the chat history, as in training, and each reply lists them under
+"Tool calls" and in `logs/turns.log`.
+
+- System prompt tab, **Seller prompt (trained)**: sets the exact training prompt and a RAG template that lets the
+  model take the shop name and general rules from RAG but every product, price, stock, delivery and order fact from
+  the tools. RAG stays on.
+- `TOOLS_ENABLED=true` in `.env` starts with tools on, that prompt and that template. `SHOP_DATA` points at another
+  shop JSON.
+- Each browser session gets a fresh copy of the shop; orders placed in a call are kept in memory only.
+- Test script: `mock_conversation_tools.txt`.
+
 ## Tests (no GPU, network or models)
 
 ```
