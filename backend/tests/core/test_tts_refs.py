@@ -103,3 +103,33 @@ def test_pace_band_is_tried_before_tail_fallbacks():
         seen.append(r["sample_id"]); return tails[r["sample_id"]]
     assert pick_reference(rows, tail_s=tail)["x"]["sample_id"] == "ok2"
     assert seen == ["ok1", "ok2"]
+
+
+
+def test_speaker_pace_is_the_median_bytes_per_voiced_second():
+    from app.core.tts_refs import speaker_pace
+
+    rows = [{"speaker": "a", "text": "abcd", "v": 2.0}, {"speaker": "a", "text": "abcdef", "v": 2.0},
+            {"speaker": "a", "text": "abcdefgh", "v": 2.0}, {"speaker": "b", "text": "আ", "v": 1.0},
+            {"speaker": "b", "text": "আআ", "v": 0.5}, {"speaker": "c", "text": "", "v": 3.0}]
+    assert speaker_pace(rows, lambda r: r["v"]) == {"a": {"bytes_per_s": 3.0, "clips": 3},
+                                                   "b": {"bytes_per_s": 3.0, "clips": 1}}
+
+
+def test_pace_round_trips_next_to_the_reference(tmp_path):
+    from app.core.tts_refs import pace_path, read_pace, write_pace
+
+    wav = tmp_path / "Farhan(premium).wav"
+    assert read_pace(wav) is None
+    write_pace(wav, "Farhan(premium)", {"bytes_per_s": 46.5, "clips": 553})
+    assert pace_path(wav).name == "Farhan(premium).pace.json"
+    assert read_pace(wav) == 46.5
+
+
+def test_unreadable_or_bad_pace_reads_as_none(tmp_path):
+    from app.core.tts_refs import pace_path, read_pace
+
+    wav = tmp_path / "x.wav"
+    for body in ("not json", "[]", '{"bytes_per_s": 0}', '{"bytes_per_s": "fast"}'):
+        pace_path(wav).write_text(body, encoding="utf-8")
+        assert read_pace(wav) is None

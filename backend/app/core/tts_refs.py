@@ -1,8 +1,10 @@
 """Per-speaker reference-clip choice shared by the TTS converters (f5, cosyvoice, chatterbox). Pure Python."""
 from __future__ import annotations
 
+import json
 import sys
 from collections.abc import Callable, Iterable
+from pathlib import Path
 
 DEFAULT_SPEAKER = "default"
 
@@ -18,6 +20,10 @@ REF_END_PAUSE_S = 0.3
 # median pace up to REF_PACE_MAX x the median; the hand-picked LinaLively clip sat at 1.12x.
 REF_PACE_MAX = 1.25
 _SENTENCE_END = ("।", "?", "!", ".")
+# refs/<speaker>.pace.json next to refs/<speaker>.wav: the speaker's real pace, so an F5 client can set its speed to
+# make any reference speak at that pace (F5 output pace = reference bytes/s x speed, measured within 3 % on
+# training-20, 2026-12-10).
+PACE_SUFFIX = ".pace.json"
 
 
 def _text(r: dict) -> str:
@@ -85,3 +91,36 @@ def pick_reference(rows: Iterable[dict], tail_s: Callable[[dict], float] | None 
     for r in rows:
         by_speaker.setdefault(str(r.get("speaker") or DEFAULT_SPEAKER), []).append(r)
     return {spk: _pick(spk, rs, tail_s) for spk, rs in by_speaker.items()}
+
+
+def speaker_pace(rows: Iterable[dict], voiced_s: Callable[[dict], float]) -> dict[str, dict]:
+    """Each speaker's real pace: the median over their rows of transcript UTF-8 bytes per voiced second (`voiced_s`:
+    row -> seconds without leading/trailing silence). Rows under 1 s voiced or without text are left out.
+    {speaker: {"bytes_per_s": median, "clips": n}}; a speaker with no usable row is missing."""
+    rates: dict[str, list[float]] = {}
+    for r in rows:
+        t = _text(r)
+        if not t:
+            continue
+        v = voiced_s(r)
+        if v >= 1.0:
+            rates.setdefault(str(r.get("speaker") or DEFAULT_SPEAKER), []).append(len(t.encode("utf-8")) / v)
+    return {spk: {"bytes_per_s": round(_median(xs), 2), "clips": len(xs)} for spk, xs in rates.items() if xs}
+
+
+def pace_path(ref_wav: Path | str) -> Path:
+    p = Path(ref_wav)
+    return p.with_name(p.stem + PACE_SUFFIX)
+
+
+def write_pace(ref_wav: Path | str, speaker: str, pace: dict) -> None:
+    pace_path(ref_wav).write_text(json.dumps({"speaker": speaker, **pace}, ensure_ascii=False), encoding="utf-8")
+
+
+def read_pace(ref_wav: Path | str) -> float | None:
+    """The real pace (bytes/s) stored for a reference clip, or None when there is no readable, positive value."""
+    try:
+        v = json.loads(pace_path(ref_wav).read_text(encoding="utf-8")).get("bytes_per_s")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return float(v) if isinstance(v, (int, float)) and v > 0 else None

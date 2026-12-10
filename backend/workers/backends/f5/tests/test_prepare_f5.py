@@ -142,3 +142,24 @@ def test_build_text_has_no_dashes(tmp_path):
         {"train": [arow(text="সে বলল — আমি যাব")]}, out)
     assert arrow_rows(out / "train" / "raw.arrow")[0]["text"] == "সে বলল, আমি যাব"
     assert "—" not in read_vocab(out / "vocab.txt")
+
+
+
+def test_refs_carry_each_speakers_real_pace(tmp_path):
+    from app.core.tts_refs import read_pace
+    from mlops_backend.prepare.f5 import SAMPLE_RATE, f5_text
+
+    tone = np.sin(np.arange(2 * SAMPLE_RATE) * 0.3).astype("float32")
+    z = np.zeros(SAMPLE_RATE // 2, dtype="float32")
+    audio = np.concatenate([z, tone, z])  # 3 s clip, 2 s voiced
+    loader = lambda p, sr: audio  # noqa: E731
+    probe = lambda p: 3.0  # noqa: E731
+    rows = [arow(text="আমি যাব।", sid="a1", speaker="a", dur=3.0),
+            arow(text="তুমি কোথায় যাবে?", sid="b1", speaker="b", dur=3.0)]
+    out = tmp_path / "o"
+    build_f5([], probe=probe, loader=loader)({"train": rows}, out)
+    for r in rows:
+        want = len(f5_text(r["text"]).encode("utf-8")) / 2.0
+        assert read_pace(out / "refs" / f"{r['speaker']}.wav") == pytest.approx(want, abs=0.01)
+    meta = json.loads((out / "refs" / "a.pace.json").read_text(encoding="utf-8"))
+    assert meta["speaker"] == "a" and meta["clips"] == 1

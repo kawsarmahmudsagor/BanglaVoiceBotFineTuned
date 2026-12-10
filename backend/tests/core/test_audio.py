@@ -84,3 +84,14 @@ def test_trailing_silence_s():
     assert abs(trailing_silence_s(np.concatenate([tone, quiet]), sr) - 0.4) < 0.011
     assert trailing_silence_s(tone, sr) == 0.0
     assert trailing_silence_s(np.zeros(10, dtype=np.float32), sr) == 0.0
+
+
+def test_voiced_seconds_drops_edge_silence_but_keeps_inner_pauses():
+    import numpy as np
+    from app.core.backend_kit.audio import voiced_seconds
+
+    sr = 1000
+    tone = np.sin(np.arange(sr) * 0.5).astype("float32")
+    z = np.zeros(sr // 2, dtype="float32")
+    assert voiced_seconds(np.concatenate([z, tone, z, tone, z]), sr) == 2.5
+    assert voiced_seconds(np.zeros(0, dtype="float32"), sr) == 0.0

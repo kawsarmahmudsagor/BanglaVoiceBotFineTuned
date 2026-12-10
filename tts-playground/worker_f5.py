@@ -13,9 +13,12 @@ import numpy as np
 from pacing import pause_after
 
 _WEIGHTS = ("model.safetensors", "model_last.pt")
-# F5 alone speaks ~20 % faster than the speaker (50 vs 41 bytes/s on r-86c911af, 2026-12-07): speed < 1 gives each
-# sentence more time. EDGE_KEEP_S: silence kept at each end of a sentence; the pause after it comes from pacing.
+# F5 output pace = the reference's text bytes/s (after preprocess_ref_audio_text) x speed (within 3 % on training-20,
+# 2026-12-10). A reference with refs/<name>.pace.json (the speaker's real pace) gets speed = real pace / its own pace,
+# clamped to SPEED_RANGE; one without keeps the old global PACE_SPEED (0.83, from r-86c911af on 2026-12-07).
+# EDGE_KEEP_S: silence kept at each end of a sentence; the pause after it comes from pacing.
 PACE_SPEED = 0.83
+SPEED_RANGE = (0.6, 1.4)
 EDGE_KEEP_S = 0.05
 
 
@@ -34,6 +37,25 @@ def trim_head(wave: np.ndarray, sr: int, keep_s: float = EDGE_KEEP_S, silence_db
     if voiced.size == 0:
         return wave
     return wave[max(0, int(voiced[0]) * win - int(keep_s * sr)):]
+
+
+def pace_speed(ref_audio: str, ref_text: str, target_bps: float | None) -> float:
+    """Speed that makes F5 speak at `target_bps` (UTF-8 bytes/s) with this preprocessed reference (`ref_audio` wav,
+    `ref_text` as preprocess_ref_audio_text returned them); PACE_SPEED without a target or a readable reference."""
+    if not target_bps:
+        return PACE_SPEED
+    try:
+        import soundfile as sf
+
+        info = sf.info(ref_audio)
+        seconds = info.frames / info.samplerate
+    except Exception:  # noqa: BLE001 - unreadable reference: keep the old default
+        return PACE_SPEED
+    nbytes = len(ref_text.encode("utf-8"))
+    if seconds <= 0 or nbytes == 0:
+        return PACE_SPEED
+    lo, hi = SPEED_RANGE
+    return min(hi, max(lo, target_bps / (nbytes / seconds)))
 
 
 def speak_sentence(text: str, synth_one: Callable[[str], np.ndarray], sample_rate: int,
@@ -63,7 +85,7 @@ class F5Handler:
         self._model = None
         self._vocoder = None
         self._device = "cpu"
-        self._refs: dict[tuple[str, str], tuple[str, str]] = {}
+        self._refs: dict[tuple[str, str], tuple[str, str, float]] = {}
 
     def load(self, ckpt: str, device: str) -> dict:
         import torch
@@ -108,8 +130,11 @@ class F5Handler:
 
         key = (ref_wav, ref_text)
         if key not in self._refs:
-            self._refs[key] = preprocess_ref_audio_text(ref_wav, ref_text, show_info=quiet)
-        ref_audio, ref_processed = self._refs[key]
+            from app.core.tts_refs import read_pace
+
+            audio_path, processed = preprocess_ref_audio_text(ref_wav, ref_text, show_info=quiet)
+            self._refs[key] = (audio_path, processed, pace_speed(audio_path, processed, read_pace(ref_wav)))
+        ref_audio, ref_processed, speed = self._refs[key]
         torch.manual_seed(seed)
 
         # Extra length and trimmed tail as in the training eval (mlops_backend.tts.synth_sentence), slowed to the
@@ -117,6 +142,6 @@ class F5Handler:
         # them with no pause (sentence_silence_duration 0), so the sentence-end pause rides on the last clause.
         def synth_one(sentence: str) -> np.ndarray:
             return synth_sentence(self._model, self._vocoder, ref_audio, ref_processed, sentence, self._device,
-                                  speed=PACE_SPEED, keep_s=EDGE_KEEP_S, nfe_step=nfe_step, show_info=quiet)
+                                  speed=speed, keep_s=EDGE_KEEP_S, nfe_step=nfe_step, show_info=quiet)
 
         speak_sentence(text, synth_one, SAMPLE_RATE, emit)

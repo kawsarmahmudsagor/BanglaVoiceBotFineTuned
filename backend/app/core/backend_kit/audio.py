@@ -60,6 +60,19 @@ def trailing_silence_s(audio: np.ndarray, sr: int, below_peak_db: float = 35.0) 
     return (n - 1 - int(loud[-1])) * hop / sr
 
 
+def voiced_seconds(audio: np.ndarray, sr: int, below_peak_db: float = 35.0) -> float:
+    """Seconds from the first to the last 10 ms frame within `below_peak_db` of the loudest one: the clip without its
+    leading and trailing silence (pauses inside are kept). 0.0 for an empty clip."""
+    hop = max(1, sr // 100)
+    n = len(audio) // hop
+    if n == 0:
+        return 0.0
+    frames = np.asarray(audio[: n * hop], dtype=np.float64).reshape(n, hop)
+    db = 10 * np.log10((frames**2).mean(axis=1) + 1e-10)
+    loud = np.flatnonzero(db >= db.max() - below_peak_db)
+    return (int(loud[-1]) - int(loud[0]) + 1) * hop / sr
+
+
 def write_flac(path: Path, audio: np.ndarray, sr: int) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
