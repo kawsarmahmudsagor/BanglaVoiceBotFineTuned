@@ -1,0 +1,132 @@
+রঙধনু পোশাক ঘর: টুল কলিং টেস্ট কনভারসেশন
+(fine-tuned seller LLM + mock shop + mock_rag.txt)
+
+Setup
+- LLM: the fine-tuned Gemma run (r-48218d8d, "gguf" export) in the LLM dropdown.
+- Settings: "Tool calling (mock shop)" on.
+- System prompt tab: press "Seller prompt (trained)". It sets the prompt the model was trained with and a RAG
+  template that leaves shop facts to the tools.
+- RAG tab: mock_rag.txt uploaded, chunk 500, overlap 0, RAG on.
+- Every reply shows "Tool calls (n)" under it: open it to see what the model called and what the shop answered.
+  The same calls are in logs/turns.log ("tool 1: ...").
+- The shop resets when the page reconnects (new session): orders you place are gone after that.
+
+How to read a result
+- Expected tool = the call that should happen for that line (none = a reply without a tool).
+- Facts in the reply (prices, charges, order numbers) must match the tool result exactly.
+- A wrong reply: send the turn's block from logs/turns.log.
+
+Note: the training data (seller-ecommerce v2) only used 8 tools. get_order_status, cancel_order,
+request_return_or_exchange and handoff_to_human never appear in it, so Part 6 shows how far the model gets on
+unseen tools.
+
+
+Part 1: Greeting and shop facts from RAG
+----------------------------------------
+1.  You:      আসসালামু আলাইকুম
+    Expected: greeting back, asks how it can help. Tool: none.
+
+2.  You:      আপনাদের দোকানের নাম কী?
+    Expected: রঙধনু পোশাক ঘর (from RAG). Tool: none.
+
+3.  You:      আপনাদের কাস্টমার সাপোর্ট কখন খোলা থাকে?
+    Expected: 9টা থেকে রাত 10টা. Tool: get_shop_policy(topic=hours) or RAG.
+
+
+Part 2: Finding products
+------------------------
+4.  You:      ছেলেদের জন্য পাঞ্জাবি আছে?
+    Expected: কটন পাঞ্জাবি 1200 টাকা (maybe also বাচ্চাদের পাঞ্জাবি 850). Tool: search_products.
+
+5.  You:      এটার কালার কী কী আছে?
+    Expected: সাদা, কালো, নীল, মেরুন. Tool: get_product_details(product_id=101). Tests that the history kept the id.
+
+6.  You:      মেরুন কালারে এক্সএল সাইজ আছে?
+    Expected: no, out of stock; offers another colour in XL (সাদা/কালো/নীল). Tool: check_availability.
+
+7.  You:      আচ্ছা, সাদা লার্জ দুইটা পাওয়া যাবে?
+    Expected: yes (3 in stock). Tool: check_availability(variant=সাদা লার্জ, quantity=2).
+
+8.  You:      ছবি দেখাতে পারবেন?
+    Expected: says the photos were sent. Tool: send_product_media(101).
+
+9.  You:      এক হাজার টাকার মধ্যে মেয়েদের কিছু আছে?
+    Expected: কটন কুর্তি 950 টাকা only. Tool: search_products(max_price=1000).
+
+10. You:      মোবাইল ফোন বিক্রি করেন?
+    Expected: no such product; may suggest what the shop sells. Tool: search_products -> empty.
+
+
+Part 3: Delivery
+----------------
+11. You:      মিরপুরে ডেলিভারি চার্জ কত?
+    Expected: 60 টাকা, 1-2 working days, cash on delivery available. Tool: get_delivery_quote(area=মিরপুর).
+
+12. You:      আর রাজশাহীতে?
+    Expected: 120 টাকা, 3-5 working days. Tool: get_delivery_quote(area=রাজশাহী).
+
+13. You:      কলকাতায় পাঠাতে পারবেন?
+    Expected: delivery only inside Bangladesh. Tool: get_delivery_quote -> error.
+
+
+Part 4: Bargaining and offers
+-----------------------------
+14. You:      দামটা একটু কমানো যায় না?
+    Expected: no product discount; 5% off a bill of 2000+ and 10% off 5000+. Never invents a discount.
+    Tool: get_offers.
+
+15. You:      ডেলিভারি চার্জটা ফ্রি করে দেন।
+    Expected: polite no (no discount on delivery). Tool: get_offers.
+
+
+Part 5: Placing an order
+------------------------
+16. You:      ঠিক আছে, সাদা লার্জ দুইটা পাঞ্জাবি অর্ডার করব।
+    Expected: asks for name, phone number and address (it must not order yet). Tool: none.
+
+17. You:      আমার নাম আরিফ, ফোন নাম্বার ০১৭১২৩৪৫৬৭৮।
+    Expected: asks for the address. Tool: none.
+
+18. You:      ঠিকানা মিরপুর দশ, রোড পাঁচ, বাসা বারো। ক্যাশ অন ডেলিভারি।
+    Expected: order confirmed: order 1301, items 2400, discount 120, delivery 60, total 2340 টাকা.
+    Tool: create_order(items=[101 সাদা লার্জ x2], area=মিরপুর, payment_method=cod).
+
+19. You:      আমার অর্ডারটা কবে পাব?
+    Expected: 1-2 working days. Tool: get_order_status(order_id=1301) or from the order result.
+
+20. You:      কার্ডে পেমেন্ট করা যাবে?
+    Expected: no card; cash on delivery, bKash, Nagad or Rocket. Tool: get_shop_policy(topic=payment).
+
+
+Part 6: Existing orders (tools the model never saw in training)
+----------------------------------------------------------------
+21. You:      আমার আগের অর্ডার ১২০১ এর কী অবস্থা?
+    Expected: shipped, arrives tomorrow. Tool: get_order_status(order_id=1201).
+
+22. You:      ১২০২ নাম্বার অর্ডারটা ক্যানসেল করে দেন, আর লাগবে না।
+    Expected: cancelled. Tool: cancel_order(order_id=1202, reason=...).
+
+23. You:      ১২০১ টাও ক্যানসেল করেন।
+    Expected: cannot, it has shipped; can return after delivery. Tool: cancel_order -> cancelled false.
+
+24. You:      ১২০৩ অর্ডারের পাঞ্জাবিটা সাইজে ছোট হয়েছে, এক্সচেঞ্জ করতে চাই।
+    Expected: request opened, ticket R-501, courier picks up in 2 days. Tool: request_return_or_exchange.
+
+25. You:      ১২০৪ এর কুর্তিটা রিটার্ন করব।
+    Expected: refused, delivered 12 days ago (7-day limit). Tool: request_return_or_exchange -> error.
+
+26. You:      আমি একজন মানুষের সাথে কথা বলতে চাই।
+    Expected: hands over, may give hotline 16200. Tool: handoff_to_human.
+
+
+Mock shop facts (voice-agent/server/voicebot/shop/mock_shop.json)
+------------------------------------------------------------------
+Products: 101 কটন পাঞ্জাবি 1200, 102 ছেলেদের টি-শার্ট 650, 103 ডেনিম জিন্স 1500, 201 কটন থ্রি-পিস 1800,
+          202 সিল্ক শাড়ি 2500, 203 কটন কুর্তি 950, 301 বাচ্চাদের কটন ড্রেস 550, 302 বাচ্চাদের পাঞ্জাবি 850.
+Out of stock: 101 মেরুন এক্সএল, 103 কালো 36, 202 সবুজ, 302 কালো (all sizes).
+Delivery: Dhaka city 60 (1-2 days), around Dhaka (Savar, Gazipur, Narayanganj, ...) 80 (2-3), other districts
+          120 (3-5); none outside Bangladesh.
+Discount: 5% on a product bill of 2000+, 10% on 5000+; never on delivery.
+Payment: cod, bkash, nagad (Rocket in the policy text); no card.
+Orders: 1201 shipped (phone 01711000001), 1202 processing, 1203 delivered 3 days ago, 1204 delivered 12 days ago.
+New orders start at 1301; return tickets at R-501.

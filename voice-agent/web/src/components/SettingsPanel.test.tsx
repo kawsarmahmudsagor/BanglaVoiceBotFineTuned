@@ -251,3 +251,14 @@ describe("SettingsPanel LLM picker", () => {
     expect(next.config!.llm).toBe("gemma-4-e4b");
   });
 });
+
+describe("SettingsPanel tool calling", () => {
+  it("shows the switch, checked when on, disabled without a mock shop", () => {
+    const on = render({ tools_available: true }, { tools: true });
+    expect(on).toMatch(/<input id="tools" type="checkbox" checked=""/); expect(on).toContain("Tool calling (mock shop)");
+    expect(render({ tools_available: false }, { tools: false })).toMatch(/<input id="tools" type="checkbox" disabled=""/);
+  });
+  it("hides the switch for an older server", () => {
+    expect(render({}, {})).not.toContain("Tool calling");
+  });
+});

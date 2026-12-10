@@ -30,7 +30,9 @@ from typing import TYPE_CHECKING, Callable, Iterable, Iterator
 
 from voicebot.conversation import Conversation
 from voicebot.llm.base import GenerationParams, LLMError
+from voicebot.shop.tools_v1 import SELLER_RAG_TEMPLATE, SELLER_SYSTEM_PROMPT, TOOLS
 from voicebot.speech_filter import filter_stream
+from voicebot.tool_loop import ToolTurn
 from voicebot.timing import TurnTimer
 from voicebot.tts import drain_audio_queue, list_voices, output_format as tts_output_format, set_voice
 
@@ -82,7 +84,8 @@ class VoiceSession:
                  record_extras: Callable[[float, float], dict] | None = None,
                  barge_in_min_ms: int = 200,
                  diarizer_factory: Callable[[Callable[[str, str], None]], Diarizer] | None = None,
-                 stt_stream=None, unsupported: dict[str, str] | None = None) -> None:
+                 stt_stream=None, unsupported: dict[str, str] | None = None,
+                 shop=None, tools_enabled: bool = False) -> None:
         self.backend, self.audio, self.stream, self.conversation = backend, audio, stream, conversation
         self.params, self.voice, self.voices, self.info = params, voice, list(voices), dict(info)
         self._rec_wall: float | None = None   # wall clock of the latest on_recording_start (bounds the turn's STT windows)
@@ -90,6 +93,10 @@ class VoiceSession:
         # Features refused with a reason (Bangla: voicebot.bn.UNSUPPORTED), keyed word_align / barge_in_words.
         self.unsupported = dict(unsupported or {})
         self.timer = timer if timer is not None else TurnTimer()
+        # Tool calling (spec 2026-12-10): the trained seller tools answered by a mock shop (voicebot.shop); switched
+        # with update_settings {"tools": bool}. tools_enabled is guarded by _state_lock.
+        self.shop = shop
+        self.tools_enabled = bool(tools_enabled and shop is not None)
         self.metrics_sink = metrics_sink
         self.ack_timeout = ack_timeout
         self._emit_fn: Callable[[dict], None] | None = None
@@ -231,7 +238,9 @@ class VoiceSession:
                             "word_align": self.word_align, "barge_in_mode": barge_mode,
                             "barge_in_min_ms": barge_min, "diarization": diar_on, "diar_mode": diar_mode,
                             "diar_wait_ms": diar_wait, "tts_ref": getattr(self.stream, "tts_ref", None),
-                            "nfe_step": getattr(self.stream, "nfe_step", None)},
+                            "nfe_step": getattr(self.stream, "nfe_step", None), "tools": self.tools_enabled},
+               "tools_available": self.shop is not None, "seller_prompt": SELLER_SYSTEM_PROMPT,
+               "seller_rag_template": SELLER_RAG_TEMPLATE,
                "unsupported": dict(self.unsupported),
                "barge_words_available": self.barge_words_available(),
                "diarization_available": self.diarization_available()}
@@ -435,6 +444,13 @@ class VoiceSession:
             bad.append("system_prompt must be a string")
         if "rag_template" in cmd and not (isinstance(cmd["rag_template"], str) and "{context}" in cmd["rag_template"]):
             bad.append("rag_template must be a string containing {context}")
+        if "tools" in cmd:
+            if not isinstance(cmd["tools"], bool):
+                bad.append("tools must be true or false")
+            elif cmd["tools"] and self.shop is None:
+                bad.append("tools need the mock shop, which this server did not load")
+            elif cmd["tools"] and not getattr(self.backend, "supports_tools", False):
+                bad.append("tools need an LLM served by llama-server (tool calls)")
         if "word_align" in cmd and not isinstance(cmd["word_align"], bool):
             bad.append("word_align must be true or false")
         elif cmd.get("word_align") is True and "word_align" in self.unsupported:
@@ -567,6 +583,8 @@ class VoiceSession:
                 self.conversation.system_prompt = cmd["system_prompt"]
             if "rag_template" in cmd:
                 self.conversation.rag_template = cmd["rag_template"]
+            if "tools" in cmd:
+                self.tools_enabled = cmd["tools"]
             if "voice" in cmd and cmd["voice"] != self.voice:
                 self.voice = self._pending_voice = cmd["voice"]
             if "barge_in_mode" in cmd:
@@ -1380,6 +1398,9 @@ class VoiceSession:
             params = self.params
             voice, self._pending_voice = self._pending_voice, None
             messages = self.conversation.messages(text)
+            backend = self.backend
+            tool_turn = (ToolTurn(backend, self.shop, TOOLS, on_call=lambda c: self._emit({"type": "tool_call", "turn_id": turn_id, **c}))
+                         if self.tools_enabled and getattr(backend, "supports_tools", False) else None)
         rag_settings = self.rag.settings if self.rag is not None else None  # the RAG switch at turn start
         diar_record = self._diar_turn_fields()   # the diarization switch at turn start
         if diar_fields is not None:   # a voice turn's speaker decision
@@ -1406,7 +1427,9 @@ class VoiceSession:
             # iterator on its own thread, where a raise would be lost.
             consumed.append(True)
             try:
-                for chunk in filter_stream(self._marked(self.backend.stream(messages, params, stop_event))):
+                source = (tool_turn.stream(messages, params, stop_event) if tool_turn is not None
+                          else backend.stream(messages, params, stop_event))
+                for chunk in filter_stream(self._marked(source)):
                     if stop_event.is_set():
                         break
                     self.timer.mark("first_text")
@@ -1510,7 +1533,7 @@ class VoiceSession:
             # ack, or the full reply when no ack came.
             stored = reply if heard is None else heard
             if stored:
-                self.conversation.add_exchange(text, stored)
+                self.conversation.add_exchange(text, stored, steps=tool_turn.steps if tool_turn is not None else None)
             self._emit({"type": "assistant_done", "text": reply, "interrupted": interrupted, "heard": heard})
             with self._state_lock:
                 # Barge-in settings and counts, plus heard (also set by a Stop-button cut with barge-in off).
@@ -1518,8 +1541,11 @@ class VoiceSession:
                                     "barge_in_min_ms": barge_min_ms, "barge_false_triggers": self._barge_false,
                                     "heard": heard}
                 diar_record["diar_rejects"] = self._diar_rejects
+            tool_fields = {"tools_enabled": tool_turn is not None}
+            if tool_turn is not None:
+                tool_fields.update(tool_calls=tool_turn.calls, tool_ms=sum(c["ms"] for c in tool_turn.calls))
             self._finish_metrics(turn_id, source, interrupted, params, reply, text, rag_fields, interrupt_fields,
-                                 diar_record, (stt_wall, turn_wall))
+                                 diar_record, (stt_wall, turn_wall), tool_fields=tool_fields)
         except Exception as e:
             log.exception("turn %d failed", turn_id)
             self._error("llm_error", str(e))
@@ -1600,7 +1626,8 @@ class VoiceSession:
 
     def _finish_metrics(self, turn_id: int, source: str, interrupted: bool, params: GenerationParams,
                         reply: str, transcript: str, rag_fields: dict, interrupt_fields: dict,
-                        diar_record: dict, since: tuple[float, float] | None = None) -> None:
+                        diar_record: dict, since: tuple[float, float] | None = None, *,
+                        tool_fields: dict | None = None) -> None:
         report = self.timer.report()
         metrics = {"type": "metrics", "turn_id": turn_id, "source": source, "interrupted": interrupted, **report}
         self._emit(metrics)
@@ -1629,6 +1656,7 @@ class VoiceSession:
         record.update(rag_fields)
         record.update(interrupt_fields)
         record.update(diar_record)
+        record.update(tool_fields or {})
         record["word_align"] = self.word_align
         with self._state_lock:
             prompt, template = self.conversation.system_prompt, self.conversation.rag_template

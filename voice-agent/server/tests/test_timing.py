@@ -193,3 +193,13 @@ def test_format_turn_prints_diarization_fields_and_events():
     assert 'speaker 1 | "hello there"' in ign
     ff = format_turn({"event": "barge_false_fire", "ts": "x", "turn_id": 2, "barge_in_mode": "onset", "barge_in_min_ms": 200})
     assert "barge_false_fire | turn 2 | onset 200 ms" in ff          # v3 line unchanged
+
+
+def test_format_turn_lists_tool_calls():
+    from voicebot.timing import format_turn
+    rec = {"turn_id": 3, "source": "text", "ts": "x", "tools_enabled": True, "tool_ms": 3,
+           "tool_calls": [{"name": "get_delivery_quote", "arguments": {"area": "মিরপুর"},
+                           "result": {"area": "মিরপুর", "charge": 60}, "ms": 3}]}
+    text = format_turn(rec)
+    assert 'tool 1: get_delivery_quote {"area": "মিরপুর"} -> {"area": "মিরপুর", "charge": 60} (3 ms)' in text
+    assert "tools_enabled=True" in text and "tool_ms=3" in text

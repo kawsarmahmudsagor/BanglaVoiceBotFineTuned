@@ -154,7 +154,8 @@ _CONTEXT_KEYS = ("llm_backend", "model_label", "audio_io", "stt_model", "stt_dev
                  "rag_enabled", "rag_embedder", "rag_top_k", "rag_min_score", "rag_max_context_chars",
                  "rag_chunk_size", "rag_chunk_overlap", "rag_chunks_used", "rag_context_chars", "rag_error",
                  "barge_in_mode", "barge_in_min_ms", "barge_false_triggers",
-                 "diarization", "diar_mode", "diar_speaker", "diar_lag_ms", "diar_rejects", "diar_rtf")
+                 "diarization", "diar_mode", "diar_speaker", "diar_lag_ms", "diar_rejects", "diar_rtf",
+                 "tools_enabled", "tool_ms")
 
 
 def _indent(text: str, n: int) -> str:
@@ -223,6 +224,11 @@ def format_turn(record: dict) -> str:
         lines.append(_indent(str(record["system_prompt"]), 4))
         lines.append("  rag template:")
         lines.append(_indent(str(record.get("rag_template", "")), 4))
+    for i, c in enumerate(record.get("tool_calls") or [], 1):
+        args = c.get("arguments")
+        args = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
+        lines.append(f"  tool {i}: {c.get('name')} {args} -> {json.dumps(c.get('result'), ensure_ascii=False)} "
+                     f"({c.get('ms')} ms)")
     if record.get("rag_context"):
         lines.append("  rag context:")
         lines.append(_indent(str(record["rag_context"]), 4))

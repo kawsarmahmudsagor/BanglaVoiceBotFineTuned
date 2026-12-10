@@ -161,3 +161,14 @@ def test_call_page_served(tmp_path):
 def test_call_page_absent_without_build(tmp_path):
     with TestClient(create_app(Settings.load(env={}), session_factory=lambda s: FakeSession(), web_dist=tmp_path)) as c:
         assert c.get("/call").status_code == 404
+
+
+def test_tools_enabled_session_parts():   # spec 2026-12-10
+    from voicebot.config import DEFAULT_RAG_TEMPLATE_BN, Settings
+    from voicebot.shop.tools_v1 import SELLER_RAG_TEMPLATE, SELLER_SYSTEM_PROMPT
+    from voicebot.web import _conversation, _load_shop
+    c = _conversation(Settings.load(env={"TOOLS_ENABLED": "true"}))
+    assert (c.system_prompt, c.rag_template) == (SELLER_SYSTEM_PROMPT, SELLER_RAG_TEMPLATE)
+    assert _conversation(Settings.load(env={})).rag_template == DEFAULT_RAG_TEMPLATE_BN
+    assert _load_shop(Settings.load(env={})).call("get_offers", {})["offers"]
+    assert _load_shop(Settings.load(env={"SHOP_DATA": "/nonexistent/shop.json"})) is None

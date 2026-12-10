@@ -24,7 +24,7 @@ trl 1.15.0, torch 2.7.1+cu128, llama.cpp image `ghcr.io/ggml-org/llama.cpp:serve
 | Tool-call format: platform prep, HF generate, llama-server `--jinja` | **Works.** Format test run `r-9ee46006` (section 5) |
 | Seller-style e-commerce dataset | **Built**: `seller-ecommerce@v1` (section 2a, 6) |
 | Tool-call evaluation in the platform | Not built (G5) |
-| Voice agent serving a fine-tuned Gemma 4 | Not done (G4, G6, G7) |
+| Voice agent serving a fine-tuned Gemma 4 | **Tool calling built** (2026-12-10, branch `feat/voice-agent-tools`): the 12 trained tools + a mock shop, the training prompt, thinking off per request (G4). Live check on the VM pending; G6, G7 open |
 
 ## 2. Runs
 

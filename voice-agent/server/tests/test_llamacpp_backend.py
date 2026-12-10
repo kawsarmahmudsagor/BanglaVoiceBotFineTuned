@@ -76,3 +76,38 @@ def test_start_external_waits_for_health():
                         server_factory=lambda s: pytest.fail("must not start server"),
                         status=lambda u: seq.pop(0), sleep=lambda s: None)
     b.start(); assert seq == []
+
+
+# ---------- tool calls (voicebot.shop, spec 2026-12-10) ----------
+
+def _tc(index, id=None, name=None, args=None):
+    return NS(index=index, id=id, function=NS(name=name, arguments=args))
+
+class ToolStream(FakeStream):
+    def __init__(self, chunks): super().__init__([]); self.chunks = chunks
+    def __iter__(self): yield from self.chunks
+
+def test_sends_tools_and_collects_streamed_tool_calls():
+    chunks = [NS(choices=[NS(delta=NS(content=None, tool_calls=[_tc(0, "c1", "search_products", '{"que')]))]),
+              NS(choices=[NS(delta=NS(content=None, tool_calls=[_tc(0, None, None, 'ry": "শাড়ি"}')]))]),
+              NS(choices=[NS(delta=NS(content=None, tool_calls=[_tc(1, "c2", "get_offers", "{}")]))]),
+              NS(choices=[NS(delta=NS(content=None, tool_calls=None), finish_reason="tool_calls")])]
+    c = FakeClient(); c.stream_obj = ToolStream(chunks)
+    b = backend(c); tools = [{"type": "function", "function": {"name": "search_products"}}]
+    assert list(b.stream(MSGS, P, threading.Event(), tools=tools)) == []
+    assert c.kwargs["tools"] == tools
+    assert b.last_tool_calls == [{"id": "c1", "name": "search_products", "arguments": '{"query": "শাড়ি"}'},
+                                 {"id": "c2", "name": "get_offers", "arguments": "{}"}]
+    assert b.last_finish_reason == "tool_calls"
+
+def test_without_tools_no_tools_key_and_no_calls():
+    c = FakeClient(["Hi"]); b = backend(c)
+    assert list(b.stream(MSGS, P, threading.Event())) == ["Hi"]
+    assert "tools" not in c.kwargs and b.last_tool_calls == []
+
+def test_tool_choice_is_passed():
+    c = FakeClient(["ok"]); list(backend(c).stream(MSGS, P, threading.Event(), tools=[{}], tool_choice="none"))
+    assert c.kwargs["tool_choice"] == "none"
+
+def test_supports_tools():
+    assert backend(FakeClient()).supports_tools is True

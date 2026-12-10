@@ -28,3 +28,15 @@ def test_default_rag_template_is_exact():
     from voicebot.config import DEFAULT_RAG_TEMPLATE_BN
     assert Conversation("S", 1).rag_template == DEFAULT_RAG_TEMPLATE_BN
     assert DEFAULT_RAG_TEMPLATE_BN.count("{context}") == 1
+
+
+def test_tool_steps_sit_between_the_user_and_the_reply():   # spec 2026-12-10: history as in training
+    c = Conversation("S", 10)
+    steps = [{"role": "assistant", "content": None, "tool_calls": [{"id": "c1"}]},
+             {"role": "tool", "tool_call_id": "c1", "name": "get_offers", "content": "{}"}]
+    c.add_exchange("u1", "a1", steps=steps)
+    assert c.messages("u2") == [{"role": "system", "content": "S"}, {"role": "user", "content": "u1"}, *steps,
+                                {"role": "assistant", "content": "a1"}, {"role": "user", "content": "u2"}]
+    assert c.turns == [("u1", "a1")]
+    steps.clear()                                       # the history keeps its own copy
+    assert len(c.messages("x")) == 6

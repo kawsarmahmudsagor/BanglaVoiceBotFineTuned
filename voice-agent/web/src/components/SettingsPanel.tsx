@@ -220,6 +220,20 @@ export function SettingsPanel({ config, settings, onChange, catalog, switching, 
         </div>
       )}
 
+      {config?.defaults.tools !== undefined && (
+        <div className="field">
+          <label className="check" title="Send the seller LLM's 12 trained tools; a mock shop (voicebot/shop/mock_shop.json) answers them">
+            <input id="tools" type="checkbox" checked={!!settings?.tools}
+              disabled={disabled || !config.tools_available}
+              onChange={e => onChange({ tools: e.target.checked })} />
+            <span>Tool calling (mock shop)</span>
+          </label>
+          <p className="hint">{config.tools_available
+            ? "For the fine-tuned seller LLM; use the trained seller prompt (System prompt tab). RAG still applies."
+            : "This server has no mock shop loaded."}</p>
+        </div>
+      )}
+
       {config?.defaults.word_align !== undefined && (
         <div className="field">
           <label className="check" title={noAlign ?? "Forced word alignment for TTS models without word timings (Piper, Qwen, Inflect, Coqui)"}>
