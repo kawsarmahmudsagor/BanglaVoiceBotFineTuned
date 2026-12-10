@@ -1448,3 +1448,15 @@ def test_rag_stays_on_with_tools(make, events, rag):
     s.handle({"type": "send_text", "text": "দোকানের নাম কী?"}); _idle(events)
     assert rag.queries == ["দোকানের নাম কী?"] and b.tool_kw == [TOOLS]
     assert "রঙধনু পোশাক ঘর" in b.calls[0][0][0]["content"]
+
+
+def test_latin_words_are_respelled_for_the_tts_only(make, backend, stream, events, conv):
+    from voicebot.bn.latin import Transliterator
+    backend.chunks = ["Delivery char", "ge ৭০ টাকা।"]
+    s = make(translit=Transliterator({"delivery": "ডেলিভারি", "charge": "চার্জ"}))
+    s.handle({"type": "send_text", "text": "Hi"}); wait_for(lambda: "assistant_done" in types(events))
+    assert stream.text() == "ডেলিভারি চার্জ ৭০ টাকা।"                       # what the TTS read
+    done = next(e for e in events if e["type"] == "assistant_done")
+    assert done["text"] == "Delivery charge ৭০ টাকা।"                         # what the chat shows
+    assert "".join(e["text"] for e in events if e["type"] == "assistant_delta") == "Delivery charge ৭০ টাকা।"
+    assert conv.turns == [("Hi", "Delivery charge ৭০ টাকা।")]

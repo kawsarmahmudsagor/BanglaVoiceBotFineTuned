@@ -85,7 +85,7 @@ class VoiceSession:
                  barge_in_min_ms: int = 200,
                  diarizer_factory: Callable[[Callable[[str, str], None]], Diarizer] | None = None,
                  stt_stream=None, unsupported: dict[str, str] | None = None,
-                 shop=None, tools_enabled: bool = False) -> None:
+                 shop=None, tools_enabled: bool = False, translit=None) -> None:
         self.backend, self.audio, self.stream, self.conversation = backend, audio, stream, conversation
         self.params, self.voice, self.voices, self.info = params, voice, list(voices), dict(info)
         self._rec_wall: float | None = None   # wall clock of the latest on_recording_start (bounds the turn's STT windows)
@@ -96,6 +96,8 @@ class VoiceSession:
         # Tool calling (spec 2026-12-10): the trained seller tools answered by a mock shop (voicebot.shop); switched
         # with update_settings {"tools": bool}. tools_enabled is guarded by _state_lock.
         self.shop = shop
+        # Latin words respelled in Bangla script for the TTS only (voicebot.bn.latin); the chat text and history keep them
+        self.translit = translit
         self.tools_enabled = bool(tools_enabled and shop is not None)
         self.metrics_sink = metrics_sink
         self.ack_timeout = ack_timeout
@@ -1429,13 +1431,20 @@ class VoiceSession:
             try:
                 source = (tool_turn.stream(messages, params, stop_event) if tool_turn is not None
                           else backend.stream(messages, params, stop_event))
+                speak = self.translit.streamer() if self.translit is not None else None
                 for chunk in filter_stream(self._marked(source)):
                     if stop_event.is_set():
                         break
                     self.timer.mark("first_text")
                     parts.append(chunk)
                     self._emit({"type": "assistant_delta", "text": chunk})
-                    yield chunk
+                    spoken = speak.feed(chunk) if speak is not None else chunk
+                    if spoken:
+                        yield spoken
+                if speak is not None and not stop_event.is_set():
+                    tail = speak.finish()
+                    if tail:
+                        yield tail
             except Exception as e:
                 errors.append(e)
 
