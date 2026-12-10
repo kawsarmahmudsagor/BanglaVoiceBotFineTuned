@@ -229,8 +229,14 @@ class Transliterator:
                 suffix = text[pos + 1]
                 pos += 1                              # "bike-টা" -> "বাইকটা"
                 if suffix in _VOWEL_SIGN and _CONSONANT.search(bn):
-                    bn += _VOWEL_SIGN[suffix]          # "Course-এ" -> "কোর্সে"
+                    bn += _VOWEL_SIGN[suffix]          # "Course-এ" -> "কোর্সে", "bike-এর" -> "বাইকের"
                     pos += 1
+                elif suffix == "এ" and (pos + 1 == len(text) or not 0x0980 <= ord(text[pos + 1]) <= 0x09FF):
+                    bn += "য়ে"                          # after a vowel: "Agargaon-এ" -> "আগারগাঁওয়ে"
+                    pos += 1
+            if text.startswith(".", pos) and (pos + 1 == len(text) or text[pos + 1].isspace()):
+                bn += "।"                              # the TTS was trained on "।" sentence ends
+                pos += 1
             out.append(bn)
         out.append(text[pos:])
         return "".join(out)

@@ -37,6 +37,15 @@ def test_bangla_suffix_after_a_hyphen_joins_the_word():
     assert t.convert("bike-টা নিন") == "বাইকটা নিন"
     assert t.convert("Course-এ আছে") == "কোর্সে আছে"          # vowel suffix becomes its vowel sign
     assert t.convert("delivery-তে দিব") == "ডেলিভারিতে দিব"
+    t.table["agargaon"] = "আগারগাঁও"
+    assert t.convert("Agargaon-এ দিব") == "আগারগাঁওয়ে দিব"
+    assert t.convert("bike-এর দাম") == "বাইকের দাম"
+
+
+def test_a_full_stop_after_a_respelled_word_becomes_a_dari():
+    t = tr()
+    assert t.convert("একটা bike. দাম ৫০০।") == "একটা বাইক। দাম ৫০০।"
+    assert t.convert("নতুন bike.") == "নতুন বাইক।"
 
 
 def test_unknown_word_never_reaches_the_tts_and_is_logged(tmp_path):
