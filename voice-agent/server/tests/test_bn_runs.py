@@ -84,10 +84,10 @@ def test_label_carries_eval_metric(runs):
     assert "eval" not in e["r-cb000001"].label
 
 
-def test_base_catalog_loads_seven_bangla_entries():
+def test_base_catalog_loads_eight_bangla_entries():
     entries = load_catalog(CATALOG)
     assert [e.slug for e in entries] == ["whisper-turbo-bn", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali",
-                                         "cosyvoice3-base", "qwen3-5-9b", "gemma-4-e4b"]
+                                         "cosyvoice3-base", "qwen3-5-9b", "gemma-4-e4b", "bangla-llm-qwen2-5-7b"]
     e = by_slug(entries)
     stt = e["whisper-turbo-bn"]
     assert (stt.model, stt.engine, stt.device, stt.language, stt.options) == (
@@ -272,3 +272,14 @@ def test_unnamed_or_corrupt_name_keeps_todays_label(runs):
     after = {e.slug: e.label for e in scan_runs(runs)}
     assert after == before
     assert "run_name" not in by_slug(scan_runs(runs))["r-f5f5f5f5"].options
+
+
+def test_load_entries_skips_a_gguf_llm_entry_whose_file_is_missing(tmp_path):
+    there = tmp_path / "here.gguf"
+    there.write_bytes(b"x")
+    cat = tmp_path / "catalog.toml"
+    rows = [("hf-llm", "org/repo-GGUF:Q4_K_M"), ("gone-llm", str(tmp_path / "missing.gguf")), ("file-llm", str(there))]
+    cat.write_text("".join(
+        f'[[entry]]\nslug = "{s}"\nkind = "llm"\nengine = "llamacpp"\nmodel = "{m.replace(chr(92), "/")}"\n'
+        f'device = "cuda"\nfamily = "qwen"\n\n' for s, m in rows), encoding="utf-8")
+    assert [e.slug for e in load_entries(cat, tmp_path / "no-runs")] == ["hf-llm", "file-llm"]

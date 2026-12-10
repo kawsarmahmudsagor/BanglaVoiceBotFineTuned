@@ -115,8 +115,14 @@ def scan_runs(root: Path) -> list[Entry]:
 
 
 def load_entries(catalog: Path, runs_root: Path) -> list[Entry]:
-    """The base catalog, then the runs newest first; a run whose slug is already taken is dropped."""
-    entries = load_catalog(catalog)
+    """The base catalog, then the runs newest first; a run whose slug is already taken is dropped. A catalog llm entry
+    that names a .gguf file missing on this machine is left out (such files are built on the VM only)."""
+    entries = []
+    for e in load_catalog(catalog):
+        if e.kind == "llm" and e.model.lower().endswith(".gguf") and not Path(e.model).is_file():
+            log.info("catalog llm %s left out: %s not found", e.slug, e.model)
+            continue
+        entries.append(e)
     seen = {e.slug for e in entries}
     for e in scan_runs(runs_root):
         if e.slug not in seen:

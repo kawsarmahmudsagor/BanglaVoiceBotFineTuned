@@ -35,6 +35,13 @@ def test_catalog_has_both_base_llms():
     assert e["gemma-4-e4b"].family == "gemma" and e["qwen3-5-9b"].family == "qwen"
 
 
+def test_catalog_has_bangla_llm_gguf():
+    b = by_slug(load_catalog(CATALOG))["bangla-llm-qwen2-5-7b"]
+    assert (b.kind, b.engine, b.family, b.vram_mb) == ("llm", "llamacpp", "qwen", 6000)
+    assert b.model == "/srv/mlops/models/bangla-llm/Bangla-LLM-Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+    assert "FHJibon/Bangla-LLM" in b.label
+
+
 def make_llm_run(root: Path, rid: str, *, train="seller-ecommerce", base="google/gemma-4-E4B-it", gguf_bytes=2_097_152,
                  write_file=True, name="LLM-SFT · gemma seller"):
     run = root / rid
