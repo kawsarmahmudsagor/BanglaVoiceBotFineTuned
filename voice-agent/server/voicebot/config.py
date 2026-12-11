@@ -60,6 +60,13 @@ class ConfigError(ValueError):
     """Invalid or missing setting. The message always names the variable."""
 
 
+def _voice_list(raw: str) -> tuple:
+    """A comma-separated list of voice names; "off" or "none" is the empty list."""
+    if raw.strip().lower() in ("off", "none"):
+        return ()
+    return tuple(v.strip() for v in raw.split(",") if v.strip())
+
+
 def _bool(raw: str) -> bool:
     v = raw.strip().lower()
     if v in ("true", "1", "yes"):
@@ -118,6 +125,8 @@ class Settings:
     stt_realtime: str = "off"
     tts_model: str = "r-238b721e"
     tts_ref: str = ""  # TTS_REF: reference clip to start with, by file stem (speaker) or path; "" = default
+    # TTS_SH_VOICES: voices whose lone স is sent to the TTS as শ (they say it "ch"; voicebot.bn.sh_respell); off: none
+    tts_sh_voices: tuple = ("Farhan", "Lina")
     gpu_total_mb: int = 32607
     llm_vram_mb: int = 7000
     kokoro_trim_silence: bool = False
@@ -225,6 +234,7 @@ class Settings:
             stt_realtime=get("STT_REALTIME", "off"),
             tts_model=get("TTS_MODEL", "r-238b721e"),
             tts_ref=get("TTS_REF", ""),
+            tts_sh_voices=get("TTS_SH_VOICES", "Farhan,Lina", _voice_list),
             gpu_total_mb=get("GPU_TOTAL_MB", "32607", int),
             llm_vram_mb=get("LLM_VRAM_MB", "7000", int),
             kokoro_trim_silence=get("KOKORO_TRIM_SILENCE", "false", _bool),
