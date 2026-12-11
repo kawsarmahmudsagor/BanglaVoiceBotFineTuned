@@ -77,7 +77,7 @@ export default function App() {
           <main className="main">
             <ChatTranscript messages={state.messages} partial={state.partial} />
             <div className="dock">
-              <StatusBar config={state.config} switchingSlug={state.switchingSlug} connected={state.connected} status={state.status} metrics={state.metrics} error={state.error}
+              <StatusBar config={state.config} switchingSlug={state.switchingSlug} connected={state.connected} status={state.status} metrics={state.metrics} history={state.history} error={state.error}
                 onDismissError={() => dispatch({ kind: "dismiss_error" })} />
               <Composer status={state.status} listening={state.listening} connected={state.connected}
                 onToggleMic={() => void onToggleMic()} onSend={onSend} onStop={onStop} onClear={onClear}

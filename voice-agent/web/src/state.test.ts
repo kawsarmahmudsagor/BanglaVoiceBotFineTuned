@@ -83,6 +83,8 @@ describe("reducer", () => {
     expect(s.messages[1].metrics?.spans.stt_ms).toBe(300);
     s = srv(s, { type: "metrics", turn_id: 2, source: "voice", interrupted: false, marks: {}, spans: { ...spans, stt_ms: 1 } });
     expect(s.messages[1].metrics?.spans.stt_ms).toBe(300);   // a stale turn's metrics do not overwrite it
+    expect(s.history.length).toBe(2);
+    expect(reducer(s, { kind: "clear" }).history).toEqual([]);
   });
 
   it("status, metrics, error, clear, dismiss", () => {

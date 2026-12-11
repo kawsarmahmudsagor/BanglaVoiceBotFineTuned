@@ -7,6 +7,22 @@ export function secs(ms: number | null | undefined): string | null {
 
 export interface LatencyPart { label: string; value: string; title: string }
 
+/** The mean of each span over the turns that have it (null where none has it); TTS totals likewise. */
+export function averageMetrics(list: Metrics[]): Metrics | null {
+  if (list.length === 0) return null;
+  const mean = (xs: (number | null | undefined)[]) => {
+    const v = xs.filter((x): x is number => x != null);
+    return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
+  };
+  const keys = Object.keys(list[list.length - 1].spans) as (keyof Metrics["spans"])[];
+  const spans = Object.fromEntries(keys.map(k => [k, mean(list.map(m => m.spans[k]))])) as Metrics["spans"];
+  const withTts = list.filter(m => m.tts);
+  const synth = mean(withTts.map(m => m.tts!.synth_ms));
+  const tts = synth == null ? undefined : { synth_ms: synth, sentences: withTts.length,
+    audio_s: withTts.reduce((a, m) => a + m.tts!.audio_s, 0) / withTts.length };
+  return { turn_id: list[list.length - 1].turn_id, source: "voice", interrupted: false, marks: {}, spans, ...(tts ? { tts } : {}) };
+}
+
 /** One turn's STT / LLM / TTS / response times, in seconds, for the chat's latency line. */
 export function latencyParts(m: Metrics): LatencyPart[] {
   const s = m.spans;

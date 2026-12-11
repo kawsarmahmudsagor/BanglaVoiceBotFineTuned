@@ -17,6 +17,8 @@ export interface AppState {
   settings: Defaults | null;
   messages: ChatMessage[];
   metrics: Metrics | null;
+  /** Every turn's metrics since the last Clear, for the averages in the status bar. */
+  history: Metrics[];
   turnId: number | null;
   error: string | null;
   catalog: CatalogEntry[];
@@ -54,6 +56,7 @@ export const initialState: AppState = {
   settings: null,
   messages: [],
   metrics: null,
+  history: [],
   turnId: null,
   error: null,
   catalog: [],
@@ -150,7 +153,7 @@ function applyServer(state: AppState, e: ServerEvent): AppState {
       const last = state.messages[state.messages.length - 1];
       const messages = last && last.role === "assistant" && e.turn_id === state.turnId
         ? state.messages.map(m => (m === last ? { ...m, metrics } : m)) : state.messages;
-      return { ...state, metrics, messages };
+      return { ...state, metrics, messages, history: [...state.history, metrics] };
     }
     case "error":
       return { ...state, error: e.message };
@@ -222,6 +225,6 @@ export function reducer(state: AppState, action: Action): AppState {
     case "tab":
       return { ...state, tab: action.tab };
     case "clear":
-      return { ...state, messages: [], turnId: null };
+      return { ...state, messages: [], turnId: null, history: [] };
   }
 }

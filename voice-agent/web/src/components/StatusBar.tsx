@@ -1,5 +1,5 @@
 import type { Metrics, ServerConfig, SpanName, Status } from "../protocol";
-import { secs } from "../latency";
+import { averageMetrics, latencyParts, secs } from "../latency";
 
 interface Props {
   config?: ServerConfig | null;
@@ -7,6 +7,8 @@ interface Props {
   connected: boolean;
   status: Status;
   metrics: Metrics | null;
+  /** Every turn's metrics since the last Clear. */
+  history?: Metrics[];
   error: string | null;
   onDismissError(): void;
 }
@@ -31,7 +33,9 @@ function tooltip(m: Metrics, config?: ServerConfig | null): string {
   return `turn ${m.turn_id} (${m.source}${m.interrupted ? ", interrupted" : ""})${models}\nspans:\n${fmt(m.spans)}\nmarks (since start):\n${fmt(m.marks)}`;
 }
 
-export function StatusBar({ config, switchingSlug, connected, status, metrics, error, onDismissError }: Props) {
+export function StatusBar({ config, switchingSlug, connected, status, metrics, history = [], error, onDismissError }: Props) {
+  const avg = averageMetrics(history);
+  const avgParts = avg ? latencyParts(avg) : [];
   const state = connected ? status : "disconnected";
   const pillText = connected && switchingSlug ? `loading ${switchingSlug}` : state;
   const parts = metrics
@@ -56,6 +60,14 @@ export function StatusBar({ config, switchingSlug, connected, status, metrics, e
           </div>
         )}
       </div>
+      {avgParts.length > 0 && (
+        <div className="status-row average" title="Mean of each time over this session's turns that have it; Clear resets it">
+          <span className="perceived">Average ({history.length} turn{history.length === 1 ? "" : "s"}):</span>
+          <span className="latency">
+            {avgParts.map(p => <span key={p.label}><b>{p.label}</b> {p.value}</span>)}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
