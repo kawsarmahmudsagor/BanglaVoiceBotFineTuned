@@ -99,11 +99,13 @@ def test_base_catalog_loads_eight_bangla_entries():
         "cosyvoice3-base": ("worker", "cosyvoice", "FunAudioLLM/Fun-CosyVoice3-0.5B-2512")}
 
 
-def test_entries_base_first_runs_newest_first(runs):
+def test_entries_base_first_runs_newest_first(runs, tmp_path):
     slugs = [e.slug for e in load_entries(CATALOG, runs)]
-    assert slugs[:7] == ["whisper-turbo-bn", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali", "cosyvoice3-base",
-                         "qwen3-5-9b", "gemma-4-e4b"]
-    assert slugs[7:] == ["r-c0500001", "r-cb000001", "r-f5f5f5f5", "r-5af3e11f"]
+    base = [e.slug for e in load_entries(CATALOG, tmp_path / "no-runs")]  # 8 where the Bangla-LLM GGUF exists (VM)
+    assert base[:7] == ["whisper-turbo-bn", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali", "cosyvoice3-base",
+                        "qwen3-5-9b", "gemma-4-e4b"]
+    assert slugs[:len(base)] == base
+    assert slugs[len(base):] == ["r-c0500001", "r-cb000001", "r-f5f5f5f5", "r-5af3e11f"]
 
 
 def test_entries_drop_a_run_that_reuses_a_base_slug(tmp_path):
