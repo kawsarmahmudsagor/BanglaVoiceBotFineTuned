@@ -47,6 +47,7 @@ Open `http://localhost:5180` (and `/call` for the call page).
 | `STT_FINAL` / `STT_REALTIME` | `r-5af3e11f` / `off` | startup model slugs from `catalog.toml` or the runs |
 | `TTS_MODEL` | `r-238b721e` | startup TTS slug |
 | `TTS_REF` | empty | reference clip to start with, by file stem (the training speaker, e.g. `Farhan(premium)`) or path; empty = the run's own clip |
+| `TTS_SH_VOICES` | `Farhan,Lina` | voices whose lone স is sent to the TTS as শ (they say it "ch"); names before any bracket, comma-separated; `off` = none. Clusters (স্কুল) keep স; the chat text is unchanged |
 | `STT_SILENCE_SEC` | 0.6 | silence that ends a turn |
 | `LLM_MAX_TOKENS` | 256 | set from the LLM check (see `docs/vm-checks.md`) |
 | `RAG_EMBEDDER` | `hf:BAAI/bge-m3` | RAG embedder |

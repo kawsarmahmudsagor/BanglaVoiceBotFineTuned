@@ -227,6 +227,37 @@ def test_tts_ref_setting_without_a_match_falls_back_to_the_default(tmp_path, cap
     assert "TTS_REF" in caplog.text
 
 
+def test_sh_respelling_for_a_listed_voice_only(tmp_path):
+    # Farhan and Lina say a lone স as "ch" (training-26, 2026-12-11); শ is said right. Sonya is left alone.
+    for name, sent in (("Lina(take2)", "শাহায্য শেটির স্কুল।"), ("Sonya(support)", "সাহায্য সেটির স্কুল।")):
+        run, _ = f5_run_with_clips(tmp_path / name, {name: 9.0})
+        client = FakeClient(family="f5")
+        stream = make_worker_stream(run, SETTINGS, spawn=lambda family: client)
+        stream.engine.synthesize("সাহায্য সেটির স্কুল।")
+        assert client.reqs[-1]["text"] == sent, name
+
+
+def test_sh_respelling_follows_a_ref_switch(tmp_path):
+    from voicebot.bn.tts_worker import apply_ref, _refs
+    run, paths = f5_run_with_clips(tmp_path, {"Sonya": 8.0, "Farhan": 9.0})
+    client = FakeClient(family="f5")
+    stream = make_worker_stream(run, Settings.load(env={"TTS_REF": "Sonya"}), spawn=lambda family: client)
+    stream.engine.synthesize("সাহায্য।")
+    assert client.reqs[-1]["text"] == "সাহায্য।"
+    farhan = next(r for r in _refs(run, []) if str(r.wav) == paths["Farhan"])
+    apply_ref(stream, farhan, paths["Farhan"])
+    stream.engine.synthesize("সাহায্য।")
+    assert client.reqs[-1]["text"] == "শাহায্য।"
+
+
+def test_sh_respelling_off_when_no_voices_are_set(tmp_path):
+    run, _ = f5_run_with_clips(tmp_path, {"Lina": 9.0})
+    client = FakeClient(family="f5")
+    stream = make_worker_stream(run, Settings.load(env={"TTS_SH_VOICES": "off"}), spawn=lambda family: client)
+    stream.engine.synthesize("সাহায্য।")
+    assert client.reqs[-1]["text"] == "সাহায্য।"
+
+
 def test_ref_list_gives_length_and_no_warning_for_a_short_clip(tmp_path):
     run, paths = f5_run_with_clips(tmp_path, {"Beta": 9.0})
     ref = list_refs(run, [])[0]

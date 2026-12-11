@@ -13,6 +13,7 @@ from typing import Callable
 from app.core.text import bn_normalize
 from RealtimeTTS import TextToAudioStream
 
+from voicebot.bn.sh_respell import respell_sh, wants_sh
 from voicebot.bn.playground import (REPO, Ref, RefUnavailable, SentenceTiming, WorkerClient, WorkerEngine, WorkerError,
                                     fetch_ref, ref_wav, refs_for, registry, worker_command)
 from voicebot.config import REPO_ROOT
@@ -32,9 +33,11 @@ class BanglaWorkerEngine(WorkerEngine):
     dies ends the reply's synthesis: the rest of the reply is skipped and take_crash() reports it once; the next
     reply restarts the worker (load again)."""
 
-    def __init__(self, client: WorkerClient, ckpt: str = "", device: str = "cuda"):
+    def __init__(self, client: WorkerClient, ckpt: str = "", device: str = "cuda", sh_voices: tuple = ()):
         super().__init__(client)
         self._ckpt, self._device = ckpt, device
+        self.sh_voices = tuple(sh_voices)  # TTS_SH_VOICES: voices whose lone স is sent as শ (voicebot.bn.sh_respell)
+        self.sh = False                    # the current reference is one of them
         self._closed = False
         self._crash: str | None = None   # this reply's worker crash, until take_crash()
         self._crashed = False            # the worker died during this reply: skip its remaining sentences
@@ -51,6 +54,8 @@ class BanglaWorkerEngine(WorkerEngine):
         normalized = bn_normalize(text, mode="tts").strip()
         if not normalized:
             return True  # nothing to speak: skipped, not an error
+        if self.sh:
+            normalized = respell_sh(normalized)
         if self._crashed or self._closed:
             return False
         if not self._client.alive():
@@ -75,6 +80,10 @@ class BanglaWorkerEngine(WorkerEngine):
         self._crashed = True
         self._crash = message
         return False
+
+    def set_voice(self, ref_name: str) -> None:
+        """The reference now in use (its file stem, "" for none): turns the স -> শ respelling on or off."""
+        self.sh = wants_sh(ref_name, self.sh_voices)
 
     def take_crash(self) -> str | None:
         """The worker failure of the reply just played, once (None: none)."""
@@ -126,7 +135,8 @@ def make_worker_stream(entry, settings, *, spawn: Callable[[str], WorkerClient] 
     except BaseException:
         client.close()
         raise
-    stream = WorkerStream(BanglaWorkerEngine(client, entry.model, entry.device), entry, **_stream_kwargs(settings))
+    engine = BanglaWorkerEngine(client, entry.model, entry.device, sh_voices=getattr(settings, "tts_sh_voices", ()))
+    stream = WorkerStream(engine, entry, **_stream_kwargs(settings))
     for ref in startup_refs(entry, getattr(settings, "tts_ref", "")):
         try:
             _use(stream, _fetch(ref), ref_id(ref))
@@ -212,6 +222,7 @@ def list_refs(entry, entries: list) -> list[dict]:
 
 def _use(stream: WorkerStream, ref: Ref | None, rid: str | None) -> None:
     stream._ref, stream.tts_ref = ref, rid
+    stream.engine.set_voice(Path(ref.wav).stem if ref is not None and ref.wav is not None and not ref.builtin else "")
     stream.engine.configure(ref_wav(ref) if ref else "", ref.text if ref else "", stream.seed, stream.nfe_step)
 
 
