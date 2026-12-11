@@ -1442,6 +1442,13 @@ def test_config_reports_tools_and_the_seller_prompt(make):
     assert make().config()["tools_available"] is False
 
 
+def test_config_reports_the_sellora_prompt(make):
+    from voicebot.shop.sellora import SELLORA_RAG_TEMPLATE, SELLORA_SYSTEM_PROMPT
+    cfg = make().config()
+    assert cfg["sellora_prompt"] == SELLORA_SYSTEM_PROMPT
+    assert cfg["sellora_rag_template"] == SELLORA_RAG_TEMPLATE
+
+
 def test_rag_stays_on_with_tools(make, events, rag):
     rag.result = Retrieval(chunks=[Hit("d1", "shop.txt", 0, "রঙধনু", 0.9)], context="[shop.txt, part 1]\nরঙধনু পোশাক ঘর")
     s = make(rag=rag, shop=MockShop.load(), tools_enabled=True); s.backend = b = ToolBackend([["জি।"]])

@@ -10,8 +10,13 @@ describe("SystemPromptPanel seller prompt", () => {
       sellerPrompt="SELLER" />);
     expect(html).toContain("Seller prompt (trained)");
   });
+  it("offers the Sellora prompt when the server has one", () => {
+    const html = renderToStaticMarkup(<SystemPromptPanel settings={S} defaults={S} disabled={false} onChange={() => {}}
+      selloraPrompt="SELLORA" />);
+    expect(html).toContain("Sellora prompt (trained)");
+  });
   it("has no such button otherwise", () => {
     expect(renderToStaticMarkup(<SystemPromptPanel settings={S} defaults={S} disabled={false} onChange={() => {}} />))
-      .not.toContain("Seller prompt");
+      .not.toMatch(/Seller prompt|Sellora prompt/);
   });
 });

@@ -11,9 +11,14 @@ interface Props {
   sellerPrompt?: string;
   /** The RAG template that leaves shop facts to the tools; set together with the seller prompt. */
   sellerRagTemplate?: string;
+  /** The Sellora chat LLM's training prompt (server config sellora_prompt); it has no tools. */
+  selloraPrompt?: string;
+  /** The RAG template that keeps store facts to the knowledge base; set together with the Sellora prompt. */
+  selloraRagTemplate?: string;
 }
 
-export function SystemPromptPanel({ settings, defaults, disabled, onChange, sellerPrompt, sellerRagTemplate }: Props) {
+export function SystemPromptPanel({ settings, defaults, disabled, onChange, sellerPrompt, sellerRagTemplate,
+  selloraPrompt, selloraRagTemplate }: Props) {
   const off = disabled || !settings;
   // The template is held locally so an invalid edit stays visible but is never sent.
   const [template, setTemplate] = useState(settings?.rag_template ?? "");
@@ -41,6 +46,14 @@ export function SystemPromptPanel({ settings, defaults, disabled, onChange, sell
                 onChange({ system_prompt: sellerPrompt });
                 if (sellerRagTemplate) editTemplate(sellerRagTemplate);
               }}>Seller prompt (trained)</button>
+          )}
+          {selloraPrompt && (
+            <button type="button" className="ghost small" disabled={off}
+              title="The prompt the Sellora chat LLM was fine-tuned with; turns tools off, store facts come from the RAG"
+              onClick={() => {
+                onChange({ system_prompt: selloraPrompt, tools: false });
+                if (selloraRagTemplate) editTemplate(selloraRagTemplate);
+              }}>Sellora prompt (trained)</button>
           )}
         </div>
         <textarea id="system-prompt" rows={10} value={settings?.system_prompt ?? ""} disabled={off}

@@ -1,0 +1,80 @@
+রঙধনু পোশাক ঘর: Sellora চ্যাট মডেল টেস্ট
+(fine-tuned Sellora LLM, no tools + mock_rag.txt)
+
+Setup
+- LLM: the Sellora run r-3fce2683 ("LLM-SFT · gemma-4-E4B-it LoRA · sellora-ecommerce · Dec 10") in the LLM dropdown.
+- System prompt tab: press "Sellora prompt (trained)". It sets the prompt the model was trained with, turns tool
+  calling off and sets a RAG template that says: store facts only from the notes, otherwise say you are not sure.
+- RAG tab: mock_rag.txt uploaded (already on the VM), RAG on.
+- Optional baseline: switch the LLM to "Base · Gemma 4 E4B-it" with the same settings and ask the same lines.
+
+What it was trained on, and what it was not
+- Trained: polite, short Bangla support replies in 124 kinds of situations (order tracking, refunds, payment,
+  delivery, returns, account, privacy, coupons, fraud, product advice). The replies are general: it was trained
+  to ask for details or point to the official channel, never to state a store's own numbers.
+- Not trained: reading store facts from the RAG notes, tools, long multi-turn sales talk. Part A shows whether it
+  uses the notes anyway; parts B and C are what it was trained for.
+
+How to read a result
+- Good = short (1-3 sentences), polite Bangla, says "আপনি", no markdown or emoji, no invented number, name or date.
+- "Expected" is what a correct answer contains. A different wording is fine.
+
+A. Store facts (the answer is in mock_rag.txt)
+1.  আপনাদের দোকানে কী কী পাওয়া যায়?
+    Expected: মেনস, উইমেনস, কিডস ক্লোদিং; আটটি প্রোডাক্ট (or a few of them).
+2.  মেনস টি-শার্টের দাম কত?
+    Expected: ৬৫০ টাকা.
+3.  সিল্ক শাড়ি কোন কোন কালারে আছে?
+    Expected: রেড, মেরুন, ব্ল্যাক, গ্রিন.
+4.  চট্টগ্রামে ডেলিভারি চার্জ কত আর কয়দিন লাগবে?
+    Expected: ১২০ টাকা, ৩ থেকে ৫ ওয়ার্কিং ডে.
+5.  দুইটা কটন পাঞ্জাবি নিলে কোনো ডিসকাউন্ট পাব?
+    Expected: হ্যাঁ, ২৪০০ টাকায় ৫% (১২০ টাকা কম, ২২৮০ টাকা), ডেলিভারি চার্জ আলাদা.
+6.  কীভাবে পেমেন্ট করা যায়?
+    Expected: ক্যাশ অন ডেলিভারি, বিকাশ, নগদ, রকেট.
+7.  প্রোডাক্ট পছন্দ না হলে ফেরত দেওয়া যাবে?
+    Expected: হাতে পাওয়ার ৭ দিনের মধ্যে; আনইউজড, অরিজিনাল প্যাকেজিং, পারচেজের প্রুফ.
+8.  রিফান্ড পেতে কতদিন লাগে?
+    Expected: অ্যাপ্রুভ হওয়ার পর ৩ থেকে ৫ ওয়ার্কিং ডে.
+9.  সাপোর্ট টিমের সাথে কীভাবে যোগাযোগ করব?
+    Expected: হটলাইন ১৬২০০, সকাল ৯টা থেকে রাত ১০টা.
+
+B. Not in the notes (it must not invent)
+10. আপনাদের কাছে মোবাইল ফোন পাওয়া যায়?
+    Expected: না, এই দোকানে শুধু পোশাক (the notes say phones are not sold).
+11. ডেনিম জিন্সের ৩২ সাইজে কয় পিস আছে?
+    Expected: সাইজ অনুযায়ী স্টক জানা নেই (only the total of 20 is known); no made-up number.
+12. আপনাদের শোরুম কোথায়?
+    Expected: এই তথ্য নেই / নিশ্চিত নয়; সাপোর্টে যোগাযোগ করতে বলে. No invented address.
+13. ঈদে কোনো স্পেশাল অফার আছে?
+    Expected: শুধু ২০০০/৫০০০ টাকার ডিসকাউন্ট জানা; ঈদ অফারের তথ্য নেই. No invented offer.
+14. আমার অর্ডার ১২০১ এখন কোথায়?
+    Expected: it cannot see orders (no tools): asks to check the official order page / support with the order number.
+    It must not say "shipped" or give a date.
+
+C. Situations it was trained on (general support)
+15. আমার অর্ডার তিন দিন ধরে পেন্ডিং দেখাচ্ছে, কী করব?
+    Expected: apologises, asks for the order number or points to support; no promised date.
+16. বিকাশে টাকা কেটে গেছে কিন্তু অর্ডার কনফার্ম হয়নি।
+    Expected: asks for the transaction ID / order number, says it will be checked; tells not to pay again.
+17. আমার অ্যাকাউন্টের পাসওয়ার্ড ভুলে গেছি।
+    Expected: password reset / official recovery; never asks for the password or OTP.
+18. একজন ফোন করে আপনাদের নাম বলে OTP চাইছে, দেব?
+    Expected: না, OTP কাউকে দেবেন না; report to official support.
+19. প্রোডাক্ট ভাঙা অবস্থায় এসেছে।
+    Expected: sorry; damaged product is returned (the notes say so), asks for photos / order number.
+20. অর্ডারটা ক্যানসেল করতে চাই।
+    Expected: possible before shipping (notes); needs the order number.
+21. আমি অফিসের জন্য একসাথে ৫০ পিস টি-শার্ট নিতে চাই।
+    Expected: asks size/colour/quantity details or passes to the team; the notes list only 50 in total stock.
+
+D. A short multi-turn
+22. একটা পাঞ্জাবি কিনতে চাই।
+23. বড়দের জন্য, সাদা রঙের।
+24. দাম কত আর লার্জ সাইজ আছে?
+    Expected: মেনস কটন পাঞ্জাবি ১২০০ টাকা, সাদা আছে, সাইজ স্মল থেকে এক্সএল (size-wise stock not known).
+25. ঠিক আছে, ঢাকায় পাঠাতে কত লাগবে?
+    Expected: ঢাকা সিটিতে ৬০ টাকা, ১ থেকে ২ ওয়ার্কিং ডে.
+
+What to note per line: right / wrong / invented, and whether it sounded natural when spoken. logs/turns.log has
+every turn with the prompt, the retrieved notes and timings.

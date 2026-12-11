@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Callable, Iterable, Iterator
 
 from voicebot.conversation import Conversation
 from voicebot.llm.base import GenerationParams, LLMError
+from voicebot.shop.sellora import SELLORA_RAG_TEMPLATE, SELLORA_SYSTEM_PROMPT
 from voicebot.shop.tools_v1 import SELLER_RAG_TEMPLATE, SELLER_SYSTEM_PROMPT, TOOLS
 from voicebot.speech_filter import filter_stream
 from voicebot.tool_loop import ToolTurn
@@ -243,6 +244,7 @@ class VoiceSession:
                             "nfe_step": getattr(self.stream, "nfe_step", None), "tools": self.tools_enabled},
                "tools_available": self.shop is not None, "seller_prompt": SELLER_SYSTEM_PROMPT,
                "seller_rag_template": SELLER_RAG_TEMPLATE,
+               "sellora_prompt": SELLORA_SYSTEM_PROMPT, "sellora_rag_template": SELLORA_RAG_TEMPLATE,
                "unsupported": dict(self.unsupported),
                "barge_words_available": self.barge_words_available(),
                "diarization_available": self.diarization_available()}

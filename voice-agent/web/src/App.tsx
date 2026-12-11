@@ -88,7 +88,8 @@ export default function App() {
         hidden={state.tab !== "prompt"}>
         <SystemPromptPanel settings={state.settings} defaults={state.config?.defaults ?? null}
           disabled={!state.connected} onChange={onSettingsChange} sellerPrompt={state.config?.seller_prompt}
-          sellerRagTemplate={state.config?.seller_rag_template} />
+          sellerRagTemplate={state.config?.seller_rag_template} selloraPrompt={state.config?.sellora_prompt}
+          selloraRagTemplate={state.config?.sellora_rag_template} />
       </div>
       <div className="tabpanel scroll" role="tabpanel" id="panel-rag" aria-labelledby="tab-rag"
         hidden={state.tab !== "rag"}>
