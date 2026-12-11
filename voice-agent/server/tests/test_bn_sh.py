@@ -10,6 +10,13 @@ def test_sa_in_a_cluster_is_kept():
         assert respell_sh(word) == word
 
 
+def test_sa_ending_a_cluster_is_kept():
+    # ক্স: the hasant comes before স. Respelled as ক্শ, Lina said ইলেকট্রনিক্স as "electronik-sho" (2026-12-11).
+    for word in ("ইলেকট্রনিক্স", "বক্স", "ট্যাক্স", "এক্সট্রা"):
+        assert respell_sh(word) == word
+    assert respell_sh("ইলেকট্রনিক্স পণ্য সম্পর্কে জিজ্ঞাসা করুন।") == "ইলেকট্রনিক্স পণ্য শম্পর্কে জিজ্ঞাশা করুন।"
+
+
 def test_sentence_with_both():
     assert respell_sh("স্কুলের সামনে সব আছে।") == "স্কুলের শামনে শব আছে।"
 
