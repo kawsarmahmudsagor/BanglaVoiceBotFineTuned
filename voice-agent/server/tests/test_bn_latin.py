@@ -119,3 +119,12 @@ def test_from_settings_off_and_on(tmp_path):
            translit_learned=tmp_path / "l.tsv", translit_misses=tmp_path / "m.jsonl")
     t = latin.from_settings(s)
     assert t is not None and not t.live and t.convert("delivery") == "ডেলিভারি"
+
+
+
+def test_silent_e_softens_c_and_g():
+    from voicebot.bn.latin import phonetic
+
+    assert phonetic("reference").endswith("ন্স")
+    assert phonetic("pronounce").endswith("ন্স")
+    assert phonetic("change").endswith("ঞ্জ") or phonetic("change").endswith("ন্জ")

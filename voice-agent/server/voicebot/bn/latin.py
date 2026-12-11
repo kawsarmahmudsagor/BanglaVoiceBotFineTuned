@@ -87,7 +87,8 @@ def phonetic(word: str) -> str:
     """A rough Bangla spelling from English letters ("zara" -> "জারা"); only for words no table knows."""
     w = re.sub(r"(.)\1+", r"\1", word.lower())          # doubled letters are said once
     if len(w) > 3 and w.endswith("e") and w[-2] not in "aeiou":
-        w = w[:-1]                                    # silent final e
+        # silent final e; it softens a c or g before it ("reference" -> ...স, "change" -> ...জ)
+        w = w[:-2] + {"c": "s", "g": "j"}.get(w[-2], w[-2])
     out: list[str] = []
     prev = "start"                                    # start | vowel | cons
     i = 0
