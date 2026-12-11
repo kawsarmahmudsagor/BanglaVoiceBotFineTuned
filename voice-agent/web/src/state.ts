@@ -5,7 +5,9 @@ export interface ChatMessage { id: number; role: "user" | "assistant"; text: str
   tools?: ToolCall[];
   /** The part of an interrupted reply that was never heard. */
   unheard?: string;
-  speaker?: number | "unknown"; ignored?: boolean }
+  speaker?: number | "unknown"; ignored?: boolean;
+  /** The turn's latency, once its metrics arrive (assistant messages). */
+  metrics?: Metrics }
 
 export interface AppState {
   connected: boolean;
@@ -144,7 +146,11 @@ function applyServer(state: AppState, e: ServerEvent): AppState {
     }
     case "metrics": {
       const { type: _type, ...metrics } = e;
-      return { ...state, metrics };
+      // The latest reply belongs to this turn: keep its latency with it in the chat.
+      const last = state.messages[state.messages.length - 1];
+      const messages = last && last.role === "assistant" && e.turn_id === state.turnId
+        ? state.messages.map(m => (m === last ? { ...m, metrics } : m)) : state.messages;
+      return { ...state, metrics, messages };
     }
     case "error":
       return { ...state, error: e.message };

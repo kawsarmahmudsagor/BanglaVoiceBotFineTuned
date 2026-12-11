@@ -1530,3 +1530,10 @@ def test_unreadable_clip_reports_an_error_and_frees_the_turn(session, stream, ev
     stream.greeting = lambda: (GREETING, bad)
     session.handle({"type": "start_call"}); wait_for(lambda: "error" in types(events))
     session.handle({"type": "send_text", "text": "Hi"}); wait_for(lambda: "assistant_done" in types(events))
+
+
+def test_tts_summary_totals_the_turn_sentences():
+    from voicebot.session import _tts_summary
+    assert _tts_summary(None) is None and _tts_summary({"tts_sentences": []}) is None
+    rec = {"tts_sentences": [{"synth_ms": 800, "audio_s": 2.104}, {"synth_ms": 1300, "audio_s": 2.4, "error": "x"}]}
+    assert _tts_summary(rec) == {"synth_ms": 2100, "audio_s": 4.5, "sentences": 2}

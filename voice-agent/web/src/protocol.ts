@@ -50,7 +50,9 @@ export const SPANS = ["silence_wait_ms", "stt_ms", "diar_wait_ms", "retrieval_ms
   "playback_ms", "perceived_ms", "llm_total_ms", "total_ms"] as const;
 export type SpanName = (typeof SPANS)[number];
 export interface Metrics { turn_id: number; source: "voice" | "text"; interrupted: boolean;
-  marks: Record<string, number | null>; spans: Record<SpanName, number | null> }
+  marks: Record<string, number | null>; spans: Record<SpanName, number | null>;
+  /** The turn's TTS totals (absent: an older server, or no sentence was synthesized). */
+  tts?: { synth_ms: number; audio_s: number; sentences: number } }
 export type ServerEvent = ({ type: "config" } & ServerConfig) | { type: "status"; state: Status }
   | { type: "user_transcript"; text: string; turn_id: number | null; speaker?: number | "unknown"; ignored?: boolean }
   | { type: "diarization"; state: DiarState; message?: string }

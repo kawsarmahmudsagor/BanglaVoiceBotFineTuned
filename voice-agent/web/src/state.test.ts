@@ -74,12 +74,24 @@ describe("reducer", () => {
     expect(srv(turn, { type: "assistant_done", text: "Sorry.", interrupted: false, heard: null }).messages).toHaveLength(2);
     expect(srv(turn, { type: "assistant_done", text: "", interrupted: false, heard: null }).messages).toHaveLength(1);
   });
+  it("metrics attach to the reply of the same turn", () => {
+    let s = srv(initialState, { type: "user_transcript", text: "hi", turn_id: 3 });
+    s = srv(s, { type: "assistant_delta", text: "Hello" } as never);
+    const spans = { silence_wait_ms: null, stt_ms: 300, diar_wait_ms: null, retrieval_ms: null, llm_ttft_ms: 400, filter_ms: 0,
+      tts_first_audio_ms: 200, playback_ms: 10, perceived_ms: 900, llm_total_ms: 1000, total_ms: 3000 };
+    s = srv(s, { type: "metrics", turn_id: 3, source: "voice", interrupted: false, marks: {}, spans });
+    expect(s.messages[1].metrics?.spans.stt_ms).toBe(300);
+    s = srv(s, { type: "metrics", turn_id: 2, source: "voice", interrupted: false, marks: {}, spans: { ...spans, stt_ms: 1 } });
+    expect(s.messages[1].metrics?.spans.stt_ms).toBe(300);   // a stale turn's metrics do not overwrite it
+  });
+
   it("status, metrics, error, clear, dismiss", () => {
     let s = srv(initialState, { type: "status", state: "thinking" }); expect(s.status).toBe("thinking");
     s = srv(s, { type: "metrics", turn_id: 1, source: "text", interrupted: false, marks: {},
       spans: { silence_wait_ms: null, stt_ms: null, llm_ttft_ms: 300, filter_ms: 0, tts_first_audio_ms: 200,
                playback_ms: 30, perceived_ms: 530, llm_total_ms: 900, total_ms: 2000 } });
     expect(s.metrics?.spans.perceived_ms).toBe(530);
+    expect(s.messages.length).toBe(0);   // no reply to attach the latency to
     s = srv(s, { type: "error", code: "busy", message: "Busy" }); expect(s.error).toBe("Busy");
     s = reducer(reducer(s, { kind: "dismiss_error" }), { kind: "clear" }); expect(s.error).toBeNull(); expect(s.messages).toEqual([]);
   });

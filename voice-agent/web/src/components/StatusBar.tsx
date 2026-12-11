@@ -1,4 +1,5 @@
 import type { Metrics, ServerConfig, SpanName, Status } from "../protocol";
+import { secs } from "../latency";
 
 interface Props {
   config?: ServerConfig | null;
@@ -23,18 +24,18 @@ const BREAKDOWN: [SpanName, string][] = [
 
 function tooltip(m: Metrics, config?: ServerConfig | null): string {
   const fmt = (o: Record<string, number | null>) =>
-    Object.entries(o).map(([k, v]) => `  ${k}: ${v ?? "-"}`).join("\n");
+    Object.entries(o).map(([k, v]) => `  ${k.replace(/_ms$/, "")}: ${secs(v) ?? "-"}`).join("\n");
   const models = config?.stt_final !== undefined
     ? `\nmodels: ${config?.llm ? `llm=${config.llm} ` : ""}stt_final=${config?.stt_final} stt_realtime=${config?.stt_realtime} tts=${config?.tts}`
     : "";
-  return `turn ${m.turn_id} (${m.source}${m.interrupted ? ", interrupted" : ""})${models}\nspans (ms):\n${fmt(m.spans)}\nmarks (ms since start):\n${fmt(m.marks)}`;
+  return `turn ${m.turn_id} (${m.source}${m.interrupted ? ", interrupted" : ""})${models}\nspans:\n${fmt(m.spans)}\nmarks (since start):\n${fmt(m.marks)}`;
 }
 
 export function StatusBar({ config, switchingSlug, connected, status, metrics, error, onDismissError }: Props) {
   const state = connected ? status : "disconnected";
   const pillText = connected && switchingSlug ? `loading ${switchingSlug}` : state;
   const parts = metrics
-    ? BREAKDOWN.filter(([k]) => metrics.spans[k] != null).map(([k, label]) => `${label} ${metrics.spans[k]}`)
+    ? BREAKDOWN.filter(([k]) => metrics.spans[k] != null).map(([k, label]) => `${label} ${secs(metrics.spans[k])}`)
     : [];
   return (
     <div className="statusbar">
@@ -49,7 +50,7 @@ export function StatusBar({ config, switchingSlug, connected, status, metrics, e
         {metrics && (
           <div className="metrics" title={tooltip(metrics, config)}>
             <span className="perceived">
-              Response: {metrics.spans.perceived_ms != null ? `${metrics.spans.perceived_ms} ms` : "–"}
+              Response: {secs(metrics.spans.perceived_ms) ?? "–"}
             </span>
             {parts.length > 0 && <span className="breakdown">{parts.join(" · ")}</span>}
           </div>

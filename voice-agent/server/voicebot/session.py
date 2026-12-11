@@ -51,6 +51,16 @@ def _prompt_id(system_prompt: str, rag_template: str) -> str:
     import hashlib
     return hashlib.sha1(f"{system_prompt}\0{rag_template}".encode("utf-8")).hexdigest()[:8]
 
+
+def _tts_summary(record: dict | None) -> dict | None:
+    """The turn's TTS totals from its per-sentence timings: synthesis time summed, audio length, sentence count."""
+    sentences = (record or {}).get("tts_sentences") or []
+    if not sentences:
+        return None
+    return {"synth_ms": sum(int(s.get("synth_ms") or 0) for s in sentences),
+            "audio_s": round(sum(float(s.get("audio_s") or 0) for s in sentences), 2),
+            "sentences": len(sentences)}
+
 APOLOGY = "Sorry, something went wrong."
 PLAYBACK_MARGIN_S = 0.25  # browser playback slack after the estimated end of the audio
 SOURCE_PREVIEW_CHARS = 160  # spec §3.2: the Sources line shows the first 160 characters of each chunk
@@ -1730,12 +1740,30 @@ class VoiceSession:
                         tool_fields: dict | None = None) -> None:
         report = self.timer.report()
         metrics = {"type": "metrics", "turn_id": turn_id, "source": source, "interrupted": interrupted, **report}
-        self._emit(metrics)
         spans = report["spans"]
         log.info("turn timing #%d (%s%s): %s", turn_id, source, ", interrupted" if interrupted else "",
                  " ".join(f"{k}={'-' if spans[k] is None else spans[k]}" for k in _LOG_SPANS))
         if self.metrics_sink is None:
+            self._emit(metrics)
             return
+        record = None
+        try:
+            record = self._turn_record(metrics, params, reply, transcript, rag_fields, interrupt_fields, diar_record,
+                                       since, tool_fields)
+        finally:
+            # The UI's latency line gets the turn's whole TTS synthesis time (the record's per-sentence timings).
+            tts = _tts_summary(record)
+            if tts is not None:
+                metrics["tts"] = tts
+            self._emit(metrics)
+        try:
+            self.metrics_sink(record)
+        except Exception:
+            log.exception("metrics_sink failed")
+
+    def _turn_record(self, metrics: dict, params: GenerationParams, reply: str, transcript: str, rag_fields: dict,
+                     interrupt_fields: dict, diar_record: dict, since: tuple[float, float] | None,
+                     tool_fields: dict | None) -> dict:
         record = {k: v for k, v in metrics.items() if k != "type"}
         record.update(ts=datetime.now(timezone.utc).isoformat(timespec="milliseconds"), **self.info,
                       voice=self.voice, temperature=params.temperature, top_p=params.top_p,
@@ -1766,10 +1794,7 @@ class VoiceSession:
             # name it by prompt_id.
             self._logged_prompt_id = record["prompt_id"]
             record.update(system_prompt=prompt, rag_template=template)
-        try:
-            self.metrics_sink(record)
-        except Exception:
-            log.exception("metrics_sink failed")
+        return record
 
     def close(self) -> None:
         with self._settings_lock:

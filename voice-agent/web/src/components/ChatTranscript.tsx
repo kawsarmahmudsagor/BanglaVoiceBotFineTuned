@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { ChatMessage } from "../state";
+import { latencyParts } from "../latency";
 
 export function ChatTranscript({ messages, partial }: { messages: ChatMessage[]; partial: string | null }) {
   const end = useRef<HTMLDivElement>(null);
@@ -28,6 +29,13 @@ export function ChatTranscript({ messages, partial }: { messages: ChatMessage[];
             {m.streaming && <span className="cursor" aria-hidden="true" />}
             {m.interrupted && <span className="tag">interrupted</span>}
           </div>
+          {m.metrics && latencyParts(m.metrics).length > 0 && (
+            <div className="latency">
+              {latencyParts(m.metrics).map(p => (
+                <span key={p.label} title={p.title}><b>{p.label}</b> {p.value}</span>
+              ))}
+            </div>
+          )}
           {m.tools && m.tools.length > 0 && (
             <details className="sources tools">
               <summary>Tool calls ({m.tools.length})</summary>
