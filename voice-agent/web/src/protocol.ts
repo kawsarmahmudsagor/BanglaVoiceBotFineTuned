@@ -34,7 +34,9 @@ export interface ServerConfig { llm_backend: "transformers" | "llamacpp"; audio_
   /** Features this server refuses, with the reason (keys: word_align, barge_in_words). */
   unsupported?: Record<string, string>;
   /** The server loaded a mock shop, so tools can be switched on; seller_prompt: the seller LLM's training prompt. */
-  tools_available?: boolean; seller_prompt?: string; seller_rag_template?: string }
+  tools_available?: boolean; seller_prompt?: string; seller_rag_template?: string;
+  /** The Sellora chat LLM's training prompt and its knowledge-base RAG template (no tools). */
+  sellora_prompt?: string; sellora_rag_template?: string }
 /** One tool call of a reply: arguments as the model sent them (the raw text when not JSON), the shop's result. */
 export interface ToolCall { name: string; arguments: unknown; result: unknown; ms: number }
 export interface RagSettings { enabled: boolean; top_k: number; min_score: number; max_context_chars: number;
