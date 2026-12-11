@@ -4,6 +4,14 @@ const cfg = { type: "config", llm_backend: "llamacpp", audio_io: "browser", mode
   defaults: { system_prompt: "S", temperature: 0.7, top_p: 0.8, max_tokens: 256, voice: "af_heart" } } as const;
 const srv = (s: any, event: any) => reducer(s, { kind: "server", event });
 describe("reducer", () => {
+  it("assistant_start (the call greeting) opens the reply bubble for its turn without a user message", () => {
+    let s = srv(initialState, { type: "assistant_start", turn_id: 7 });
+    expect(s.turnId).toBe(7);
+    expect(s.messages).toMatchObject([{ role: "assistant", text: "", streaming: true }]);
+    s = reducer(s, { kind: "spoken", turn_id: 7, text: "জি, আমি লিনা।" });
+    s = srv(s, { type: "assistant_done", text: "জি, আমি লিনা।", interrupted: false, heard: null });
+    expect(s.messages).toMatchObject([{ role: "assistant", text: "জি, আমি লিনা।", streaming: false }]);
+  });
   it("config sets config and settings once", () => {
     const s = srv(initialState, cfg); expect(s.settings?.temperature).toBe(0.7);
     const s2 = srv(reducer(s, { kind: "settings", patch: { temperature: 0.1 } }), cfg); expect(s2.settings?.temperature).toBe(0.1);

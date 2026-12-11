@@ -302,6 +302,15 @@ def wait_for(pred, timeout=3.0):
         time.sleep(0.01)
     pytest.fail("condition not met in time")
 
+def test_greeting_is_the_current_reference_clip(tmp_path):
+    from voicebot.bn.tts_worker import select_ref
+    run = run_entry(tmp_path)
+    stream = make_worker_stream(run, SETTINGS, spawn=lambda family: FakeClient())
+    text, wav = stream.greeting()
+    assert text == "আমি ভাত খাই।" and wav.name == "spk1.wav"
+    select_ref(stream, "builtin", [BASE_CB, run])      # Chatterbox's built-in voice has no clip: no greeting
+    assert stream.greeting() is None
+
 def test_tts_ref_and_nfe_step_settings_reach_engine(tmp_path):
     run = run_entry(tmp_path); client = FakeClient()
     stream = make_worker_stream(run, SETTINGS, spawn=lambda family: client)

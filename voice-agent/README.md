@@ -35,6 +35,8 @@ ssh -L 8020:localhost:8020 -L 5180:localhost:5180 xr23@<vm-ip>
 
 Open `http://localhost:5180` (and `/call` for the call page).
 
+**Start call** (the playground's button next to the mic, and the call page's button) starts a new conversation, turns the mic on and plays the selected voice's reference clip as the bot's greeting. It is the clip itself, not synthesized, so pick a short reference whose text is a greeting (e.g. `Lina(short)`: "জি, আমি লিনা। বলুন, কীভাবে সাহায্য করতে পারি?"). The greeting goes into the LLM's history as the first bot message, so the bot does not greet again. Voices without a clip (Chatterbox's built-in voice) and the PC-speakers mode (`AUDIO_IO=server`) start silent.
+
 ## Settings
 
 `.env` (copied from `.env.example`, each key documented there; applied on restart). The ones that matter:

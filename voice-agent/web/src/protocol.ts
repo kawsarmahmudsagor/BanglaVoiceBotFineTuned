@@ -55,6 +55,8 @@ export type ServerEvent = ({ type: "config" } & ServerConfig) | { type: "status"
   | { type: "user_transcript"; text: string; turn_id: number | null; speaker?: number | "unknown"; ignored?: boolean }
   | { type: "diarization"; state: DiarState; message?: string }
   | { type: "assistant_delta"; text: string }
+  /** The call greeting starts (its reference clip plays; no user message, no LLM). */
+  | { type: "assistant_start"; turn_id: number }
   /** One sentence of the reply; at_s is where its audio starts in the reply (null: no browser playback). */
   | { type: "assistant_segment"; turn_id: number; text: string; at_s: number | null }
   /** After a sentence is synthesized: when each of its words starts (null: spread them up to end_s). */
@@ -70,6 +72,7 @@ export type ServerEvent = ({ type: "config" } & ServerConfig) | { type: "status"
   | { type: "rag_sources"; turn_id: number; sources: RagSource[] }
   | ({ type: "tool_call"; turn_id: number } & ToolCall);
 export type ClientCommand = { type: "start_listening" } | { type: "stop_listening" } | { type: "stop_speaking" }
+  | { type: "start_call" }
   | { type: "send_text"; text: string } | ({ type: "update_settings" } & Partial<Defaults>) | { type: "clear" }
   | { type: "playback_started"; turn_id: number }
   | { type: "playback_cut"; turn_id: number; heard: string } | { type: "select_model"; role: Role; slug: string }

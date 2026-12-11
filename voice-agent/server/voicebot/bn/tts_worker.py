@@ -114,6 +114,16 @@ class WorkerStream(TextToAudioStream):
         self.ref_lock = threading.Lock()
         self.ref_seq = 0
 
+    def greeting(self) -> tuple[str, Path] | None:
+        """The current reference clip and its text, played when a call starts (voicebot.greeting). None for a voice
+        without one: Chatterbox's built-in voice, a run's model voice, or a clip with no text."""
+        with self.ref_lock:
+            ref = self._ref
+        if ref is None or ref.builtin or getattr(ref, "model_voice", None) or ref.wav is None:
+            return None
+        text = (ref.text or "").strip()
+        return (text, Path(ref.wav)) if text else None
+
     def shutdown(self) -> None:
         self.engine.stop()      # audio still arriving from the worker is dropped
         self.engine.shutdown()  # the worker exits after its current sentence; the synthesis thread then returns

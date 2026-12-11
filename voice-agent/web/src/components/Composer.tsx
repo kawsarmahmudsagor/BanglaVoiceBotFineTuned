@@ -9,9 +9,11 @@ interface Props {
   onSend(text: string): void;
   onStop(): void;
   onClear(): void;
+  /** Clears the conversation, turns the mic on and plays the voice's greeting. */
+  onStartCall(): void;
 }
 
-export function Composer({ status, listening, connected, onToggleMic, onSend, onStop, onClear }: Props) {
+export function Composer({ status, listening, connected, onToggleMic, onSend, onStop, onClear, onStartCall }: Props) {
   const [text, setText] = useState("");
   const busy = status === "thinking" || status === "speaking";
 
@@ -31,6 +33,8 @@ export function Composer({ status, listening, connected, onToggleMic, onSend, on
 
   return (
     <div className="composer">
+      <button type="button" className="primary" disabled={!connected || busy} onClick={onStartCall}
+        title="New conversation: the bot greets with its reference clip">Start call</button>
       <button type="button" className={`mic ${listening ? "mic-on" : ""}`} aria-pressed={listening}
         disabled={!connected} onClick={onToggleMic} title={listening ? "Stop listening" : "Start listening"}>
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">

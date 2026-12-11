@@ -72,6 +72,10 @@ class FakeAudio:
     def on_client_audio(self, data): pass
     def set_recorder(self, r): self.recorder = r
     def set_output_format(self, fmt): self.output_format = fmt
+    pcm = None            # what play_pcm (the call greeting) sent
+    def play_pcm(self, pcm, on_first_audio):
+        self.log.append("pcm"); self.pcm = pcm; on_first_audio()
+        return len(pcm) / (2 * self.output_format.get("sample_rate", 24000))
     play_seconds = None   # BrowserAudio returns the seconds of audio it sent to the browser
     word_times = None     # what on_words reports per sentence (None: the engine gave no word times)
     def play(self, stream, on_first_audio, on_sentence=None, on_words=None):
@@ -1467,3 +1471,62 @@ def test_latin_words_are_respelled_for_the_tts_only(make, backend, stream, event
     assert done["text"] == "Delivery charge ৭০ টাকা।"                         # what the chat shows
     assert "".join(e["text"] for e in events if e["type"] == "assistant_delta") == "Delivery charge ৭০ টাকা।"
     assert conv.turns == [("Hi", "Delivery charge ৭০ টাকা।")]
+
+
+# ---------- start call greeting ----------
+
+GREETING = "জি, আমি লিনা। বলুন, কীভাবে সাহায্য করতে পারি?"
+
+def greeting_wav(tmp_path, seconds=0.5):
+    import numpy as np, soundfile as sf
+    p = tmp_path / "Lina(short).wav"; sf.write(p, np.zeros(int(24000 * seconds)), 24000); return p
+
+def test_start_call_plays_the_reference_clip_as_the_greeting(session, stream, audio, events, conv, backend, tmp_path):
+    stream.greeting = lambda: (GREETING, greeting_wav(tmp_path))
+    conv.add_exchange("old", "old reply")
+    session.handle({"type": "start_call"})
+    wait_for(lambda: "assistant_done" in types(events) and events[-1].get("state") == "idle")
+    assert [t for t in types(events) if t != "status"] == ["assistant_start", "assistant_segment", "assistant_words",
+                                                           "assistant_done"]
+    start, seg, words, done = [e for e in events if e["type"] != "status"]
+    assert seg == {"type": "assistant_segment", "turn_id": start["turn_id"], "text": GREETING, "at_s": 0.0}
+    assert words == {"type": "assistant_words", "turn_id": start["turn_id"], "word_s": None, "end_s": 0.5}
+    assert done == {"type": "assistant_done", "text": GREETING, "interrupted": False, "heard": None}
+    assert [e["state"] for e in events if e["type"] == "status"] == ["speaking", "idle"]
+    assert len(audio.pcm) == 24000 and backend.calls == []        # the clip itself; no LLM, no synthesis
+    # A new call starts fresh, and the LLM knows it already greeted.
+    assert conv.messages("x") == [{"role": "system", "content": "SYS"}, {"role": "assistant", "content": GREETING},
+                                  {"role": "user", "content": "x"}]
+
+def test_start_call_without_a_clip_only_clears(session, audio, events, conv):
+    conv.add_exchange("old", "old reply")
+    session.handle({"type": "start_call"}); time.sleep(0.1)
+    assert events == [] and conv.turns == [] and "pcm" not in audio.log
+
+def test_start_call_with_server_speakers_has_no_greeting(session, stream, audio, events, tmp_path):
+    stream.greeting = lambda: (GREETING, greeting_wav(tmp_path)); audio.output_format = None
+    session.handle({"type": "start_call"}); time.sleep(0.1)
+    assert events == [] and "pcm" not in audio.log
+
+def test_start_call_while_a_reply_runs_is_busy(gated_session, stream, events, tmp_path):
+    stream.greeting = lambda: (GREETING, greeting_wav(tmp_path))
+    gated_session.handle({"type": "send_text", "text": "x"}); wait_for(lambda: "assistant_delta" in types(events))
+    gated_session.handle({"type": "start_call"})
+    assert events[-1]["type"] == "error" and events[-1]["code"] == "busy"
+
+def test_stopped_greeting_keeps_only_what_was_heard(session, stream, events, conv, tmp_path):
+    stream.greeting = lambda: (GREETING, greeting_wav(tmp_path, seconds=3))
+    session.handle({"type": "start_call"}); wait_for(lambda: "speaking" in [e.get("state") for e in events])
+    tid = next(e["turn_id"] for e in events if e["type"] == "assistant_start")
+    session.handle({"type": "stop_speaking"})
+    session.handle({"type": "playback_cut", "turn_id": tid, "heard": "জি, আমি লিনা।"})
+    wait_for(lambda: "assistant_done" in types(events))
+    done = next(e for e in events if e["type"] == "assistant_done")
+    assert done["interrupted"] is True and done["heard"] == "জি, আমি লিনা।"
+    assert conv.messages("x")[1] == {"role": "assistant", "content": "জি, আমি লিনা।"}
+
+def test_unreadable_clip_reports_an_error_and_frees_the_turn(session, stream, events, tmp_path):
+    bad = tmp_path / "bad.wav"; bad.write_bytes(b"RIFF")
+    stream.greeting = lambda: (GREETING, bad)
+    session.handle({"type": "start_call"}); wait_for(lambda: "error" in types(events))
+    session.handle({"type": "send_text", "text": "Hi"}); wait_for(lambda: "assistant_done" in types(events))

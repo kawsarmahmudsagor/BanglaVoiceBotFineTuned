@@ -179,6 +179,28 @@ class BrowserAudio:
         with self._lock:
             self._generation += 1
 
+    def play_pcm(self, pcm: bytes, on_first_audio: Callable[[], None]) -> float:
+        """Send ready s16le audio in output_format (the call greeting, voicebot.greeting) in 100 ms chunks. A cut()
+        meanwhile drops the rest. The seconds sent."""
+        with self._lock:
+            generation = self._generation
+        rate = self.output_format.get("sample_rate", 24000)
+        channels = self.output_format.get("channels", 1)
+        bytes_per_s = 2 * channels * rate
+        step = max(2 * channels, bytes_per_s // 10 // (2 * channels) * (2 * channels))
+        sent = 0
+        for i in range(0, len(pcm), step):
+            with self._lock:
+                sink = self._sink if self._generation == generation else None
+            if sink is None:
+                break
+            if not sent:
+                on_first_audio()
+            chunk = pcm[i:i + step]
+            sink(chunk)
+            sent += len(chunk)
+        return sent / bytes_per_s
+
     def play(self, stream, on_first_audio: Callable[[], None],
              on_sentence: Callable[[str, float | None], None] | None = None,
              on_words: Callable[[str, list[float] | None, float], None] | None = None) -> float:

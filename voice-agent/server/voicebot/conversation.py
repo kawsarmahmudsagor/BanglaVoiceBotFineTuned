@@ -12,6 +12,7 @@ class Conversation:
         self.history_turns = history_turns
         self._turns: list[tuple[str, str]] = []
         self._steps: list[list[dict]] = []   # per exchange: the tool calls and results before the reply
+        self.greeting = ""                   # the call's greeting (voicebot.greeting): the first assistant message
 
     @property
     def turns(self) -> list[tuple[str, str]]:
@@ -24,6 +25,8 @@ class Conversation:
         if context:
             system += "\n\n" + self.rag_template.replace("{context}", context)
         msgs = [{"role": "system", "content": system}]
+        if self.greeting:
+            msgs.append({"role": "assistant", "content": self.greeting})   # kept however long the history is
         n = self.history_turns if self.history_turns > 0 else 0
         recent = list(zip(self._turns, self._steps))[-n:] if n else []
         for (user, assistant), steps in recent:
@@ -38,6 +41,11 @@ class Conversation:
         self._turns.append((user, assistant))
         self._steps.append([dict(m) for m in steps or []])
 
+    def set_greeting(self, text: str) -> None:
+        """What the bot said when the call started, so the LLM does not greet again."""
+        self.greeting = text
+
     def clear(self) -> None:
         self._turns.clear()
         self._steps.clear()
+        self.greeting = ""
