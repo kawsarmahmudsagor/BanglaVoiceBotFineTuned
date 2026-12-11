@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 WEB_DIST = REPO_ROOT / "web" / "dist"
 TURNS_LOG = REPO_ROOT / "logs" / "turns.jsonl"
 TURNS_TEXT_LOG = REPO_ROOT / "logs" / "turns.log"  # human-readable copy of TURNS_LOG
+LOGS_DIR = REPO_ROOT / "logs"  # also logs/turns/<conversation>.log and logs/latency-<date>.jsonl (voicebot.turn_files)
 CLOSE_TRY_AGAIN_LATER = 1013
 CLOSE_POLICY_VIOLATION = 1008
 
@@ -160,6 +161,8 @@ def build_session(settings: Settings):
     stt_stream = StreamingTranscriber(s.stt_silence_sec)
 
     translit = _build_translit(s)
+    from voicebot.turn_files import TurnFileLog
+    turn_files = TurnFileLog(LOGS_DIR)
 
     def new_session():
         return VoiceSession(
@@ -167,7 +170,8 @@ def build_session(settings: Settings):
             conversation=_conversation(s),
             params=GenerationParams(s.llm_temperature, s.llm_top_p, s.llm_max_tokens),
             voice=voice, voices=voices, info=info, timer=timer,
-            metrics_sink=lambda record: (append_jsonl(TURNS_LOG, record), append_turn_text(TURNS_TEXT_LOG, record)),
+            metrics_sink=lambda record: (append_jsonl(TURNS_LOG, record), append_turn_text(TURNS_TEXT_LOG, record),
+                                         turn_files(record)),
             models=models, callbacks=callbacks, rag=rag,
             word_aligner=_build_word_aligner(s), word_align=s.word_align,
             diarizer_factory=_build_diarizer_factory(s), stt_stream=stt_stream,

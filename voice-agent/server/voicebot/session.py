@@ -25,7 +25,7 @@ import string
 import threading
 import time
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Callable, Iterable, Iterator
 
 from voicebot.conversation import Conversation
@@ -1143,7 +1143,16 @@ class VoiceSession:
             self.audio.set_output_format(tts_output_format(stream))
             self._emit({"type": "config", **self.config()})
 
+    def _on_tool_call(self, turn_id: int, call: dict) -> None:
+        self._emit({"type": "tool_call", "turn_id": turn_id, **call})
+        # When it started, from the turn's origin, for the per-turn log's timeline (after the emit: the UI needs no copy).
+        done = self.timer.since_origin_ms()
+        if done is not None:
+            call["at_ms"] = done - int(call.get("ms") or 0)
+
     def _clear(self, _cmd: dict) -> None:
+        # The per-conversation log (logs/turns/) starts a new file at the next turn.
+        self._write_event({"event": "conversation_cleared"})
         self._disarm()
         with self._state_lock:
             self._barge_pending = None
@@ -1522,7 +1531,7 @@ class VoiceSession:
             voice, self._pending_voice = self._pending_voice, None
             messages = self.conversation.messages(text)
             backend = self.backend
-            tool_turn = (ToolTurn(backend, self.shop, TOOLS, on_call=lambda c: self._emit({"type": "tool_call", "turn_id": turn_id, **c}))
+            tool_turn = (ToolTurn(backend, self.shop, TOOLS, on_call=lambda c: self._on_tool_call(turn_id, c))
                          if self.tools_enabled and getattr(backend, "supports_tools", False) else None)
         rag_settings = self.rag.settings if self.rag is not None else None  # the RAG switch at turn start
         diar_record = self._diar_turn_fields()   # the diarization switch at turn start
@@ -1781,6 +1790,14 @@ class VoiceSession:
                 record.update({k: v for k, v in extras.items() if k not in record or k == "stt_model"})
             except Exception:
                 log.exception("record_extras failed")
+        # The per-turn log's timeline: the turn's origin as wall-clock time, and each TTS sentence's start from it.
+        since = self.timer.since_origin_ms()
+        if since is not None:
+            record["origin_ts"] = (datetime.now(timezone.utc) - timedelta(milliseconds=since)).isoformat(timespec="milliseconds")
+        for s in record.get("tts_sentences") or []:
+            start = s.pop("start_perf", None) if isinstance(s, dict) else None
+            if start is not None and since is not None:
+                s["at_ms"] = self.timer.since_origin_ms(start)
         record.update(rag_fields)
         record.update(interrupt_fields)
         record.update(diar_record)

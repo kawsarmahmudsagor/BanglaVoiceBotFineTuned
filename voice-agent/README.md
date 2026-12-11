@@ -75,6 +75,8 @@ All under `voice-agent/logs/` (created on first start, not in git):
 
 - `turns.log`: the human-readable log, one block per turn. It has the models in use, what the bot heard, the full reply, the STT chunk/window/retry counts and the turn's WAV, the RAG hits (document, part, score) and the exact retrieved text the LLM got, each sentence sent to the TTS (as spoken, after number expansion) with its synthesis time, first-audio time, audio length and any error, and every latency span in seconds and ms. The system prompt and RAG template are printed in full with the session's first turn and again whenever they change; every turn names them by `prompt_id`. Model switches, barge-in false fires and diarization events are one line each.
 - `turns.jsonl`: the same, one JSON record per turn (for `latency_report` and scripts), plus GPU samples and the raw STT windows.
+- `turns/voice_<start time>_<conversation id>.log`: one detailed file per conversation (a new one after Clear or Start call), laid out like Sellora-Agent-Service's `logs/turns/`: for each turn what you said, the reply, the models, a timeline of every step (clock time, offset from the end of your speech, duration, part, details: silence wait, STT, RAG, LLM first token and whole reply, each tool call, TTS first audio and each sentence's synthesis, playback, barge-in) and the turn's totals, all in seconds.
+- `latency-<YYYY-MM-DD>.jsonl`: one JSON line per timeline step of every turn that day (`name`, `start_ts`, `offset_ms`, `duration_ms`, `metadata`, conversation and turn ids, models), plus `response` and `whole_turn`.
 - `audio/`: the turn audio saved for the records.
 - `stt_windows.jsonl`: the Whisper window log (retries, token counts).
 - `tts-worker-<family>.log`: each TTS worker process.

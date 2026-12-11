@@ -125,7 +125,7 @@ def test_sentence_timings_taken_and_cleared():
     eng.synthesize("আমি ভাত খাই।"); eng.synthesize("তুমি কী খাও?")
     timings = take_sentence_timings(eng)
     assert [t["text"] for t in timings] == ["আমি ভাত খাই।", "তুমি কী খাও?"]
-    assert set(timings[0]) == {"text", "synth_ms", "audio_s", "first_chunk_ms", "error"}
+    assert set(timings[0]) == {"text", "synth_ms", "audio_s", "first_chunk_ms", "error", "start_perf"}
     assert timings[0]["synth_ms"] == 200 and timings[0]["audio_s"] == 0.5 and timings[0]["first_chunk_ms"] >= 0
     assert take_sentence_timings(eng) == []
 

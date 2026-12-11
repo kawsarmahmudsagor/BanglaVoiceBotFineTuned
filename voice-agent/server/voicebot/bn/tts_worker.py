@@ -309,4 +309,4 @@ def take_sentence_timings(engine, since_perf: float | None = None) -> list[dict]
     return [{"text": t.text, "synth_ms": round(t.synth_s * 1000),
              "audio_s": round(t.audio_s, 3),
              "first_chunk_ms": None if t.first_chunk is None else round((t.first_chunk - t.start) * 1000),
-             "error": t.error} for t in timings]
+             "error": t.error, "start_perf": t.start} for t in timings]

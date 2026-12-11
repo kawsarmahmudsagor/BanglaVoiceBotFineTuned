@@ -1537,3 +1537,12 @@ def test_tts_summary_totals_the_turn_sentences():
     assert _tts_summary(None) is None and _tts_summary({"tts_sentences": []}) is None
     rec = {"tts_sentences": [{"synth_ms": 800, "audio_s": 2.104}, {"synth_ms": 1300, "audio_s": 2.4, "error": "x"}]}
     assert _tts_summary(rec) == {"synth_ms": 2100, "audio_s": 4.5, "sentences": 2}
+
+
+def test_turn_record_has_origin_ts_and_clear_writes_an_event(session, events, sink):
+    session.handle({"type": "send_text", "text": "Hi"})
+    wait_for(lambda: any("turn_id" in r and "event" not in r for r in sink))
+    rec = next(r for r in sink if "event" not in r)
+    assert rec["origin_ts"] <= rec["ts"]
+    session.handle({"type": "clear"})
+    wait_for(lambda: any(r.get("event") == "conversation_cleared" for r in sink))

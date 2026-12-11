@@ -106,6 +106,17 @@ class TurnTimer:
                 self._pending.clear()
                 self._held = False
 
+    def origin(self) -> float | None:
+        """The clock value the turn's marks count from (its first origin stage), or None before one."""
+        with self._lock:
+            m = dict(self._marks)
+        return next((m[s] for s in _ORIGIN_STAGES if s in m), None)
+
+    def since_origin_ms(self, t: float | None = None) -> int | None:
+        """ms from the turn's origin to t (default: now) on this timer's clock; None before an origin mark."""
+        o = self.origin()
+        return None if o is None else round(((self._clock() if t is None else t) - o) * 1000)
+
     def report(self) -> dict:
         with self._lock:
             m = dict(self._marks)
