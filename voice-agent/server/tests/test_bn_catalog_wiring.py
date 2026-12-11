@@ -4,6 +4,7 @@ from types import SimpleNamespace as NS
 from fastapi.testclient import TestClient
 
 from voicebot import stt
+from voicebot.bn.runs import load_entries
 from voicebot.catalog import load_catalog, by_slug
 from voicebot.config import REPO_ROOT, Settings
 from voicebot.web import create_app
@@ -30,8 +31,10 @@ def test_rescan_endpoint(tmp_path):
     with TestClient(create_app(Settings.load(env={"VOICE_RUNS_ROOT": str(tmp_path / "none")}), session_factory=lambda s: fake)) as client:
         r = client.post("/api/catalog/rescan")
     assert r.status_code == 200 and r.json() == [{"slug": "x"}]
-    assert seen == [["whisper-turbo-bn", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali", "cosyvoice3-base",
-                     "qwen3-5-9b", "gemma-4-e4b"]]
+    base = [e.slug for e in load_entries(CATALOG, tmp_path / "none")]  # + bangla-llm where its GGUF exists (VM)
+    assert base[:7] == ["whisper-turbo-bn", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali", "cosyvoice3-base",
+                        "qwen3-5-9b", "gemma-4-e4b"]
+    assert seen == [base]
 
 
 def test_rescan_endpoint_refuses_during_a_model_switch(tmp_path):
