@@ -1,4 +1,12 @@
-from voicebot.bn.sh_respell import respell_sh, wants_sh
+from voicebot.bn.sh_respell import respell_sh, respell_words, wants_sh
+
+
+def test_word_respelled_only_as_a_whole_word():
+    # Sonya dropped the final o of নির্দিষ্ট ("nirdisht") in a long sentence (2026-12-11); নির্দিষ্টো is said right.
+    assert respell_words("কোনো নির্দিষ্ট পণ্য।") == "কোনো নির্দিষ্টো পণ্য।"
+    assert respell_words("নির্দিষ্ট।") == "নির্দিষ্টো।"
+    assert respell_words("নির্দিষ্টভাবে বলুন।") == "নির্দিষ্টভাবে বলুন।"
+    assert respell_words("আমি ভাত খাই।") == "আমি ভাত খাই।"
 
 
 def test_lone_sa_becomes_sha():

@@ -5,6 +5,9 @@ out as "chahajjo", সেটির as "cheṭir". The same words spelled with �
 স as "sh" anyway. স in a cluster keeps its "s" and is left alone: before the hasant (স্কুল, স্টক, বিস্তারিত) or after it
 (ক্স in ইলেকট্রনিক্স, বক্স; respelled as ক্শ, Lina said "electronik-sho").
 
+Some words are also respelled for every voice (WORDS): the model says them wrong as written, and right with the
+spelling given here.
+
 Only the text sent to the TTS changes; the chat text and the history keep the original spelling. Which voices get it:
 TTS_SH_VOICES (comma-separated reference names, matched on the part before any bracket: "Lina" covers "Lina(take2)").
 """
@@ -13,6 +16,18 @@ from __future__ import annotations
 import re
 
 _LONE_SA = re.compile("(?<!্)স(?!্)")
+_BN = "ঀ-৿"
+
+#: word as written -> spelling sent to the TTS, for every voice; whole words only (a suffixed form is left alone).
+WORDS = {
+    "নির্দিষ্ট": "নির্দিষ্টো",  # Sonya dropped the final o ("nirdisht") in a long sentence, training-26, 2026-12-11
+}
+_WORD_RE = re.compile("(?<![%s])(%s)(?![%s])" % (_BN, "|".join(map(re.escape, WORDS)), _BN))
+
+
+def respell_words(text: str) -> str:
+    """Every whole word of WORDS in its TTS spelling."""
+    return _WORD_RE.sub(lambda m: WORDS[m.group(1)], text)
 
 
 def respell_sh(text: str) -> str:

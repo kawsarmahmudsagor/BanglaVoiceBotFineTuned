@@ -250,6 +250,15 @@ def test_sh_respelling_follows_a_ref_switch(tmp_path):
     assert client.reqs[-1]["text"] == "শাহায্য।"
 
 
+def test_word_respelling_for_every_voice(tmp_path):
+    for name in ("Sonya(support)", "Lina"):
+        run, _ = f5_run_with_clips(tmp_path / name, {name: 9.0})
+        client = FakeClient(family="f5")
+        stream = make_worker_stream(run, SETTINGS, spawn=lambda family: client)
+        stream.engine.synthesize("কোনো নির্দিষ্ট পণ্য।")
+        assert client.reqs[-1]["text"] == "কোনো নির্দিষ্টো পণ্য।", name
+
+
 def test_sh_respelling_off_when_no_voices_are_set(tmp_path):
     run, _ = f5_run_with_clips(tmp_path, {"Lina": 9.0})
     client = FakeClient(family="f5")
