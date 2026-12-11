@@ -69,3 +69,15 @@ device = "cuda"
 family = "gemma"
 vram_mb = 6500
 label = "Base · Gemma 4 E4B-it Q4_K_M (unsloth)"
+
+# FHJibon/Bangla-LLM (Bangla e-commerce support LoRA, MIT) merged into Qwen2.5-7B-Instruct and quantized on the VM
+# (build: /srv/mlops/models/bangla-llm/build.sh). Listed only where this file exists.
+[[entry]]
+slug = "bangla-llm-qwen2-5-7b"
+kind = "llm"
+engine = "llamacpp"
+model = "/srv/mlops/models/bangla-llm/Bangla-LLM-Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+device = "cuda"
+family = "qwen"
+vram_mb = 6000
+label = "Bangla-LLM · Qwen2.5-7B Q4_K_M (FHJibon/Bangla-LLM)"
