@@ -30,6 +30,7 @@ export default function App() {
   const onSend = session.send;
   const onStop = session.stop;
   const onClear = session.clear;
+  const onStartCall = () => void session.startCall();
   const onSelectModel = session.selectModel;
   const onUpdateRag = session.updateRag;
 
@@ -79,7 +80,8 @@ export default function App() {
               <StatusBar config={state.config} switchingSlug={state.switchingSlug} connected={state.connected} status={state.status} metrics={state.metrics} error={state.error}
                 onDismissError={() => dispatch({ kind: "dismiss_error" })} />
               <Composer status={state.status} listening={state.listening} connected={state.connected}
-                onToggleMic={() => void onToggleMic()} onSend={onSend} onStop={onStop} onClear={onClear} />
+                onToggleMic={() => void onToggleMic()} onSend={onSend} onStop={onStop} onClear={onClear}
+                onStartCall={onStartCall} />
             </div>
           </main>
         </div>

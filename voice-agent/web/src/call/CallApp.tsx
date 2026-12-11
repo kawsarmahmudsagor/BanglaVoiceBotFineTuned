@@ -28,8 +28,9 @@ export default function CallApp() {
     session.resumeAudio();
     session.dispatch({ kind: "dismiss_error" });
     send({ kind: "start" });
-    // A denied mic lands in state.error and shows on the stage; the call stays open for typing.
-    if (!state.listening) void session.toggleMic();
+    // Mic on, then the greeting. A denied mic lands in state.error and shows on the stage; the call stays open
+    // for typing and still gets the greeting.
+    void session.startCall();
   };
 
   const end = () => {

@@ -19,6 +19,8 @@ export interface VoiceSession {
   /** Mic off now, and also a mic still waiting on its permission prompt (End call). */
   cancelMic(): void;
   send(text: string): void;
+  /** Start call: a fresh conversation, the mic on, then the voice's greeting clip (server start_call). */
+  startCall(): Promise<void>;
   /** stop_speaking + cut playback. */
   stop(): void;
   /** clear + flush. */
@@ -91,11 +93,13 @@ export function useVoiceSession(init: (s: AppState) => AppState = s => s): Voice
           player.current.setMuted(speakerMuted.current);
           playerRate.current = e.output_format.sample_rate;
         }
-        if (e.type === "user_transcript" && !e.ignored && e.turn_id != null) {
-          turnId.current = e.turn_id;
+        const newTurn = e.type === "user_transcript" && !e.ignored && e.turn_id != null ? e.turn_id
+          : e.type === "assistant_start" ? e.turn_id : null;
+        if (newTurn != null) {
+          turnId.current = newTurn;
           player.current?.resetClock(); // the previous reply has finished playing before a new turn starts
           sentenceWords.current.reset();
-          heard.current.reset(e.turn_id);
+          heard.current.reset(newTurn);
         }
         if (e.type === "barge_in" && e.turn_id === turnId.current) cutPlayback(e.turn_id);
         // The reply appears word by word as its audio plays: each word is shown when playback reaches it.
@@ -182,6 +186,15 @@ export function useVoiceSession(init: (s: AppState) => AppState = s => s): Voice
       stopMic();
       socket.current?.send({ type: "stop_listening" });
       dispatch({ kind: "listening", value: false });
+    },
+    async startCall() {
+      player.current?.resume();
+      player.current?.flush();
+      sentenceWords.current.reset();
+      dispatch({ kind: "clear" });
+      // The mic first, so the greeting can be interrupted by voice; a denied mic still gets the greeting.
+      if (!stateRef.current.listening) await micExclusive(toggleMicNow);
+      socket.current?.send({ type: "start_call" });
     },
     send(text) {
       player.current?.resume();

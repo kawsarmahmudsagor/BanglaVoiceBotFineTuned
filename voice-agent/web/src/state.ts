@@ -112,6 +112,10 @@ function applyServer(state: AppState, e: ServerEvent): AppState {
     }
     case "diarization":
       return { ...state, diarization: { state: e.state, message: e.message ?? null } };
+    case "assistant_start":
+      // The call greeting: the bot speaks first, so its bubble opens without a user message.
+      return { ...state, partial: null, turnId: e.turn_id,
+        messages: addMessage(state.messages, { role: "assistant", text: "", streaming: true, interrupted: false }) };
     case "assistant_delta":
       // The reply text appears sentence by sentence as it is spoken ("spoken"); a delta only opens the bubble.
       if (streamingAssistant(state.messages)) return state;

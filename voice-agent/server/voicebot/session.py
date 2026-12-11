@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable, Iterable, Iterator
 
 from voicebot.conversation import Conversation
+from voicebot.greeting import clip_pcm
 from voicebot.llm.base import GenerationParams, LLMError
 from voicebot.shop.sellora import SELLORA_RAG_TEMPLATE, SELLORA_SYSTEM_PROMPT
 from voicebot.shop.tools_v1 import SELLER_RAG_TEMPLATE, SELLER_SYSTEM_PROMPT, TOOLS
@@ -313,6 +314,7 @@ class VoiceSession:
             "playback_cut": self._playback_cut,
             "select_model": self._select_model,
             "update_rag": self._update_rag,
+            "start_call": self._start_call,
         }.get(kind)  # type: ignore[arg-type]
         if handler is None:
             self._error("bad_command", f"unknown command type {kind!r}")
@@ -411,6 +413,87 @@ class VoiceSession:
             finally:
                 self._turn_lock.release()
         self._spawn(run, "typed-turn")
+
+    def _start_call(self, _cmd: dict) -> None:
+        """Start call: a fresh conversation, then the voice's reference clip played as the greeting (voicebot.greeting).
+        No greeting for a voice without a clip (a built-in voice, a non-worker TTS) or with the PC's speakers."""
+        if not self._turn_lock.acquire(blocking=False):
+            self._error("busy", "A reply is already in progress. Press Stop first.")
+            return
+        clip = None
+        try:
+            self._clear({})
+            greeting = getattr(self.stream, "greeting", None)
+            if callable(greeting) and self.audio.output_format is not None:
+                clip = greeting()
+        except Exception:
+            log.exception("start_call: could not find the greeting clip")
+        if clip is None:
+            self._turn_lock.release()
+            return
+        self.timer.reset()
+
+        def run() -> None:
+            try:
+                self._run_greeting(*clip)
+            finally:
+                self._turn_lock.release()
+        self._spawn(run, "greeting")
+
+    def _run_greeting(self, text: str, wav) -> None:
+        """Plays the greeting clip as a turn of its own: shown word by word, Stop and barge-in cut it, and the history
+        keeps what was heard (like a reply)."""
+        fmt = self.audio.output_format or {}
+        rate, channels = fmt.get("sample_rate", 24000), fmt.get("channels", 1)
+        try:
+            pcm = clip_pcm(wav, rate, channels)
+        except Exception as e:
+            log.exception("greeting clip %s could not be read", wav)
+            self._error("tts_error", f"Could not play the greeting clip: {e}")
+            return
+        stop_event = threading.Event()
+        with self._state_lock:
+            self._turn_id += 1
+            turn_id = self._turn_id
+            self._current_turn = turn_id
+            self._stop_event = stop_event
+            self._ack.clear()
+            self._cut.clear()
+            self._cut_heard = None
+        armed, _min_ms, fire_now = self._arm_barge(turn_id, "greeting", stop_event)
+        if not armed:
+            self.audio.mute_input(True)
+        try:
+            if fire_now:
+                self._confirm_barge(turn_id)
+            seconds = len(pcm) / (2 * channels * rate)
+            self._emit({"type": "assistant_start", "turn_id": turn_id})
+            self._emit({"type": "assistant_segment", "turn_id": turn_id, "text": text, "at_s": 0.0})
+            self._emit({"type": "assistant_words", "turn_id": turn_id, "word_s": None, "end_s": round(seconds, 3)})
+
+            def on_first_audio() -> None:
+                self.timer.mark("tts_first_audio")
+                self._set_status("speaking")
+            sent = 0.0 if stop_event.is_set() else self.audio.play_pcm(pcm, on_first_audio)
+            self._wait_for_browser_playback(sent, stop_event)
+            interrupted = stop_event.is_set()
+            heard = self._await_cut() if interrupted else None
+            stored = text if heard is None else heard
+            if stored:
+                self.conversation.set_greeting(stored)
+            self._emit({"type": "assistant_done", "text": text, "interrupted": interrupted, "heard": heard})
+        except Exception as e:
+            log.exception("greeting turn %d failed", turn_id)
+            self._error("tts_error", str(e))
+        finally:
+            self._disarm()
+            with self._state_lock:
+                self._stop_event = None
+                self._current_turn = None
+            self.timer.reset()
+            if not armed:
+                self.audio.mute_input(False)
+            self._set_status("listening" if self._listening else "idle")
 
     def _playback_started(self, cmd: dict) -> None:
         with self._state_lock:
@@ -1386,6 +1469,32 @@ class VoiceSession:
             yield chunk
         self.timer.mark("llm_done")
 
+    def _arm_barge(self, turn_id: int, source: str, stop_event: threading.Event) -> tuple[bool, int, bool]:
+        """Arms barge-in for this turn: (armed, barge_min_ms, fire_now). A voice turn is always armed (unless off);
+        a typed turn or the greeting only while the mic listens."""
+        fire_now = False
+        with self._state_lock:   # barge-in settings are read once per turn (spec §2)
+            barge_mode, barge_min_ms = self.barge_in_mode, self.barge_in_min_ms
+            armed = barge_mode != "off" and (source == "voice" or self._listening)
+            if armed:
+                # Before the turn is armed: a callback that sees it armed may mark at once, and the
+                # barge utterance's STT marks belong to the next turn.
+                self.timer.hold()
+            self._barge_turn = turn_id if armed else None
+            self._barge_mode = barge_mode if armed else "off"
+            self._barge_min_ms = barge_min_ms
+            self._barge_fired = stop_event.is_set()   # a Stop that came before arming keeps it disarmed
+            self._barge_false = 0
+            self._diar_rejects = 0
+            self._barge_timer = None
+            if armed and self._recording and not self._barge_fired:
+                # The user is already mid-utterance (e.g. during a typed turn): no on_recording_start
+                # will come for it, so the onset starts now (words mode: the mark only, no timer).
+                self._mark_onset_locked(self._utt_start)
+                if barge_mode == "onset":
+                    fire_now = self._start_barge_timer_locked()
+        return armed, barge_min_ms, fire_now
+
     def _run_turn(self, text: str, *, source: str, diar_fields: dict | None = None) -> None:
         stop_event = threading.Event()
         turn_wall = time.time()
@@ -1474,27 +1583,7 @@ class VoiceSession:
         if diar_fields is not None:
             transcript_event["speaker"] = diar_fields["diar_speaker"]
         self._emit(transcript_event)
-        fire_now = False
-        with self._state_lock:   # barge-in settings are read once per turn (spec §2)
-            barge_mode, barge_min_ms = self.barge_in_mode, self.barge_in_min_ms
-            armed = barge_mode != "off" and (source == "voice" or self._listening)
-            if armed:
-                # Before the turn is armed: a callback that sees it armed may mark at once, and the
-                # barge utterance's STT marks belong to the next turn.
-                self.timer.hold()
-            self._barge_turn = turn_id if armed else None
-            self._barge_mode = barge_mode if armed else "off"
-            self._barge_min_ms = barge_min_ms
-            self._barge_fired = stop_event.is_set()   # a Stop that came before arming keeps it disarmed
-            self._barge_false = 0
-            self._diar_rejects = 0
-            self._barge_timer = None
-            if armed and self._recording and not self._barge_fired:
-                # The user is already mid-utterance (e.g. during a typed turn): no on_recording_start
-                # will come for it, so the onset starts now (words mode: the mark only, no timer).
-                self._mark_onset_locked(self._utt_start)
-                if barge_mode == "onset":
-                    fire_now = self._start_barge_timer_locked()
+        armed, barge_min_ms, fire_now = self._arm_barge(turn_id, source, stop_event)
         if not armed:
             self.audio.mute_input(True)
         try:

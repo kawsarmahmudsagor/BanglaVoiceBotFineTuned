@@ -5,6 +5,14 @@ def test_messages_shape():
     assert c.messages("u2") == [{"role": "system", "content": "SYS"}, {"role": "user", "content": "u1"},
                                 {"role": "assistant", "content": "a1"}, {"role": "user", "content": "u2"}]
 
+def test_greeting_comes_first_and_clear_drops_it():
+    c = Conversation("S", history_turns=1); c.set_greeting("G")
+    c.add_exchange("u1", "a1"); c.add_exchange("u2", "a2")
+    assert [(m["role"], m["content"]) for m in c.messages("u3")] == [
+        ("system", "S"), ("assistant", "G"), ("user", "u2"), ("assistant", "a2"), ("user", "u3")]
+    c.clear()
+    assert [m["content"] for m in c.messages("x")] == ["S", "x"]
+
 def test_history_trimmed_to_last_n_pairs():
     c = Conversation("S", history_turns=2)
     for i in range(1, 4): c.add_exchange(f"u{i}", f"a{i}")
