@@ -13,7 +13,7 @@ from typing import Callable
 from app.core.text import bn_normalize
 from RealtimeTTS import TextToAudioStream
 
-from voicebot.bn.sh_respell import respell_sh, respell_words, wants_sh
+from voicebot.bn.sh_respell import respell_sh, wants_sh
 from voicebot.bn.playground import (REPO, Ref, RefUnavailable, SentenceTiming, WorkerClient, WorkerEngine, WorkerError,
                                     fetch_ref, ref_wav, refs_for, registry, worker_command)
 from voicebot.config import REPO_ROOT
@@ -54,7 +54,6 @@ class BanglaWorkerEngine(WorkerEngine):
         normalized = bn_normalize(text, mode="tts").strip()
         if not normalized:
             return True  # nothing to speak: skipped, not an error
-        normalized = respell_words(normalized)
         if self.sh:
             normalized = respell_sh(normalized)
         if self._crashed or self._closed:
