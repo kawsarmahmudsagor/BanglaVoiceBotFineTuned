@@ -166,9 +166,9 @@ def _registry_entry(e) -> registry.Entry:
     run = (e.options or {}).get("run")
     if run is None:
         return registry.Entry(e.label or e.slug, e.family, e.model, None, None)
-    refs_dir = e.options.get("refs_dir")
-    if refs_dir:
-        refs = Path(refs_dir)
+    dirs = _refs_dirs(e.options.get("refs_dir"))
+    if dirs:
+        refs = dirs[0]   # a list (fish-dir run): the run's own export/refs comes first
     else:
         run_dir = next((p for p in Path(e.model).parents if p.name == run), None)
         refs = registry._prepared_refs(run_dir) if run_dir is not None else None
@@ -185,28 +185,43 @@ FISH_DEFAULT_REF = Ref("Model voice · random (no reference clip)", None, "", bu
 CLONING_ENGINES = {"openrouter": OPENROUTER_DEFAULT_REF, "fish": FISH_DEFAULT_REF}
 
 
-def _dir_refs(refs_dir: str | None) -> list[Ref]:
-    """<name>.wav + <name>.txt pairs in refs_dir (e.g. the long voices for S2 Pro), labelled with their length."""
-    d = Path(refs_dir) if refs_dir else None
-    if d is None or not d.is_dir():
+def _refs_dirs(refs_dir) -> list[Path]:
+    """options.refs_dir as a list of dirs: a string (one dir) or a list of them (a fish-dir run: its own export/refs,
+    then the S2 Pro catalog entry's long voices); empty values dropped."""
+    if not refs_dir:
         return []
+    items = [refs_dir] if isinstance(refs_dir, (str, Path)) else list(refs_dir)
+    return [Path(d) for d in items if d]
+
+
+def _dir_refs(refs_dir, run_dir: Path | None = None) -> list[Ref]:
+    """<name>.wav + <name>.txt pairs in each of refs_dir's dirs in order (e.g. the long voices for S2 Pro), labelled
+    with their length; a missing dir is skipped. Clips in run_dir (the run's own export/refs) are its run voices."""
     out = []
-    for wav in sorted(d.glob("*.wav")):
-        txt = wav.with_suffix(".txt")
-        text = txt.read_text(encoding="utf-8").strip() if txt.is_file() else ""
-        if text:
-            secs = registry.clip_seconds(wav)
-            out.append(Ref(f"Long voice · {wav.stem}" + (f" ({secs:.1f} s)" if secs else ""), wav, text))
+    for d in _refs_dirs(refs_dir):
+        if not d.is_dir():
+            continue
+        kind = "Run voice" if run_dir is not None and d == run_dir else "Long voice"
+        for wav in sorted(d.glob("*.wav")):
+            txt = wav.with_suffix(".txt")
+            text = txt.read_text(encoding="utf-8").strip() if txt.is_file() else ""
+            if text:
+                secs = registry.clip_seconds(wav)
+                out.append(Ref(f"{kind} · {wav.stem}" + (f" ({secs:.1f} s)" if secs else ""), wav, text))
     return out
 
 
 def _refs(entry, entries: list) -> list[Ref]:
     others = [_registry_entry(e) for e in entries if e.kind == "tts" and e.engine == "worker"]
-    refs = refs_for(_registry_entry(entry), others)
+    own = _registry_entry(entry)
+    refs = refs_for(own, others)
     default = CLONING_ENGINES.get(entry.engine)
     if default is None:
         return refs
-    return _dir_refs((entry.options or {}).get("refs_dir")) + [default] + refs
+    run_dir = own.refs_dir if own.run is not None else None
+    first = _dir_refs((entry.options or {}).get("refs_dir"), run_dir)
+    listed = {str(r.wav) for r in first}
+    return first + [default] + [r for r in refs if r.wav is None or str(r.wav) not in listed]
 
 
 def _own_clip(ref: Ref) -> bool:

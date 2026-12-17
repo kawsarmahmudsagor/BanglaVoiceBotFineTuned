@@ -286,3 +286,59 @@ def test_load_entries_skips_a_gguf_llm_entry_whose_file_is_missing(tmp_path):
         f'[[entry]]\nslug = "{s}"\nkind = "llm"\nengine = "llamacpp"\nmodel = "{m.replace(chr(92), "/")}"\n'
         f'device = "cuda"\nfamily = "qwen"\n\n' for s, m in rows), encoding="utf-8")
     assert [e.slug for e in load_entries(cat, tmp_path / "no-runs")] == ["hf-llm", "file-llm"]
+
+
+# ---- fish-dir runs (platform fish backend: Fish Audio S2 Pro LoRA, merged) ------------------------------------------
+
+def test_scan_lists_fish_dir_runs(tmp_path):
+    root = tmp_path / "runs"
+    make_run(root, "r-f1500001", "tts", "fish-dir", backend="fish", base="fishaudio/s2-pro", refs=True,
+             metrics={"eval_loss": 2.8})
+    (e,) = scan_runs(root)
+    export = root / "r-f1500001" / "export" / "out"
+    assert (e.kind, e.engine, e.family, e.device, e.model) == ("tts", "fish", "fish", "cuda", str(export))
+    assert e.options == {"dataset": "ds1", "run": "r-f1500001", "refs_dir": [str(export / "refs")]}
+    assert "r-f1500001" in e.label and "fish-dir" in e.label
+
+
+def _fish_catalog(tmp_path, model, refs='"/srv/mlops/refs/long"'):
+    cat = tmp_path / "c.toml"
+    cat.write_text(
+        '[[entry]]\nslug = "fish-s2-pro"\nkind = "tts"\nengine = "fish"\n'
+        f'model = "{str(model).replace(chr(92), "/")}"\ndevice = "cuda"\nfamily = "fish"\nvram_mb = 20000\n'
+        f'options = {{ server_dir = "/srv/fs", port = 8099, compile = true, temperature = 0.7, refs_dir = {refs} }}\n',
+        encoding="utf-8")
+    return cat
+
+
+def test_fish_run_inherits_server_options_and_long_refs_without_base_weights(tmp_path):
+    root = tmp_path / "runs"
+    make_run(root, "r-f1500001", "tts", "fish-dir", backend="fish", refs=True)
+    entries = by_slug(load_entries(_fish_catalog(tmp_path, tmp_path / "no-weights"), root))
+    assert "fish-s2-pro" not in entries                       # base weights absent: the base entry is left out
+    e = entries["r-f1500001"]
+    export = root / "r-f1500001" / "export" / "out"
+    assert e.vram_mb == 20000 and e.model == str(export)
+    assert {k: e.options.get(k) for k in ("server_dir", "port", "compile")} == {
+        "server_dir": "/srv/fs", "port": 8099, "compile": True}
+    assert e.options["refs_dir"] == [str(export / "refs"), "/srv/mlops/refs/long"]
+
+
+def test_fish_run_with_base_weights_and_a_refs_list(tmp_path):
+    root = tmp_path / "runs"
+    make_run(root, "r-f1500001", "tts", "fish-dir", backend="fish")
+    weights = tmp_path / "s2-pro"; weights.mkdir()
+    entries = by_slug(load_entries(_fish_catalog(tmp_path, weights, '["/a", "/b"]'), root))
+    assert "fish-s2-pro" in entries
+    export = root / "r-f1500001" / "export" / "out"
+    assert entries["r-f1500001"].options["refs_dir"] == [str(export / "refs"), "/a", "/b"]
+
+
+def test_fish_run_without_a_fish_catalog_entry_keeps_its_own_refs(tmp_path):
+    root = tmp_path / "runs"
+    make_run(root, "r-f1500001", "tts", "fish-dir", backend="fish")
+    cat = tmp_path / "c.toml"
+    cat.write_text('[[entry]]\nslug="x"\nkind="stt"\nrole="final"\nengine="e"\nmodel="m"\ndevice="cpu"\nfamily="f"\n')
+    e = by_slug(load_entries(cat, root))["r-f1500001"]
+    assert "server_dir" not in e.options and e.vram_mb == 0
+    assert e.options["refs_dir"] == [str(root / "r-f1500001" / "export" / "out" / "refs")]

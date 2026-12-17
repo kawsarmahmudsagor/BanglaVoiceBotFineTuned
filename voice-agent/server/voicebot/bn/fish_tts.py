@@ -5,8 +5,12 @@ The catalog entry (engine = "fish") names the checkpoint directory (model) and t
 tts-playground's WorkerClient, so the entry runs through the same BanglaWorkerEngine and WorkerStream as the local
 models (bn_normalize, স -> শ respelling, timings, crash handling, the reference picker, Start call greeting).
 
-load() starts the API server on 127.0.0.1:<port> in its own process group (unless one already answers there) and
-waits for /v1/health; close() stops it, so switching to another TTS frees its VRAM. Each sentence is one
+load() starts the API server on 127.0.0.1:<port> in its own process group and waits for /v1/health; close() stops
+it, so switching to another TTS frees its VRAM. The checkpoint is the S2 Pro weights or a platform fish-dir run's
+export (voicebot.bn.runs), so a server found on the port may serve another model: a started server is recorded in a
+state file (logs/tts-fish-server.json: pid, checkpoint, port). load() reuses a healthy server only when that file
+names the same checkpoint and port and its pid is alive; a server recorded for another checkpoint is stopped first;
+a server on the port that the file does not account for is an error (stop it by hand). close() removes the file. Each sentence is one
 POST /v1/tts with the reference clip inline (use_memory_cache keeps its encoded tokens on the server) and
 streaming on: the server sends raw 16-bit mono PCM at the codec's 44.1 kHz. Stdlib only."""
 from __future__ import annotations
@@ -40,16 +44,20 @@ class FishServerClient:
     def __init__(self, server_dir: str, checkpoint: str, log_path: Path, *, port: int = DEFAULT_PORT,
                  start_timeout_s: float = 900.0, timeout_s: float = 120.0, compile: bool = False,
                  gen: dict | None = None, opener: Callable = urllib.request.urlopen,
-                 popen: Callable = subprocess.Popen):
+                 popen: Callable = subprocess.Popen, state_path: Path | None = None,
+                 pid_alive: Callable[[int], bool] | None = None, kill: Callable[[int, int], None] | None = None):
         self.server_dir, self.checkpoint, self.log_path = Path(server_dir), str(checkpoint), Path(log_path)
         self.port, self.start_timeout_s, self.timeout_s, self.compile = int(port), start_timeout_s, timeout_s, compile
         self.url = f"http://127.0.0.1:{self.port}"
         self.gen = {"chunk_length": 200, "temperature": 0.8, "top_p": 0.8, "repetition_penalty": 1.1,
                     "max_new_tokens": 1024, **(gen or {})}
         self._open, self._popen = opener, popen
+        self.state_path = Path(state_path) if state_path is not None else self.log_path.with_suffix(".json")
+        self._pid_alive = pid_alive or _pid_alive
+        self._kill = kill or _kill_group
         self.sample_rate: int | None = None
         self._proc = None
-        self._external = False   # a server that was already running: used, never stopped
+        self._adopted: int | None = None   # pid of a server started earlier for this checkpoint (state file)
         self._ref_cache: dict[str, str] = {}
         self._lock = threading.Lock()
 
@@ -69,18 +77,77 @@ class FishServerClient:
             return False
 
     def alive(self) -> bool:
-        if self._external:
-            return True
+        if self._adopted is not None:
+            return self._pid_alive(self._adopted)
         return self._proc is not None and self._proc.poll() is None
+
+    # ---------- state file ----------
+
+    def _read_state(self) -> dict | None:
+        try:
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) and isinstance(data.get("pid"), int) else None
+
+    def _write_state(self, pid: int) -> None:
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.state_path.with_name(self.state_path.name + ".tmp")
+        tmp.write_text(json.dumps({"pid": pid, "checkpoint": self.checkpoint, "port": self.port}), encoding="utf-8")
+        tmp.replace(self.state_path)
+
+    def _drop_state(self, pid: int | None) -> None:
+        """Remove the state file if it records pid (another client may have replaced it since)."""
+        state = self._read_state()
+        if state is None or pid is None or state.get("pid") == pid:
+            try:
+                self.state_path.unlink()
+            except OSError:
+                pass
+
+    def _stop_pid(self, pid: int) -> None:
+        """Stop a server this agent started earlier (its own process group): SIGTERM, then SIGKILL after 15 s."""
+        for sig, wait_s in ((signal.SIGTERM, 15.0), (getattr(signal, "SIGKILL", signal.SIGTERM), 5.0)):
+            try:
+                self._kill(pid, sig)
+            except OSError:
+                pass
+            deadline = time.monotonic() + wait_s
+            while self._pid_alive(pid):
+                if time.monotonic() > deadline:
+                    break
+                time.sleep(0.5)
+            else:
+                return
+        raise WorkerError(f"could not stop the old fish-speech server (pid {pid}); stop it by hand")
+
+    def _take_over_port(self) -> bool:
+        """Apply the server-reuse rule. True: a healthy server for this checkpoint was adopted."""
+        state = self._read_state()
+        own = state is not None and self._pid_alive(state["pid"])
+        if self._healthy():
+            if own and state.get("checkpoint") == self.checkpoint and int(state.get("port", -1)) == self.port:
+                log.info("using the fish-speech server for %s already running at %s (pid %s)", self.checkpoint,
+                         self.url, state["pid"])
+                self._adopted = state["pid"]
+                return True
+            if not own:
+                raise WorkerError(f"port {self.port} is in use by another fish server; stop it")
+        if own:   # a server started earlier for another checkpoint (or one that stopped answering)
+            log.info("stopping the fish-speech server for %s (pid %s)", state.get("checkpoint"), state["pid"])
+            self._stop_pid(state["pid"])
+            self._drop_state(state["pid"])
+            if self._healthy():
+                raise WorkerError(f"port {self.port} is in use by another fish server; stop it")
+        elif state is not None:   # stale: its server is gone
+            self._drop_state(state["pid"])
+        return False
 
     def load(self, ckpt: str = "", device: str = "") -> dict:
         if self.alive():
             self.sample_rate = SAMPLE_RATE
             return {"ev": "loaded", "sample_rate": SAMPLE_RATE}
-        if self._healthy():
-            log.info("using the fish-speech server already running at %s", self.url)
-            self._external = True
-        else:
+        if not self._take_over_port():
             if not (self.server_dir / "tools" / "api_server.py").is_file():
                 raise WorkerError(f"fish-speech not found at {self.server_dir} (options.server_dir)")
             if not Path(self.checkpoint, "codec.pth").is_file():
@@ -92,9 +159,11 @@ class FishServerClient:
                                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
             finally:
                 log_file.close()
+            self._write_state(self._proc.pid)
             deadline = time.monotonic() + self.start_timeout_s
             while not self._healthy():
                 if self._proc.poll() is not None:
+                    self._drop_state(self._proc.pid)
                     raise WorkerError(f"the fish-speech server exited during startup (code {self._proc.returncode})"
                                       f"; see {self.log_path}")
                 if time.monotonic() > deadline:
@@ -106,8 +175,19 @@ class FishServerClient:
         return {"ev": "loaded", "sample_rate": SAMPLE_RATE}
 
     def close(self) -> None:
-        proc, self._proc, self._external = self._proc, None, False
-        if proc is None or proc.poll() is not None:
+        proc, self._proc, adopted, self._adopted = self._proc, None, self._adopted, None
+        if adopted is not None:
+            try:
+                self._stop_pid(adopted)
+            except WorkerError as exc:
+                log.warning("%s", exc)
+            finally:
+                self._drop_state(adopted)
+            return
+        if proc is None:
+            return
+        self._drop_state(proc.pid)
+        if proc.poll() is not None:
             return
         try:
             os.killpg(proc.pid, signal.SIGTERM)
@@ -188,8 +268,41 @@ class FishServerClient:
         yield "J", {"ev": "done", "synth_s": time.perf_counter() - start, "audio_s": total / 2 / SAMPLE_RATE}
 
 
+def _pid_alive(pid: int) -> bool:
+    """True while pid runs (a zombie child of this process is reaped and counts as gone). Linux only: elsewhere no
+    recorded server is ever treated as running."""
+    if os.name != "posix":
+        return False
+    try:
+        done, _ = os.waitpid(pid, os.WNOHANG)
+        if done == pid:
+            return False
+    except ChildProcessError:
+        pass   # not our child: started by an earlier voice agent process
+    except OSError:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:   # a reused pid is not our server
+        return b"api_server.py" in Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return True
+
+
+def _kill_group(pid: int, sig: int) -> None:
+    try:
+        os.killpg(pid, sig)   # started with start_new_session: its group id is its pid
+    except AttributeError:
+        os.kill(pid, sig)
+
+
 def make_fish_stream(entry, settings, *, client: FishServerClient | None = None):
-    """The WorkerStream for an engine = "fish" catalog entry (voicebot.tts.make_tts)."""
+    """The WorkerStream for an engine = "fish" entry (voicebot.tts.make_tts): the S2 Pro catalog entry or a fish-dir
+    run (model = the run's export dir, with its own config.json, model.pth and codec.pth)."""
     from voicebot.bn.tts_worker import LOGS, make_worker_stream
 
     opts = entry.options or {}
@@ -198,5 +311,6 @@ def make_fish_stream(entry, settings, *, client: FishServerClient | None = None)
                if k in opts}
         client = FishServerClient(opts.get("server_dir", "/srv/mlops/models/fish-speech"), entry.model,
                                   LOGS / "tts-fish-server.log", port=int(opts.get("port", DEFAULT_PORT)),
-                                  compile=bool(opts.get("compile", False)), gen=gen)
+                                  compile=bool(opts.get("compile", False)), gen=gen,
+                                  state_path=LOGS / "tts-fish-server.json")
     return make_worker_stream(entry, settings, spawn=lambda family: client)
