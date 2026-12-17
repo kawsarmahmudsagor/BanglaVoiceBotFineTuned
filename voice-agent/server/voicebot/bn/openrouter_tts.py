@@ -29,6 +29,8 @@ SPEECH_URL = "https://openrouter.ai/api/v1/audio/speech"
 CHUNK_BYTES = 4096
 RETRY_STATUSES = (429, 502, 503)   # rate limited (free endpoints) / upstream failure: one retry after a pause
 REF_MAX_BYTES = 15 * 1024 * 1024   # OpenRouter's limit for a decoded inline reference
+# Standard types, not mimetypes' guess (Linux says audio/x-wav for .wav).
+AUDIO_MIME = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac", ".ogg": "audio/ogg", ".m4a": "audio/mp4"}
 
 
 def _http_error(exc: urllib.error.HTTPError) -> str:
@@ -80,7 +82,7 @@ class OpenRouterClient:
         data = Path(wav).read_bytes()
         if len(data) > REF_MAX_BYTES:
             raise WorkerError(f"reference clip {wav} is over 15 MB; OpenRouter refuses it")
-        mime = mimetypes.guess_type(wav)[0] or "audio/wav"
+        mime = AUDIO_MIME.get(Path(wav).suffix.lower()) or mimetypes.guess_type(wav)[0] or "audio/wav"
         url = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
         with self._lock:
             self._ref_cache[wav] = url
