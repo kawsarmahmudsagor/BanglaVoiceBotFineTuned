@@ -54,6 +54,11 @@ def _stream_kwargs(settings: Settings) -> dict:
 def make_tts(settings: Settings, *, engine_cls=None, stream_cls=None, entry=None, module=None):
     """Kokoro from settings (v1), or the engine a catalog entry names (v2 plan Task 12). Bangla: an entry with
     engine "worker" runs in a tts-playground worker process (voicebot.bn.tts_worker)."""
+    if entry is not None and entry.engine == "fish":
+        from voicebot.bn.fish_tts import make_fish_stream
+
+        install_realtimetts_shims()
+        return make_fish_stream(entry, settings)
     if entry is not None and entry.engine == "openrouter":
         from voicebot.bn.openrouter_tts import make_openrouter_stream
 

@@ -88,7 +88,7 @@ def test_base_catalog_loads_ten_bangla_entries():
     entries = load_catalog(CATALOG)
     assert [e.slug for e in entries] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali",
                                          "cosyvoice3-base", "fish-s3-pro-free", "qwen3-5-9b", "gemma-4-e4b",
-                                         "bangla-llm-qwen2-5-7b"]
+                                         "bangla-llm-qwen2-5-7b", "fish-s2-pro"]
     e = by_slug(entries)
     stt = e["whisper-turbo-bn"]
     assert (stt.model, stt.engine, stt.device, stt.language, stt.options) == (

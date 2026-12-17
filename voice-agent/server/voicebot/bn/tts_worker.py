@@ -176,14 +176,37 @@ def _registry_entry(e) -> registry.Entry:
                           e.options.get("run_name"))
 
 
-# The OpenRouter (cloud) TTS's own voice: no reference clip is sent (voicebot.bn.openrouter_tts). id "builtin".
+# The model's own voice when no reference clip is sent (id "builtin"): the provider default (OpenRouter) or a random
+# voice (fish-speech S2 Pro).
 OPENROUTER_DEFAULT_REF = Ref("Model voice · provider default (no reference clip)", None, "", builtin=True)
+FISH_DEFAULT_REF = Ref("Model voice · random (no reference clip)", None, "", builtin=True)
+# Engines that clone any clip given with the request: options.refs_dir clips first, the default voice, then every
+# clip the worker models offer.
+CLONING_ENGINES = {"openrouter": OPENROUTER_DEFAULT_REF, "fish": FISH_DEFAULT_REF}
+
+
+def _dir_refs(refs_dir: str | None) -> list[Ref]:
+    """<name>.wav + <name>.txt pairs in refs_dir (e.g. the long voices for S2 Pro), labelled with their length."""
+    d = Path(refs_dir) if refs_dir else None
+    if d is None or not d.is_dir():
+        return []
+    out = []
+    for wav in sorted(d.glob("*.wav")):
+        txt = wav.with_suffix(".txt")
+        text = txt.read_text(encoding="utf-8").strip() if txt.is_file() else ""
+        if text:
+            secs = registry.clip_seconds(wav)
+            out.append(Ref(f"Long voice · {wav.stem}" + (f" ({secs:.1f} s)" if secs else ""), wav, text))
+    return out
 
 
 def _refs(entry, entries: list) -> list[Ref]:
     others = [_registry_entry(e) for e in entries if e.kind == "tts" and e.engine == "worker"]
     refs = refs_for(_registry_entry(entry), others)
-    return [OPENROUTER_DEFAULT_REF] + refs if entry.engine == "openrouter" else refs
+    default = CLONING_ENGINES.get(entry.engine)
+    if default is None:
+        return refs
+    return _dir_refs((entry.options or {}).get("refs_dir")) + [default] + refs
 
 
 def _own_clip(ref: Ref) -> bool:

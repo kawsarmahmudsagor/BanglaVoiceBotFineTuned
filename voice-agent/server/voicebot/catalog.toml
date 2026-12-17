@@ -75,6 +75,7 @@ device = "cpu"
 family = "openrouter"
 fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
 label = "Cloud · Fish Audio S3 Pro free (OpenRouter)"
+options = { refs_dir = "/srv/mlops/refs/long" }
 
 [[entry]]
 slug = "qwen3-5-9b"
@@ -107,3 +108,19 @@ device = "cuda"
 family = "qwen"
 vram_mb = 6000
 label = "Bangla-LLM · Qwen2.5-7B Q4_K_M (FHJibon/Bangla-LLM)"
+
+# Fish Audio S2 Pro (open weights, Fish Audio Research License: non-commercial) through fish-speech's API server
+# (voicebot.bn.fish_tts), started on load and stopped on switch. VM: fish-speech branch s2-sft in server_dir (uv sync
+# --extra cu128), weights in model (hf download fishaudio/s2-pro). Listed only where model exists. refs_dir: long
+# (10-30 s) reference clips, listed first; any other clip in the picker is cloned too.
+[[entry]]
+slug = "fish-s2-pro"
+kind = "tts"
+engine = "fish"
+model = "/srv/mlops/models/fish-speech/checkpoints/s2-pro"
+device = "cuda"
+family = "fish"
+vram_mb = 14000
+fetch = "manual:hf download fishaudio/s2-pro into the fish-speech checkout"
+label = "Base · Fish Audio S2 Pro (fishaudio, local)"
+options = { server_dir = "/srv/mlops/models/fish-speech", port = 8097, refs_dir = "/srv/mlops/refs/long" }

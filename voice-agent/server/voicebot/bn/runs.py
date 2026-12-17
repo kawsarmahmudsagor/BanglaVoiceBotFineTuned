@@ -116,11 +116,15 @@ def scan_runs(root: Path) -> list[Entry]:
 
 def load_entries(catalog: Path, runs_root: Path) -> list[Entry]:
     """The base catalog, then the runs newest first; a run whose slug is already taken is dropped. A catalog llm entry
-    that names a .gguf file missing on this machine is left out (such files are built on the VM only)."""
+    that names a .gguf file missing on this machine is left out (such files are built on the VM only), and so is a fish
+    (S2 Pro) entry whose checkpoint directory is missing."""
     entries = []
     for e in load_catalog(catalog):
         if e.kind == "llm" and e.model.lower().endswith(".gguf") and not Path(e.model).is_file():
             log.info("catalog llm %s left out: %s not found", e.slug, e.model)
+            continue
+        if e.engine == "fish" and not Path(e.model).is_dir():   # S2 Pro weights live on the VM only
+            log.info("catalog tts %s left out: %s not found", e.slug, e.model)
             continue
         entries.append(e)
     seen = {e.slug for e in entries}
