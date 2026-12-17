@@ -19,6 +19,7 @@ TRAIN_DEFAULTS = {"learning_rate": 1e-4, "max_steps": 1000, "batch_size": 2, "gr
                   "save_steps": 250, "keep_checkpoints": 2, "max_length": 4096}
 LORA_DEFAULTS = {"r": 8, "alpha": 16, "dropout": 0.01}
 LORA_PRESET = "r_8_alpha_16"  # fish_speech/configs/lora/: target_modules [attention, mlp]; r/alpha/dropout overridden
+LORA_TARGETS = ("attention", "mlp")  # the preset's target_modules (LoraConfig's own default adds embeddings, output)
 
 
 def train_hparams(cfg: RunConfig) -> dict:
