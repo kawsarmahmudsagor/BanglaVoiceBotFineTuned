@@ -1,0 +1,151 @@
+{
+  "name": "fish",
+  "label": "Fish Audio S2 Pro",
+  "tasks": {
+    "tts": {
+      "methods": [
+        "lora"
+      ],
+      "export_formats": [
+        "fish-dir"
+      ],
+      "serve_formats": [],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "base_model": {
+            "type": "string",
+            "enum": [
+              "fishaudio/s2-pro"
+            ]
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "lora"
+                ]
+              },
+              "lora": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "r": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 128,
+                    "default": 8
+                  },
+                  "alpha": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 256,
+                    "default": 16
+                  },
+                  "dropout": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.5,
+                    "default": 0.01
+                  }
+                }
+              }
+            }
+          },
+          "hparams": {
+            "type": "object",
+            "properties": {
+              "learning_rate": {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 0.001,
+                "default": 0.0001
+              },
+              "max_steps": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1000
+              },
+              "batch_size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8,
+                "default": 2
+              },
+              "grad_accum": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64,
+                "default": 2
+              },
+              "warmup_steps": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 100
+              },
+              "save_steps": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 250
+              },
+              "keep_checkpoints": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 2
+              },
+              "max_length": {
+                "type": "integer",
+                "minimum": 512,
+                "maximum": 8192,
+                "default": 4096
+              },
+              "seed": {
+                "type": "integer"
+              },
+              "eval": {
+                "type": "object"
+              },
+              "prepare": {
+                "type": "object",
+                "properties": {
+                  "max_seconds": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 120,
+                    "default": 30
+                  },
+                  "min_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10,
+                    "default": 0.5
+                  },
+                  "max_skip_share": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "vq_batch_size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 16,
+                    "default": 4
+                  }
+                }
+              }
+            }
+          },
+          "export": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "fish-dir"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

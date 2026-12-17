@@ -1,0 +1,5 @@
+66b1128c286c28c6b85e902a05dceb43792dd758
+# https://github.com/fishaudio/fish-speech branch s2-sft (main has no training code), HEAD on 2026-12-17
+# Training entry points used: tools/vqgan/extract_vq.py, tools/llama/build_dataset.py,
+# fish_speech/configs/text2semantic_finetune.yaml (+ lora/r_8_alpha_16.yaml), tools/llama/merge_lora.py (mirrored in-process)
+# HF repo: fishaudio/s2-pro (not gated; Fish Audio Research License, non-commercial)

@@ -35,6 +35,17 @@ for pyproject in backend/workers/backends/*/pyproject.toml; do
       git -C "$up" submodule update --init --recursive
     fi
   fi
+  if [ "$name" = "fish" ]; then
+    # fish-speech training lives on branch s2-sft: clone upstream at the pinned commit (line 1 of UPSTREAM_COMMIT).
+    commit=$(head -n 1 "$dir/UPSTREAM_COMMIT" | tr -d '[:space:]')
+    up="$dir/.upstream"
+    if [ "$(git -C "$up" rev-parse HEAD 2>/dev/null || true)" != "$commit" ]; then
+      echo "== fish-speech upstream @ ${commit}"
+      [ -d "$up/.git" ] || { rm -rf "$up"; git clone https://github.com/fishaudio/fish-speech "$up"; }
+      git -C "$up" fetch --quiet origin s2-sft
+      git -C "$up" checkout --quiet "$commit"
+    fi
+  fi
 
   echo "== uv sync --project ${dir}"
   uv sync --project "$dir"
@@ -45,6 +56,13 @@ for pyproject in backend/workers/backends/*/pyproject.toml; do
     up_abs="$(cd "$dir/.upstream" && pwd)"
     printf '%s\n%s\n' "$up_abs" "$up_abs/third_party/Matcha-TTS" > "$site/cosyvoice_upstream.pth"
     echo "   wrote $site/cosyvoice_upstream.pth"
+  fi
+  if [ "$name" = "fish" ]; then
+    # Put fish-speech (fish_speech/, tools/) on sys.path through a .pth file in the backend venv.
+    site=$(cd "$dir" && uv run --no-sync python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+    up_abs="$(cd "$dir/.upstream" && pwd)"
+    printf '%s\n' "$up_abs" > "$site/fish_speech_upstream.pth"
+    echo "   wrote $site/fish_speech_upstream.pth"
   fi
   echo "   python: $(cd "$dir" && uv run --no-sync python -c 'import sys; print(sys.executable)')"
 done
