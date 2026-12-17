@@ -25,7 +25,8 @@ class FakeHandler:
             time.sleep(3600)
         return {"sample_rate": SAMPLE_RATE, "device": device, "gpu": "fake"}
 
-    def synth(self, text, ref_wav, ref_text, seed, nfe_step, emit) -> None:
+    def synth(self, text, ref_wav, ref_text, seed, nfe_step, emit, **opts) -> None:
+        self.last_opts = opts
         if self.fail_on and self.fail_on in text:
             raise ValueError(f"fail on {text}")
         if self.crash_on and self.crash_on in text:

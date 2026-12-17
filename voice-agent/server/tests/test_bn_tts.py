@@ -10,7 +10,7 @@ from app.core.text import bn_normalize
 from voicebot.audio_io import BrowserAudio, play_kwargs
 from voicebot.bn import UNSUPPORTED
 from voicebot.bn.playground import WorkerError, textsplit
-from voicebot.bn.tts_worker import (BanglaWorkerEngine, list_refs, make_worker_stream, take_sentence_timings)
+from voicebot.bn.tts_worker import (DEFAULT_F5_FAST, DEFAULT_NFE_STEP, BanglaWorkerEngine, list_refs, make_worker_stream, take_sentence_timings)
 from voicebot.catalog import Entry
 from voicebot.config import Settings
 from voicebot.conversation import Conversation
@@ -173,10 +173,10 @@ def test_default_ref_is_the_runs_own_clip(tmp_path):
     run = run_entry(tmp_path); client = FakeClient()
     stream = make_worker_stream(run, SETTINGS, spawn=lambda family: client)
     assert client.loads[-1] == (run.model, "cuda")
-    assert stream.tts_ref == list_refs(run, [])[0]["id"] and stream.nfe_step == 32 and stream.seed == 0
+    assert stream.tts_ref == list_refs(run, [])[0]["id"] and stream.nfe_step == DEFAULT_NFE_STEP and stream.seed == 0
     stream.engine.synthesize("আমি ভাত খাই।")
     req = client.reqs[-1]
-    assert (req["ref_wav"], req["ref_text"], req["seed"], req["nfe_step"]) == (stream.tts_ref, "আমি ভাত খাই।", 0, 32)
+    assert (req["ref_wav"], req["ref_text"], req["seed"], req["nfe_step"]) == (stream.tts_ref, "আমি ভাত খাই।", 0, DEFAULT_NFE_STEP)
 
 
 def write_clip(refs, name, seconds, text="আমি ভাত খাই।"):
@@ -318,17 +318,17 @@ def test_tts_ref_and_nfe_step_settings_reach_engine(tmp_path):
     models.current = {"tts": run.slug}
     events = []; s = make_session(stream, events, models=models)
     assert [r["id"] for r in s.tts_refs()] == [r["id"] for r in list_refs(run, [BASE_CB, run])]
-    s.handle({"type": "update_settings", "tts_ref": "builtin", "nfe_step": 16})
+    s.handle({"type": "update_settings", "tts_ref": "builtin", "nfe_step": 24})
     wait_for(lambda: stream.tts_ref == "builtin")     # the ref is applied off the caller's thread
     assert not [e for e in events if e["type"] == "error"]
     stream.engine.synthesize("আমি ভাত খাই।")
     req = client.reqs[-1]
-    assert (req["ref_wav"], req["ref_text"], req["nfe_step"]) == ("", "", 16)
-    assert (s.config()["defaults"]["tts_ref"], s.config()["defaults"]["nfe_step"]) == ("builtin", 16)
+    assert (req["ref_wav"], req["ref_text"], req["nfe_step"]) == ("", "", 24)
+    assert (s.config()["defaults"]["tts_ref"], s.config()["defaults"]["nfe_step"]) == ("builtin", 24)
     for bad in ({"tts_ref": "nope"}, {"tts_ref": ["x"]}, {"nfe_step": 100}, {"nfe_step": True}):
         events.clear(); s.handle({"type": "update_settings", **bad})
         assert [e["code"] for e in events if e["type"] == "error"] == ["bad_settings"], bad
-    assert stream.nfe_step == 16 and stream.tts_ref == "builtin"
+    assert stream.nfe_step == 24 and stream.tts_ref == "builtin"
     s.close()
 
 def test_tts_ref_download_does_not_block_handle(tmp_path, monkeypatch):
@@ -389,19 +389,19 @@ def test_set_nfe_step_waits_for_a_ref_being_applied(tmp_path):
     ref = tts_worker.resolve_ref(stream, "builtin", list(s.models.entries.values()))
     calls, inside, gate = [], threading.Event(), threading.Event()
     real = stream.engine.configure
-    def configure(wav, text, seed, nfe):
+    def configure(wav, text, seed, nfe, fast=True):
         calls.append((wav, nfe))
         if len(calls) == 1:
             inside.set(); gate.wait(5)
-        return real(wav, text, seed, nfe)
+        return real(wav, text, seed, nfe, fast=fast)
     stream.engine.configure = configure
     t1 = threading.Thread(target=tts_worker.apply_ref, args=(stream, ref, "builtin")); t1.start()
     assert inside.wait(2)
-    t2 = threading.Thread(target=tts_worker.set_nfe_step, args=(stream, 16)); t2.start()
+    t2 = threading.Thread(target=tts_worker.set_nfe_step, args=(stream, 24)); t2.start()
     time.sleep(0.1)
     assert t2.is_alive() and len(calls) == 1     # waits for the ref lock
     gate.set(); t1.join(2); t2.join(2)
-    assert calls[-1] == ("", 16) and (stream.tts_ref, stream.nfe_step) == ("builtin", 16)
+    assert calls[-1] == ("", 24) and (stream.tts_ref, stream.nfe_step) == ("builtin", 24)
     s.close()
 
 def test_fetches_of_the_same_clip_are_serialized(monkeypatch):
@@ -441,13 +441,13 @@ def test_queued_nfe_step_after_a_switch_to_a_non_worker_tts(tmp_path, monkeypatc
     gate = threading.Event(); real = tts_worker.fetch_ref
     monkeypatch.setattr(tts_worker, "fetch_ref", lambda ref: (gate.wait(5), real(ref))[1])
     s.handle({"type": "update_settings", "tts_ref": "builtin"})
-    s.handle({"type": "update_settings", "nfe_step": 16, "temperature": 0.2})   # queued behind the download
+    s.handle({"type": "update_settings", "nfe_step": 24, "temperature": 0.2})   # queued behind the download
     s.stream = FakeStream()                                                      # a TTS switch meanwhile
     gate.set()
     wait_for(lambda: s.params.temperature == 0.2)
     errors = [e for e in events if e["type"] == "error"]
     assert [e["code"] for e in errors] == ["bad_settings"] and "nfe_step was not applied" in errors[0]["message"]
-    assert stream.nfe_step == 32
+    assert stream.nfe_step == DEFAULT_NFE_STEP
     s.close()
 
 def test_a_failing_queued_command_reports_bad_settings(tmp_path, monkeypatch):
@@ -484,12 +484,12 @@ def test_failed_tts_ref_applies_nothing_else_in_the_command(tmp_path, monkeypatc
     rid = next(r["id"] for r in s.tts_refs() if r["id"] != "builtin")
     def broken(ref): raise tts_worker.RefUnavailable("download failed")
     monkeypatch.setattr(tts_worker, "fetch_ref", broken)
-    s.handle({"type": "update_settings", "tts_ref": rid, "temperature": 0.1, "nfe_step": 16})
+    s.handle({"type": "update_settings", "tts_ref": rid, "temperature": 0.1, "nfe_step": 24})
     s.handle({"type": "update_settings", "top_p": 0.5})   # queued behind it, applied in order
     wait_for(lambda: [e for e in events if e["type"] == "error"])
     wait_for(lambda: s.params.top_p == 0.5)
     assert [e["code"] for e in events if e["type"] == "error"] == ["bad_settings"]
-    assert s.params.temperature == 0.7 and stream.nfe_step == 32 and stream.tts_ref == before
+    assert s.params.temperature == 0.7 and stream.nfe_step == DEFAULT_NFE_STEP and stream.tts_ref == before
     assert [e for e in events if e["type"] == "config"][-1]["defaults"]["tts_ref"] == before   # the UI is told
     s.close()
 
@@ -508,7 +508,7 @@ def test_settings_after_a_tts_ref_keep_their_order(tmp_path, monkeypatch):
 
 def test_tts_settings_refused_without_a_worker_stream():
     events = []; s = make_session(FakeStream(), events)
-    s.handle({"type": "update_settings", "nfe_step": 16})
+    s.handle({"type": "update_settings", "nfe_step": 24})
     assert [e["code"] for e in events if e["type"] == "error"] == ["bad_settings"]
     assert s.tts_refs() == [] and s.config()["defaults"]["tts_ref"] is None
     s.close()
@@ -602,3 +602,41 @@ def test_tts_ref_names_the_model_voice_over_the_clip(tmp_path):
     from voicebot.bn.tts_worker import startup_refs
     run = _with_voices(tmp_path, "spk1")
     assert Path(startup_refs(run, "spk1")[0].wav).suffix == ".pt"
+
+
+def test_f5_fast_defaults_on_and_reaches_the_worker_request(tmp_path):
+    s, stream, events = ref_session(tmp_path)
+    assert DEFAULT_F5_FAST is True and DEFAULT_NFE_STEP == 16
+    assert stream.f5_fast is True and stream.engine._ref["fast"] is True
+    assert s.config()["defaults"]["f5_fast"] is True
+    s.handle({"type": "update_settings", "f5_fast": False, "nfe_step": 32})
+    wait_for(lambda: stream.f5_fast is False)
+    assert stream.engine._ref["fast"] is False and stream.engine._ref["nfe_step"] == 32
+    assert s.config()["defaults"]["f5_fast"] is False
+    assert not [e for e in events if e["type"] == "error"]
+    s.close()
+
+
+def test_f5_fast_must_be_a_bool(tmp_path):
+    s, stream, events = ref_session(tmp_path)
+    s.handle({"type": "update_settings", "f5_fast": "yes"})
+    err = [e for e in events if e["type"] == "error"]
+    assert err and err[0]["code"] == "bad_settings" and "f5_fast must be true or false" in err[0]["message"]
+    assert stream.f5_fast is True
+    s.close()
+
+
+def test_queued_f5_fast_after_a_switch_to_a_non_worker_tts(tmp_path, monkeypatch):
+    from voicebot.bn import tts_worker
+    s, stream, events = ref_session(tmp_path)
+    gate = threading.Event(); real = tts_worker.fetch_ref
+    monkeypatch.setattr(tts_worker, "fetch_ref", lambda ref: (gate.wait(5), real(ref))[1])
+    s.handle({"type": "update_settings", "tts_ref": "builtin"})
+    s.handle({"type": "update_settings", "f5_fast": False, "temperature": 0.2})
+    s.stream = FakeStream()
+    gate.set()
+    wait_for(lambda: s.params.temperature == 0.2)
+    errors = [e for e in events if e["type"] == "error"]
+    assert [e["code"] for e in errors] == ["bad_settings"] and "f5_fast was not applied" in errors[0]["message"]
+    assert stream.f5_fast is True
+    s.close()

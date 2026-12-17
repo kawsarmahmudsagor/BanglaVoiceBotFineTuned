@@ -103,6 +103,7 @@ function applyServer(state: AppState, e: ServerEvent): AppState {
       // The reference voice and F5 steps belong to the TTS model in use, so they follow the server too.
       if (config.defaults.tts_ref !== undefined) barge.tts_ref = config.defaults.tts_ref;
       if (config.defaults.nfe_step !== undefined) barge.nfe_step = config.defaults.nfe_step;
+      if (config.defaults.f5_fast !== undefined) barge.f5_fast = config.defaults.f5_fast;
       const settings = state.settings ? { ...state.settings, ...barge } : { ...config.defaults };
       return { ...state, config, wordAlign, diarization, settings };
     }

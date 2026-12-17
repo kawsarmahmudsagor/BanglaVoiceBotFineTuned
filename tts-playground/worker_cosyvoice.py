@@ -49,7 +49,7 @@ class CosyVoiceHandler:
         return {"sample_rate": int(self._model.sample_rate), "device": device, "gpu": gpu}
 
     def synth(self, text: str, ref_wav: str, ref_text: str, seed: int, nfe_step: int,
-              emit: Callable[[np.ndarray], None]) -> None:
+              emit: Callable[[np.ndarray], None], **_opts) -> None:
         import torch
         from mlops_backend.prepare.cosyvoice import INSTRUCT
 

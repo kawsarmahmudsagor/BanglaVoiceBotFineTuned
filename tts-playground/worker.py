@@ -23,8 +23,8 @@ class Handler(Protocol):
         """Return {"sample_rate": int, "device": str, "gpu": str}."""
 
     def synth(self, text: str, ref_wav: str, ref_text: str, seed: int, nfe_step: int,
-              emit: Callable[[np.ndarray], None]) -> None:
-        """Call emit(float audio) any number of times."""
+              emit: Callable[[np.ndarray], None], **opts) -> None:
+        """Call emit(float audio) any number of times. opts: "fast" (F5 only) when the request has it."""
 
 
 def serve(handler: Handler, inp: BinaryIO, out: BinaryIO) -> None:
@@ -58,8 +58,9 @@ def serve(handler: Handler, inp: BinaryIO, out: BinaryIO) -> None:
                     write_audio(out, float_to_pcm16(audio))
 
                 t0 = time.perf_counter()
+                opts = {"fast": bool(msg["fast"])} if "fast" in msg else {}
                 handler.synth(msg["text"], msg["ref_wav"], msg["ref_text"], int(msg["seed"]),
-                              int(msg["nfe_step"]), emit)
+                              int(msg["nfe_step"]), emit, **opts)
                 write_json(out, {"ev": "done", "id": msg_id, "synth_s": time.perf_counter() - t0,
                                  "audio_s": samples / sample_rate if sample_rate else 0.0})
             else:

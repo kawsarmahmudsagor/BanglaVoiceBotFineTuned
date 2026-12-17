@@ -131,3 +131,53 @@ def test_pace_speed_is_clamped(tmp_path):
     ref = _ref(tmp_path, 2.0)
     assert pace_speed(ref, "a" * 100, 5.0) == SPEED_RANGE[0]
     assert pace_speed(ref, "a" * 100, 500.0) == SPEED_RANGE[1]
+
+
+def test_fast_is_on_by_default_on_cuda_only():
+    from worker_f5 import fast_enabled
+
+    assert fast_enabled("cuda", {}) is True
+    assert fast_enabled("cuda:0", {"F5_FAST": "1"}) is True
+    assert fast_enabled("cpu", {}) is False
+
+
+@pytest.mark.parametrize("value", ["0", "false", "OFF", "no"])
+def test_fast_can_be_turned_off(value):
+    from worker_f5 import fast_enabled
+
+    assert fast_enabled("cuda", {"F5_FAST": value}) is False
+
+
+def test_fast_transformer_is_a_half_copy_and_keeps_the_cfm_in_fp32():
+    torch = pytest.importorskip("torch")
+    from worker_f5 import fast_transformer
+
+    class Backbone(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.lin = torch.nn.Linear(4, 4)
+            self.cleared = 0
+
+        def forward(self, x):
+            return self.lin(x)
+
+        def clear_cache(self):
+            self.cleared += 1
+
+    class Cfm(torch.nn.Module):  # f5_tts CFM reads next(self.parameters()).dtype for the ODE state and timesteps
+        def __init__(self):
+            super().__init__()
+            self.transformer = Backbone()
+
+    model = Cfm()
+    slow = model.transformer
+    fast = fast_transformer(slow, dtype=torch.bfloat16, compile=False)
+    assert slow.lin.weight.dtype == torch.float32          # the fp32 path stays as it was
+    assert fast.module.lin.weight.dtype == torch.bfloat16
+    model.transformer = fast
+    assert next(model.parameters()).dtype == torch.float32
+    out = model.transformer(torch.ones(2, 4))
+    assert out.dtype == torch.float32 and out.shape == (2, 4)
+    torch.testing.assert_close(out, slow(torch.ones(2, 4)), atol=0.05, rtol=0.05)
+    model.transformer.clear_cache()
+    assert fast.module.cleared == 1 and slow.cleared == 0

@@ -123,6 +123,7 @@ def turn_extras(*, models=None, stream=None, stt_stream=None, recorder=None, gpu
     out = {
         "stt_model": cur.get("stt_final"), "tts_model": cur.get("tts"), "llm_model": cur.get("llm"),
         "tts_ref": getattr(stream, "tts_ref", None), "nfe_step": getattr(stream, "nfe_step", None),
+        "f5_fast": getattr(stream, "f5_fast", None),
         "stt_chunks": last.get("chunks", []),
         "stt_flush_wait_ms": last.get("flush_wait_ms"), "stt_flush_decode_ms": last.get("flush_decode_ms"),
         "stt_fallback": last.get("fallback"), "stt_error": last.get("error"),

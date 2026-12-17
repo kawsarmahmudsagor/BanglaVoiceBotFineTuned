@@ -10,6 +10,8 @@ export interface Defaults { system_prompt: string; temperature: number; top_p: n
   barge_in_mode?: BargeInMode; barge_in_min_ms?: number;
   /** Reference voice id and F5 sampling steps of a worker TTS model (null: none yet). */
   tts_ref?: string | null; nfe_step?: number | null;
+  /** F5's bf16 + torch.compile path (false: fp32 eager, the old path); null: not a worker model; absent: older server. */
+  f5_fast?: boolean | null;
   diarization?: boolean; diar_mode?: DiarMode; diar_wait_ms?: number;
   /** Tool calling with the server's mock shop (absent: an older server). */
   tools?: boolean }

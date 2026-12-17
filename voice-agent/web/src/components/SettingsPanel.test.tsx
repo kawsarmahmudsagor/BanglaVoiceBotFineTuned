@@ -115,6 +115,17 @@ describe("SettingsPanel Bangla TTS controls", () => {
     expect(sent).toEqual([{ nfe_step: 40 }]);
     expect(renderToStaticMarkup(<NfeInput value={32} disabled={false} onCommit={noop} />)).toMatch(/min="8"[^>]*max="64"|max="64"[^>]*min="8"/);
   });
+  it("shows the F5 fast switch only for f5 models and sends f5_fast", () => {
+    const isFast = (p: Record<string, unknown>) => p.id === "f5-fast";
+    const on = { defaults: { ...baseDefaults, tts_ref: "a", nfe_step: 16, f5_fast: true } };
+    expect(find(expand(panel("cb-run", on, noop)), isFast)).toBeNull();
+    expect(find(expand(panel("f5-run", {}, noop)), isFast)).toBeNull();   // an older server: no switch
+    const sent: Partial<Defaults>[] = [];
+    const box = find(expand(panel("f5-run", on, p => sent.push(p))), isFast)!;
+    expect(box.checked).toBe(true);
+    (box.onChange as (e: unknown) => void)({ target: { checked: false } });
+    expect(sent).toEqual([{ f5_fast: false }]);
+  });
   it("types 4 then 40 and sends 40 on commit; an out-of-range draft sends nothing and reverts", () => {
     expect(nfeCommit("4", 32)).toEqual({ draft: "32" });
     expect(nfeCommit("40", 32)).toEqual({ send: 40, draft: "40" });

@@ -22,8 +22,11 @@ log = logging.getLogger(__name__)
 
 LOGS = REPO_ROOT / "logs"  # voice-agent/logs/tts-worker-<family>.log
 DEFAULT_SEED = 0
-DEFAULT_NFE_STEP = 32
+# 16 steps with F5's bf16 + torch.compile path: ~3x faster first audio than 32 steps fp32 at the same Whisper CER and
+# no audible difference (2026-12-17, r-30a9e238). The settings panel can go back to 32 steps / fast off for an A/B.
+DEFAULT_NFE_STEP = 16
 NFE_STEP_MIN, NFE_STEP_MAX = 8, 64  # the playground's F5 steps slider
+DEFAULT_F5_FAST = True
 
 
 class BanglaWorkerEngine(WorkerEngine):
@@ -98,7 +101,7 @@ class BanglaWorkerEngine(WorkerEngine):
 
 class WorkerStream(TextToAudioStream):
     """TextToAudioStream over one worker. shutdown() (ModelManager's unload) stops the reply and closes the worker,
-    so its VRAM is free before the next model loads. tts_ref / seed / nfe_step: the engine's current request."""
+    so its VRAM is free before the next model loads. tts_ref / seed / nfe_step / f5_fast: the engine's current request."""
 
     worker = True
 
@@ -107,8 +110,9 @@ class WorkerStream(TextToAudioStream):
         self.entry = entry
         self.tts_ref: str | None = None
         self.seed, self.nfe_step = DEFAULT_SEED, DEFAULT_NFE_STEP
+        self.f5_fast = DEFAULT_F5_FAST
         self._ref: Ref | None = None
-        # ref_lock guards _ref, tts_ref, nfe_step, ref_seq and engine.configure: tts_ref selections run on their own
+        # ref_lock guards _ref, tts_ref, nfe_step, f5_fast, ref_seq and engine.configure: tts_ref selections run on their own
         # threads (a docs clip downloads) and set_nfe_step on the caller's, so without it one could write back the
         # other's old values. ref_seq: the latest claimed selection (claim_ref); an older one is dropped.
         self.ref_lock = threading.Lock()
@@ -261,7 +265,8 @@ def list_refs(entry, entries: list) -> list[dict]:
 def _use(stream: WorkerStream, ref: Ref | None, rid: str | None) -> None:
     stream._ref, stream.tts_ref = ref, rid
     stream.engine.set_voice(Path(ref.wav).stem if ref is not None and ref.wav is not None and not ref.builtin else "")
-    stream.engine.configure(ref_wav(ref) if ref else "", ref.text if ref else "", stream.seed, stream.nfe_step)
+    stream.engine.configure(ref_wav(ref) if ref else "", ref.text if ref else "", stream.seed, stream.nfe_step,
+                            fast=stream.f5_fast)
 
 
 _fetch_guard = threading.Lock()
@@ -321,6 +326,13 @@ def select_ref(stream: WorkerStream, rid: str, entries: list) -> bool:
 def set_nfe_step(stream: WorkerStream, nfe_step: int) -> None:
     with stream.ref_lock:
         stream.nfe_step = int(nfe_step)
+        _use(stream, stream._ref, stream.tts_ref)
+
+
+def set_f5_fast(stream: WorkerStream, on: bool) -> None:
+    """F5's bf16 + torch.compile path on or off from the next sentence (off: the fp32 eager path, as before)."""
+    with stream.ref_lock:
+        stream.f5_fast = bool(on)
         _use(stream, stream._ref, stream.tts_ref)
 
 

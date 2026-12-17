@@ -86,3 +86,11 @@ def test_main_keeps_fd1_out_of_the_frame_stream():
     frame = read_frame(io.BytesIO(proc.stdout))
     assert frame == ("J", {"ev": "ok"}) and proc.stdout.count(b"junk") == 0
     assert b"native junk" in proc.stderr and b"python print" in proc.stderr
+
+
+def test_serve_passes_fast_only_when_the_request_has_it():
+    handler = FakeHandler()
+    run_serve([LOAD, synth(1, "ক"), QUIT], handler)
+    assert handler.last_opts == {}
+    run_serve([LOAD, {**synth(2, "ক"), "fast": False}, QUIT], handler)
+    assert handler.last_opts == {"fast": False}

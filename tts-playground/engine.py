@@ -24,7 +24,7 @@ class SentenceTiming:
 class WorkerEngine(BaseEngine):
     def __init__(self, client: WorkerClient):
         self._client = client
-        self._ref = {"ref_wav": "", "ref_text": "", "seed": 0, "nfe_step": 32}
+        self._ref = {"ref_wav": "", "ref_text": "", "seed": 0, "nfe_step": 32, "fast": True}
         self._next_id = 1
         self._stopped = False
         self.timings_log: list[SentenceTiming] = []
@@ -34,8 +34,9 @@ class WorkerEngine(BaseEngine):
         # BaseEngine.__init__ runs after ours and resets engine_name.
         self.engine_name = "tts-playground-worker"
 
-    def configure(self, ref_wav: str, ref_text: str, seed: int, nfe_step: int) -> None:
-        self._ref = {"ref_wav": ref_wav, "ref_text": ref_text, "seed": seed, "nfe_step": nfe_step}
+    def configure(self, ref_wav: str, ref_text: str, seed: int, nfe_step: int, fast: bool = True) -> None:
+        """fast: F5's bf16 + torch.compile path (worker_f5); other families ignore it."""
+        self._ref = {"ref_wav": ref_wav, "ref_text": ref_text, "seed": seed, "nfe_step": nfe_step, "fast": fast}
 
     def get_stream_info(self):
         return pyaudio.paInt16, 1, self._client.sample_rate

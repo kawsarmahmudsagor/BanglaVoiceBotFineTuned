@@ -117,7 +117,7 @@ class ChatterboxHandler:
         return {"sample_rate": int(self._model.sr), "device": device, "gpu": _gpu_name()}
 
     def synth(self, text: str, ref_wav: str, ref_text: str, seed: int, nfe_step: int,
-              emit: Callable[[np.ndarray], None]) -> None:
+              emit: Callable[[np.ndarray], None], **_opts) -> None:
         model = self._model
         if ref_wav.endswith(".pt"):  # a run's built-in voice: saved Conditionals, no clip to encode
             if ref_wav not in self._voices:

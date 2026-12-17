@@ -207,7 +207,7 @@ def format_turn(record: dict) -> str:
     if record.get("interrupted"):
         head.append("interrupted")
     lines = [f"=== {' | '.join(head)} | {ts} ==="]
-    models = [f"{k}={record[k]}" for k in _MODEL_KEYS + ("tts_ref", "nfe_step", "prompt_id") if record.get(k) is not None]
+    models = [f"{k}={record[k]}" for k in _MODEL_KEYS + ("tts_ref", "nfe_step", "f5_fast", "prompt_id") if record.get(k) is not None]
     if models:
         lines.append("  " + "  ".join(models))
     ctx = [f"{k}={record[k]}" for k in _CONTEXT_KEYS if record.get(k) is not None]

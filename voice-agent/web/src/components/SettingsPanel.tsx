@@ -100,6 +100,7 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
   // A run that ships its own voices (Chatterbox voices/<speaker>.pt): pick among them, no reference clip.
   const modelVoices = refs.filter(r => r.kind === "model");
   const nfe = settings?.nfe_step ?? config.defaults.nfe_step ?? 32;
+  const fast = settings?.f5_fast ?? config.defaults.f5_fast;
   const vram = vramUsed(config, catalog);
   const pct = vram.total ? Math.min(100, Math.round((vram.used / vram.total) * 100)) : 0;
   return (
@@ -137,6 +138,16 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
         <div className="field">
           <label htmlFor="nfe-step">F5 steps</label>
           <NfeInput value={nfe} disabled={!settings} onCommit={v => onChange({ nfe_step: v })} />
+        </div>
+      )}
+      {family === "f5" && fast !== undefined && fast !== null && (
+        <div className="field">
+          <label className="check" title="On: bf16 + torch.compile (~2x faster per sentence). Off: fp32 eager, the old path. Applies from the next sentence.">
+            <input id="f5-fast" type="checkbox" checked={fast} disabled={!settings}
+              onChange={e => onChange({ f5_fast: e.target.checked })} />
+            <span>F5 fast (bf16 + compile)</span>
+          </label>
+          <p className="hint">Old setup: off + 32 steps. New: on + 16 steps.</p>
         </div>
       )}
       {onRescan && (

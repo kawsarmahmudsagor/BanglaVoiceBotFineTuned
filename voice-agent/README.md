@@ -55,7 +55,7 @@ Open `http://localhost:5180` (and `/call` for the call page).
 | `RAG_EMBEDDER` | `hf:BAAI/bge-m3` | RAG embedder |
 | `VOICE_RUNS_ROOT` | `/srv/mlops/runs` | finished runs scanned for fine-tuned models |
 
-The UI settings panel changes models, the reference voice, F5 steps, barge-in (`off` or `onset`), diarization and RAG at run time. "Rescan runs" picks up newly finished training runs without a restart. Word alignment and realtime STT are refused for Bangla (the panel shows the reason).
+The UI settings panel changes models, the reference voice, F5 steps, the F5 fast switch (bf16 + torch.compile; off = the old fp32 path; `F5_FAST=0` skips building it at load), barge-in (`off` or `onset`), diarization and RAG at run time. "Rescan runs" picks up newly finished training runs without a restart. Word alignment and realtime STT are refused for Bangla (the panel shows the reason).
 
 ### Using a newly trained TTS run
 

@@ -252,7 +252,8 @@ class VoiceSession:
                             "word_align": self.word_align, "barge_in_mode": barge_mode,
                             "barge_in_min_ms": barge_min, "diarization": diar_on, "diar_mode": diar_mode,
                             "diar_wait_ms": diar_wait, "tts_ref": getattr(self.stream, "tts_ref", None),
-                            "nfe_step": getattr(self.stream, "nfe_step", None), "tools": self.tools_enabled},
+                            "nfe_step": getattr(self.stream, "nfe_step", None),
+                            "f5_fast": getattr(self.stream, "f5_fast", None), "tools": self.tools_enabled},
                "tools_available": self.shop is not None, "seller_prompt": SELLER_SYSTEM_PROMPT,
                "seller_rag_template": SELLER_RAG_TEMPLATE,
                "sellora_prompt": SELLORA_SYSTEM_PROMPT, "sellora_rag_template": SELLORA_RAG_TEMPLATE,
@@ -571,8 +572,10 @@ class VoiceSession:
                                           and not isinstance(cmd["diar_wait_ms"], bool)
                                           and 0 <= cmd["diar_wait_ms"] <= 2000):
             bad.append("diar_wait_ms must be an integer from 0 to 2000")
-        if ("tts_ref" in cmd or "nfe_step" in cmd) and not getattr(self.stream, "worker", False):
-            bad.append("tts_ref and nfe_step need a TTS model that runs in a worker")
+        if "f5_fast" in cmd and not isinstance(cmd["f5_fast"], bool):
+            bad.append("f5_fast must be true or false")
+        if ("tts_ref" in cmd or "nfe_step" in cmd or "f5_fast" in cmd) and not getattr(self.stream, "worker", False):
+            bad.append("tts_ref, nfe_step and f5_fast need a TTS model that runs in a worker")
         elif "tts_ref" in cmd or "nfe_step" in cmd:
             from voicebot.bn.tts_worker import NFE_STEP_MAX, NFE_STEP_MIN
             if "tts_ref" in cmd and not (isinstance(cmd["tts_ref"], str)
@@ -654,17 +657,21 @@ class VoiceSession:
     def _apply_settings(self, cmd: dict, *, ref: tuple | None = None) -> None:
         """Applies a validated update_settings command; ref: (the stream it was fetched for, the fetched Ref, its claim)
         for cmd["tts_ref"] (a model switch meanwhile leaves the new stream alone)."""
-        if "nfe_step" in cmd and not getattr(self.stream, "worker", False):
+        worker_keys = [k for k in ("nfe_step", "f5_fast") if k in cmd]
+        if worker_keys and not getattr(self.stream, "worker", False):
             # Validated against the stream of the time; a queued command can meet a TTS switch to a model without a
-            # worker. Skip only this key (the others still apply) and say so.
-            self._error("bad_settings", "nfe_step was not applied: the TTS model in use has no worker")
-            cmd = {k: v for k, v in cmd.items() if k != "nfe_step"}
+            # worker. Skip only these keys (the others still apply) and say so.
+            self._error("bad_settings", f"{' and '.join(worker_keys)} {'was' if len(worker_keys) == 1 else 'were'} "
+                                        "not applied: the TTS model in use has no worker")
+            cmd = {k: v for k, v in cmd.items() if k not in worker_keys}
         if "word_align" in cmd:
             self._set_word_align(cmd["word_align"])
-        if "nfe_step" in cmd or ref is not None:
+        if "nfe_step" in cmd or "f5_fast" in cmd or ref is not None:
             from voicebot.bn import tts_worker
             if "nfe_step" in cmd:
                 tts_worker.set_nfe_step(self.stream, cmd["nfe_step"])
+            if "f5_fast" in cmd:
+                tts_worker.set_f5_fast(self.stream, cmd["f5_fast"])
             if ref is not None:
                 tts_worker.apply_ref(ref[0], ref[1], cmd["tts_ref"], ref[2])
         if "diar_mode" in cmd:   # before switching on, so a combined update starts in the new mode
