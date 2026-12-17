@@ -70,6 +70,7 @@ def client(fish_dir, server, procs=None, **kw):
     procs = procs if procs is not None else []
     def popen(*a, **k):
         p = Proc(*a, **k); procs.append(p); return p
+    kw.setdefault("pid_alive", lambda pid: False)   # never look at real pids
     return FishServerClient(str(srv), str(ckpt), srv / "log.txt", opener=server, popen=popen, **kw)
 
 
@@ -84,13 +85,109 @@ def test_load_starts_the_server_and_waits_for_health(fish_dir, monkeypatch):
     assert procs[0].kw["cwd"] == str(fish_dir[0])
 
 
-def test_running_server_is_used_and_never_stopped(fish_dir):
+def test_unknown_server_on_the_port_is_an_error(fish_dir):
     procs = []
-    c = client(fish_dir, Server(), procs)
+    c = client(fish_dir, Server(), procs, pid_alive=lambda pid: False)
+    with pytest.raises(WorkerError, match="port 8097 is in use by another fish server; stop it"):
+        c.load()
+    assert procs == [] and not c.alive()
+
+
+def state_client(fish_dir, server, procs, alive, killed, **kw):
+    """A client whose recorded pids live while in alive; kill(pid, sig) records the call and ends the pid."""
+    def kill(pid, sig):
+        killed.append((pid, sig)); alive.discard(pid)
+    return client(fish_dir, server, procs, pid_alive=lambda pid: pid in alive, kill=kill, **kw)
+
+
+def test_load_writes_the_state_file_and_close_removes_it(fish_dir, monkeypatch):
+    monkeypatch.setattr("voicebot.bn.fish_tts.time.sleep", lambda s: None)
+    monkeypatch.setattr("voicebot.bn.fish_tts.os.killpg", lambda pid, sig: None, raising=False)
+    procs = []
+    c = state_client(fish_dir, Server(up_after=1), procs, set(), [])
     c.load()
-    assert procs == [] and c.alive()
+    state = c.state_path
+    assert state == fish_dir[0] / "log.json"
+    assert json.loads(state.read_text()) == {"pid": 4242, "checkpoint": str(fish_dir[1]), "port": 8097}
     c.close()
-    assert not c.alive()
+    assert not state.exists() and procs[0].returncode is not None
+
+
+def test_reuses_only_a_recorded_server_for_the_same_checkpoint(fish_dir):
+    procs, alive, killed = [], {777}, []
+    c = state_client(fish_dir, Server(), procs, alive, killed)
+    c.state_path.write_text(json.dumps({"pid": 777, "checkpoint": str(fish_dir[1]), "port": 8097}))
+    assert c.load()["sample_rate"] == 44100 and c.alive() and procs == [] and killed == []
+    c.close()                                     # an adopted server is ours: stopped, state file removed
+    assert killed and killed[0][0] == 777 and not c.state_path.exists()
+
+
+def test_recorded_server_with_a_dead_pid_is_not_reused(fish_dir):
+    c = state_client(fish_dir, Server(), [], set(), [])
+    c.state_path.write_text(json.dumps({"pid": 777, "checkpoint": str(fish_dir[1]), "port": 8097}))
+    with pytest.raises(WorkerError, match="in use by another fish server"):
+        c.load()
+
+
+def test_own_server_for_another_checkpoint_is_stopped_first(fish_dir, monkeypatch):
+    monkeypatch.setattr("voicebot.bn.fish_tts.time.sleep", lambda s: None)
+    procs, alive, killed = [], {777}, []
+
+    class Swap(Server):   # the old server answers until it is killed, the new one after one poll
+        def __call__(self, request, timeout=None):
+            if request.full_url.endswith("/v1/health") and not procs and 777 not in alive:
+                raise urllib.error.URLError("refused")
+            return super().__call__(request, timeout)
+
+    c = state_client(fish_dir, Swap(), procs, alive, killed)
+    c.state_path.write_text(json.dumps({"pid": 777, "checkpoint": "/elsewhere/r-old/export/fish-dir", "port": 8097}))
+    c.load()
+    assert [pid for pid, _ in killed] == [777] and len(procs) == 1
+    assert json.loads(c.state_path.read_text())["checkpoint"] == str(fish_dir[1])
+    assert json.loads(c.state_path.read_text())["pid"] == 4242
+
+
+def test_close_keeps_a_state_file_another_client_rewrote(fish_dir, monkeypatch):
+    monkeypatch.setattr("voicebot.bn.fish_tts.time.sleep", lambda s: None)
+    monkeypatch.setattr("voicebot.bn.fish_tts.os.killpg", lambda pid, sig: None, raising=False)
+    c = state_client(fish_dir, Server(up_after=1), [], set(), [])
+    c.load()
+    c.state_path.write_text(json.dumps({"pid": 9999, "checkpoint": "other", "port": 8097}))
+    c.close()
+    assert json.loads(c.state_path.read_text())["pid"] == 9999
+
+
+def test_fish_dir_run_stream_uses_the_export_dir(tmp_path, monkeypatch):
+    from voicebot.bn import tts_worker
+    export = tmp_path / "r-f1500001" / "export" / "fish-dir"
+    export.mkdir(parents=True)
+    entry = Entry(slug="r-f1500001", kind="tts", role=None, engine="fish", model=str(export), device="cuda",
+                  family="fish", options={"run": "r-f1500001", "server_dir": "/srv/fish", "port": 8099,
+                                          "refs_dir": [str(export / "refs")]})
+    got = {}
+    monkeypatch.setattr(tts_worker, "make_worker_stream", lambda e, s, spawn: got.setdefault("c", spawn("fish")))
+    c = make_fish_stream(entry, Settings.load(env={}))
+    cmd = c.command()
+    assert cmd[cmd.index("--llama-checkpoint-path") + 1] == str(export)
+    assert cmd[cmd.index("--decoder-checkpoint-path") + 1] == str(export / "codec.pth")
+    assert "127.0.0.1:8099" in cmd and c.state_path == tts_worker.LOGS / "tts-fish-server.json"
+
+
+def test_fish_run_refs_own_clips_then_long_voices(tmp_path):
+    export = tmp_path / "r-f1500001" / "export" / "fish-dir"
+    long_dir, own = tmp_path / "long", export / "refs"
+    for d, name, text in ((own, "Sonya", "আমি সোনিয়া।"), (long_dir, "Farhan_long1", "আমি ফারহান।")):
+        d.mkdir(parents=True)
+        (d / f"{name}.wav").write_bytes(b"RIFF")
+        (d / f"{name}.txt").write_text(text, encoding="utf-8")
+    entry = Entry(slug="r-f1500001", kind="tts", role=None, engine="fish", model=str(export), device="cuda",
+                  family="fish", options={"run": "r-f1500001", "dataset": "ds1",
+                                          "refs_dir": [str(own), str(tmp_path / "missing"), str(long_dir)]})
+    refs = list_refs(entry, [])
+    wavs = [r["wav"] for r in refs if r["wav"]]
+    assert wavs == [str(own / "Sonya.wav"), str(long_dir / "Farhan_long1.wav")]   # no duplicate of the run's clip
+    assert refs[0]["label"].startswith("Run voice · Sonya") and refs[1]["label"].startswith("Long voice · Farhan")
+    assert refs[2]["id"] == "builtin"
 
 
 def test_load_fails_clearly(fish_dir, tmp_path, monkeypatch):
@@ -111,7 +208,7 @@ def test_load_fails_clearly(fish_dir, tmp_path, monkeypatch):
 def test_synth_streams_pcm_with_reference_and_seed(fish_dir, tmp_path):
     ref = tmp_path / "Sonya.wav"
     ref.write_bytes(b"RIFFsonya")
-    server = Server(tts=(PCM + b"\x07",))
+    server = Server(up_after=1, tts=(PCM + b"\x07",))
     c = client(fish_dir, server)
     c.load()
     frames = list(c.synth({"text": "শুভ সকাল।", "ref_wav": str(ref), "ref_text": "আমি সোনিয়া।", "seed": 0}))
@@ -125,13 +222,13 @@ def test_synth_streams_pcm_with_reference_and_seed(fish_dir, tmp_path):
 
 def test_a_wav_header_is_stripped(fish_dir):
     header = b"RIFF" + b"\x00" * 40
-    c = client(fish_dir, Server(tts=(header + PCM,)))
+    c = client(fish_dir, Server(up_after=1, tts=(header + PCM,)))
     c.load()
     assert b"".join(p for k, p in c.synth({"text": "এক"}) if k == "A") == PCM
 
 
 def test_no_reference_and_errors(fish_dir):
-    server = Server(tts=(urllib.error.HTTPError("u", 500, "e", {}, io.BytesIO(b"Failed to generate speech")), b""))
+    server = Server(up_after=1, tts=(urllib.error.HTTPError("u", 500, "e", {}, io.BytesIO(b"Failed to generate speech")), b""))
     c = client(fish_dir, server)
     c.load()
     first = list(c.synth({"text": "এক", "ref_wav": ""}))
@@ -149,7 +246,7 @@ def test_stream_with_long_refs_first(fish_dir, tmp_path):
                   family="fish", options={"server_dir": str(srv), "refs_dir": str(long_dir)})
     refs = list_refs(entry, [])
     assert refs[0]["label"].startswith("Long voice · Farhan_long1") and refs[1]["id"] == "builtin"
-    server = Server()
+    server = Server(up_after=1)
     stream = make_fish_stream(entry, Settings.load(env={}), client=client(fish_dir, server))
     assert output_format(stream) == {"sample_rate": 44100, "channels": 1, "encoding": "pcm_s16le"}
     assert stream.tts_ref == str(long_dir / "Farhan_long1.wav")       # the first long voice is the default
