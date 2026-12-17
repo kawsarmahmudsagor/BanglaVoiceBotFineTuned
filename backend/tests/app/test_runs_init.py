@@ -179,6 +179,19 @@ async def test_lora_checkpoint_unstartable(session, settings, done_run):
     assert errors == []
 
 
+async def test_fish_lora_checkpoint_unstartable(session, settings, done_run):
+    from app.runs_init import list_checkpoints
+
+    rd = RunDir(done_run.run_dir)
+    d = rd.checkpoints_dir / "checkpoint-250"
+    d.mkdir(parents=True)
+    write_init_meta(d, backend="fake", base_model="m", method="none", format="fish-lora", step=250)
+    mark_complete(d)
+    _, errors = await resolve_init(session, _spec(init_from={"run": done_run.id, "checkpoint": 250}), settings)
+    assert errors == ["init_from: checkpoint 'checkpoint-250' is a LoRA checkpoint; use 'final'"]
+    assert "checkpoint-250" not in [c["name"] for c in list_checkpoints(rd)]
+
+
 async def test_resolve_init_rejects_cosyvoice_component_checkpoint(session, settings, done_run):
     d = RunDir(done_run.run_dir).checkpoints_dir / "llm-epoch-3-step-200"
     d.mkdir(parents=True)

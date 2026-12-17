@@ -29,6 +29,7 @@ def test_who_part_stt():
 def test_model_part():
     assert model_part("ai4bharat/IndicF5", "f5", "full") == "IndicF5"
     assert model_part("BosonLab/chatterbox-bangla", "chatterbox", "lora") == "Chatterbox LoRA"
+    assert model_part("fishaudio/s2-pro", "fish", "lora") == "Fish S2 Pro LoRA"
     assert model_part("FunAudioLLM/CosyVoice3-0.5B", "cosyvoice", "full") == "CosyVoice"
     assert model_part("openai/whisper-large-v3-turbo", "hf", "full") == "Whisper turbo"
     assert model_part("openai/whisper-small", "hf", "full") == "Whisper"

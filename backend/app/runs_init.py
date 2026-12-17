@@ -19,6 +19,7 @@ FAKE_PAIRS = INIT_METHOD_PAIRS | {("none", "none")}  # the fake backend has meth
 UNSTARTABLE_FORMATS = {
     "cosyvoice-component": "is a single CosyVoice component; use 'final'",
     "chatterbox-lora-adapter": "is a LoRA adapter checkpoint; use 'final'",
+    "fish-lora": "is a LoRA checkpoint; use 'final'",
 }
 
 

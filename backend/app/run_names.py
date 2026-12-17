@@ -34,6 +34,8 @@ def model_part(base_model: str, backend: str, method: str | None) -> str:
         name = "Chatterbox"
     elif "cosyvoice" in b or k == "cosyvoice":
         name = "CosyVoice"
+    elif "fishaudio/s2-pro" in b or k == "fish":
+        name = "Fish S2 Pro"
     elif "qwen3-asr" in b or k == "qwen-asr":
         name = "Qwen3-ASR"
     elif "whisper" in b:
