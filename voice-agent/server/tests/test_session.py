@@ -1546,3 +1546,21 @@ def test_turn_record_has_origin_ts_and_clear_writes_an_event(session, events, si
     assert rec["origin_ts"] <= rec["ts"]
     session.handle({"type": "clear"})
     wait_for(lambda: any(r.get("event") == "conversation_cleared" for r in sink))
+
+
+
+def test_reasoning_setting_needs_a_cloud_llm(session, backend, events):
+    session.handle({"type": "update_settings", "reasoning": "high"})
+    assert events[-1]["code"] == "bad_settings" and "cloud" in events[-1]["message"]
+    assert session.config()["llm_reasoning"] is False
+
+
+def test_reasoning_setting_goes_to_the_backend(session, backend, events):
+    backend.supports_reasoning, backend.reasoning = True, "off"
+    assert session.config()["llm_reasoning"] is True and session.config()["defaults"]["reasoning"] == "off"
+    session.handle({"type": "update_settings", "reasoning": "loud"})
+    assert events[-1]["code"] == "bad_settings" and backend.reasoning == "off"
+    session.handle({"type": "update_settings", "reasoning": "medium"})
+    wait_for(lambda: backend.reasoning == "medium")
+    assert session.config()["defaults"]["reasoning"] == "medium"
+    assert session.config()["sonya_prompt"].startswith("তুমি সোনিয়া")

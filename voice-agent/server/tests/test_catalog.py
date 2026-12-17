@@ -42,3 +42,22 @@ def test_sherpa_entries_point_at_fetched_models():                         # fin
     e = by_slug(load_catalog(POOL))
     for slug in ("sherpa-parakeet-v3", "nemotron-rt"):
         assert e[slug].options.get("download_root") == "models/sherpa-onnx", slug
+
+
+
+def test_llm_engines(tmp_path):
+    from voicebot.catalog import load_catalog
+    base = 'slug="{s}"\nkind="llm"\nengine="{e}"\nmodel="m"\ndevice="cpu"\nfamily="f"\n'
+    p = tmp_path / "c.toml"
+    p.write_text("[[entry]]\n" + base.format(s="luna", e="openrouter") + "[[entry]]\n" + base.format(s="g", e="llamacpp"))
+    assert [e.engine for e in load_catalog(p)] == ["openrouter", "llamacpp"]
+    p.write_text("[[entry]]\n" + base.format(s="x", e="vllm"))
+    with pytest.raises(CatalogError, match="llamacpp' or 'openrouter"):
+        load_catalog(p)
+
+
+def test_shipped_catalog_has_gpt_6_luna():
+    from pathlib import Path
+    from voicebot.catalog import load_catalog
+    e = {x.slug: x for x in load_catalog(Path(__file__).parents[1] / "voicebot" / "catalog.toml")}["gpt-6-luna"]
+    assert (e.kind, e.engine, e.model) == ("llm", "openrouter", "openai/gpt-6-luna")

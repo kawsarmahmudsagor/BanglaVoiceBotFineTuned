@@ -32,6 +32,7 @@ from voicebot.conversation import Conversation
 from voicebot.greeting import clip_pcm
 from voicebot.llm.base import GenerationParams, LLMError
 from voicebot.shop.sellora import SELLORA_RAG_TEMPLATE, SELLORA_SYSTEM_PROMPT
+from voicebot.shop.sonya import SONYA_SYSTEM_PROMPT
 from voicebot.shop.tools_v1 import SELLER_RAG_TEMPLATE, SELLER_SYSTEM_PROMPT, TOOLS
 from voicebot.speech_filter import filter_stream
 from voicebot.tool_loop import ToolTurn
@@ -253,10 +254,12 @@ class VoiceSession:
                             "barge_in_min_ms": barge_min, "diarization": diar_on, "diar_mode": diar_mode,
                             "diar_wait_ms": diar_wait, "tts_ref": getattr(self.stream, "tts_ref", None),
                             "nfe_step": getattr(self.stream, "nfe_step", None),
-                            "f5_fast": getattr(self.stream, "f5_fast", None), "tools": self.tools_enabled},
+                            "f5_fast": getattr(self.stream, "f5_fast", None), "tools": self.tools_enabled,
+                            "reasoning": getattr(self.backend, "reasoning", "off")},
                "tools_available": self.shop is not None, "seller_prompt": SELLER_SYSTEM_PROMPT,
                "seller_rag_template": SELLER_RAG_TEMPLATE,
                "sellora_prompt": SELLORA_SYSTEM_PROMPT, "sellora_rag_template": SELLORA_RAG_TEMPLATE,
+               "sonya_prompt": SONYA_SYSTEM_PROMPT,
                "unsupported": dict(self.unsupported),
                "barge_words_available": self.barge_words_available(),
                "diarization_available": self.diarization_available()}
@@ -266,8 +269,10 @@ class VoiceSession:
                        gpu_total_mb=st.gpu_total_mb, llm_vram_mb=st.llm_vram_mb)
             llm = self.models.entry("llm")
             if llm is not None:
+                cloud = llm.engine == "openrouter"   # no GPU memory: the model runs at OpenRouter
                 cfg.update(llm=llm.slug, llm_switchable=bool(getattr(self.backend, "switchable", False)),
-                           llm_vram_mb=llm.vram_mb or st.llm_vram_mb)
+                           llm_vram_mb=0 if cloud else (llm.vram_mb or st.llm_vram_mb))
+        cfg["llm_reasoning"] = bool(getattr(self.backend, "supports_reasoning", False))
         return cfg
 
     def barge_words_available(self) -> bool:
@@ -549,6 +554,11 @@ class VoiceSession:
                 bad.append("tools need the mock shop, which this server did not load")
             elif cmd["tools"] and not getattr(self.backend, "supports_tools", False):
                 bad.append("tools need an LLM served by llama-server (tool calls)")
+        if "reasoning" in cmd:
+            if cmd["reasoning"] not in ("off", "low", "medium", "high"):
+                bad.append("reasoning must be off, low, medium or high")
+            elif not getattr(self.backend, "supports_reasoning", False):
+                bad.append("reasoning needs a cloud LLM (OpenRouter)")
         if "word_align" in cmd and not isinstance(cmd["word_align"], bool):
             bad.append("word_align must be true or false")
         elif cmd.get("word_align") is True and "word_align" in self.unsupported:
@@ -689,6 +699,8 @@ class VoiceSession:
                 self.conversation.rag_template = cmd["rag_template"]
             if "tools" in cmd:
                 self.tools_enabled = cmd["tools"]
+            if "reasoning" in cmd:
+                self.backend.reasoning = cmd["reasoning"]
             if "voice" in cmd and cmd["voice"] != self.voice:
                 self.voice = self._pending_voice = cmd["voice"]
             if "barge_in_mode" in cmd:
@@ -1667,7 +1679,9 @@ class VoiceSession:
                                     "barge_in_min_ms": barge_min_ms, "barge_false_triggers": self._barge_false,
                                     "heard": heard}
                 diar_record["diar_rejects"] = self._diar_rejects
-            tool_fields = {"tools_enabled": tool_turn is not None}
+            tool_fields = {"tools_enabled": tool_turn is not None,
+                           "llm_reasoning": (getattr(backend, "reasoning", None)
+                                             if getattr(backend, "supports_reasoning", False) else None)}
             if tool_turn is not None:
                 tool_fields.update(tool_calls=tool_turn.calls, tool_ms=sum(c["ms"] for c in tool_turn.calls))
             self._finish_metrics(turn_id, source, interrupted, params, reply, text, rag_fields, interrupt_fields,

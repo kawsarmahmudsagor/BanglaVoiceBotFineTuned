@@ -32,8 +32,9 @@ def test_rescan_endpoint(tmp_path):
         r = client.post("/api/catalog/rescan")
     assert r.status_code == 200 and r.json() == [{"slug": "x"}]
     base = [e.slug for e in load_entries(CATALOG, tmp_path / "none")]  # + bangla-llm where its GGUF exists (VM)
-    assert base[:9] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "indicf5", "chatterbox-bangla",
-                        "cosyvoice3-bengali", "cosyvoice3-base", "fish-s3-pro-free", "qwen3-5-9b", "gemma-4-e4b"]
+    assert base[:10] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "indicf5", "chatterbox-bangla",
+                         "cosyvoice3-bengali", "cosyvoice3-base", "fish-s3-pro-free", "gpt-6-luna", "qwen3-5-9b",
+                         "gemma-4-e4b"]
     assert seen == [base]
 
 

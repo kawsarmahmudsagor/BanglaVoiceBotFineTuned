@@ -1,4 +1,5 @@
-"""Streams chat completions from llama-server's OpenAI-compatible API. See spec §4.2."""
+"""Streams chat completions from llama-server's OpenAI-compatible API (spec §4.2), or from OpenRouter for a catalog llm
+entry with engine = "openrouter" (a cloud model: no llama-server, no GPU; needs OPENROUTER_API_KEY)."""
 from __future__ import annotations
 
 import logging
@@ -15,6 +16,14 @@ from voicebot.llm.llama_server import LlamaServer, http_status, wait_for_health
 
 log = logging.getLogger(__name__)
 THINKING_OFF = {"chat_template_kwargs": {"enable_thinking": False}}
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+REASONING = ("off", "low", "medium", "high")   # the UI's choices; only cloud entries use them
+# Reasoning tokens count against max_tokens, so a reasoning turn gets this many on top of the reply's own budget.
+REASONING_BUDGET = {"off": 0, "low": 2048, "medium": 4096, "high": 8192}
+
+
+def is_cloud(entry) -> bool:
+    return entry is not None and getattr(entry, "engine", None) == "openrouter"
 
 
 class LlamaCppBackend:
@@ -36,9 +45,28 @@ class LlamaCppBackend:
         self.last_finish_reason: str | None = None  # of the last stream(): "length" = hit max_tokens
         self.last_usage: int | None = None          # its completion_tokens (stream_options include_usage)
         self.last_tool_calls: list[dict] = []      # of the last stream(): [{"id", "name", "arguments" (JSON text)}]
+        self.reasoning = settings.llm_reasoning if settings.llm_reasoning in REASONING else "off"
+        self._cloud_client = None   # OpenRouter client, made when a cloud entry is first used
 
     def _label(self, entry) -> str:
         return self.settings.llama_hf_repo if entry is None else (entry.label or entry.slug)
+
+    @property
+    def cloud(self) -> bool:
+        """The current model is an OpenRouter model (no llama-server)."""
+        return is_cloud(self.entry)
+
+    @property
+    def supports_reasoning(self) -> bool:
+        """The UI shows the reasoning choice (off/low/medium/high) only for cloud models."""
+        return self.cloud
+
+    def _use_cloud(self, entry) -> None:
+        if not self.settings.openrouter_api_key:
+            raise LLMError(f"{entry.slug} runs on OpenRouter: set OPENROUTER_API_KEY in .env")
+        if self._cloud_client is None:
+            self._cloud_client = openai.OpenAI(base_url=OPENROUTER_URL, api_key=self.settings.openrouter_api_key)
+        self.entry, self.model_label = entry, self._label(entry)
 
     @property
     def switchable(self) -> bool:
@@ -46,6 +74,9 @@ class LlamaCppBackend:
         return self.settings.llama_autostart and self.entry is not None
 
     def _start_server(self, entry) -> None:
+        if is_cloud(entry):
+            self._use_cloud(entry)
+            return
         server = self._server_factory(self.settings, model=entry)
         server.start()
         if self._closed:   # the session closed while the model loaded: do not leave llama-server running
@@ -56,12 +87,14 @@ class LlamaCppBackend:
 
     def start(self) -> None:
         s = self.settings
-        if s.llama_autostart:
+        if self.cloud:
+            self._use_cloud(self.entry)
+        elif s.llama_autostart:
             self._start_server(self.entry)
         else:
             wait_for_health(self.base_url, s.llama_start_timeout, status=self._status,
                             sleep=self._sleep, clock=self._clock)
-        if self._client is None:
+        if self._client is None and not self.cloud:
             self._client = openai.OpenAI(base_url=f"{self.base_url}/v1", api_key="local")
 
     def switch(self, entry) -> None:
@@ -73,6 +106,8 @@ class LlamaCppBackend:
         self._stop_server()
         try:
             self._start_server(entry)
+            if not self.cloud and self._client is None:
+                self._client = openai.OpenAI(base_url=f"{self.base_url}/v1", api_key="local")
         except Exception as e:
             log.warning("starting LLM %s failed: %s", entry.slug, e)
             if prev is None or self._closed:
@@ -92,7 +127,9 @@ class LlamaCppBackend:
         last_tool_calls (finish_reason "tool_calls") for the caller to run (voicebot.tool_loop)."""
         if self._lost:
             raise LLMError("no LLM is loaded: the last model switch failed; pick a model again")
-        if self._client is None:
+        cloud = self.cloud
+        client = self._cloud_client if cloud else self._client
+        if client is None:
             raise LLMError("llama-server backend used before start()")
         self.last_finish_reason = self.last_usage = None
         self.last_tool_calls = []
@@ -102,10 +139,17 @@ class LlamaCppBackend:
             extra["tools"] = tools
             if tool_choice:
                 extra["tool_choice"] = tool_choice
+        if cloud:
+            effort = self.reasoning if self.reasoning in REASONING else "off"
+            # "none" turns reasoning off on OpenRouter; the reasoning text itself is not requested (not spoken).
+            body = {"reasoning": {"effort": "none" if effort == "off" else effort, "exclude": True}}
+            model, max_tokens = self.entry.model, params.max_tokens + REASONING_BUDGET[effort]
+        else:
+            body, model, max_tokens = THINKING_OFF, "local", params.max_tokens
         try:
-            response = self._client.chat.completions.create(
-                model="local", messages=messages, stream=True, temperature=params.temperature,
-                top_p=params.top_p, max_tokens=params.max_tokens, extra_body=THINKING_OFF,
+            response = client.chat.completions.create(
+                model=model, messages=messages, stream=True, temperature=params.temperature,
+                top_p=params.top_p, max_tokens=max_tokens, extra_body=body,
                 stream_options={"include_usage": True}, **extra)
             try:
                 for chunk in response:
@@ -133,7 +177,8 @@ class LlamaCppBackend:
                 response.close()
                 self.last_tool_calls = [calls[i] for i in sorted(calls)]
         except (openai.APIError, httpx.HTTPError) as e:
-            raise LLMError(f"llama-server at {self.base_url} failed: {e}") from e
+            where = f"OpenRouter ({self.entry.model})" if cloud else f"llama-server at {self.base_url}"
+            raise LLMError(f"{where} failed: {e}") from e
 
     def close(self) -> None:
         self._closed = True

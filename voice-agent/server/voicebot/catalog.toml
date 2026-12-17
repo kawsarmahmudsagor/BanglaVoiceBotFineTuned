@@ -77,6 +77,18 @@ fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
 label = "Cloud · Fish Audio S3 Pro free (OpenRouter)"
 options = { refs_dir = "/srv/mlops/refs/long" }
 
+# Cloud LLM through OpenRouter (voicebot.llm.llamacpp_backend, engine "openrouter"): needs OPENROUTER_API_KEY. No GPU:
+# picking it stops llama-server. Reasoning effort (off/low/medium/high) is set live in the UI (LLM_REASONING at start).
+[[entry]]
+slug = "gpt-6-luna"
+kind = "llm"
+engine = "openrouter"
+model = "openai/gpt-6-luna"
+device = "cpu"
+family = "openai"
+fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
+label = "Cloud · GPT-6 Luna (OpenAI via OpenRouter)"
+
 [[entry]]
 slug = "qwen3-5-9b"
 kind = "llm"

@@ -15,10 +15,12 @@ interface Props {
   selloraPrompt?: string;
   /** The RAG template that keeps store facts to the knowledge base; set together with the Sellora prompt. */
   selloraRagTemplate?: string;
+  /** The Sonya test prompt for strong cloud LLMs (server config sonya_prompt); works with tools on or off. */
+  sonyaPrompt?: string;
 }
 
 export function SystemPromptPanel({ settings, defaults, disabled, onChange, sellerPrompt, sellerRagTemplate,
-  selloraPrompt, selloraRagTemplate }: Props) {
+  selloraPrompt, selloraRagTemplate, sonyaPrompt }: Props) {
   const off = disabled || !settings;
   // The template is held locally so an invalid edit stays visible but is never sent.
   const [template, setTemplate] = useState(settings?.rag_template ?? "");
@@ -54,6 +56,11 @@ export function SystemPromptPanel({ settings, defaults, disabled, onChange, sell
                 onChange({ system_prompt: selloraPrompt, tools: false });
                 if (selloraRagTemplate) editTemplate(selloraRagTemplate);
               }}>Sellora prompt (trained)</button>
+          )}
+          {sonyaPrompt && (
+            <button type="button" className="ghost small" disabled={off}
+              title="Sonya, the store's sales and support voice: short spoken Bangla, one question at a time; for strong cloud LLMs"
+              onClick={() => onChange({ system_prompt: sonyaPrompt })}>Sonya prompt</button>
           )}
         </div>
         <textarea id="system-prompt" rows={10} value={settings?.system_prompt ?? ""} disabled={off}

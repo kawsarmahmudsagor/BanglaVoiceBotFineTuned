@@ -1,0 +1,116 @@
+"""Cloud LLM through OpenRouter (catalog engine "openrouter", user request 2026-12-17: GPT-6 Luna in the playground)."""
+import threading
+from types import SimpleNamespace as NS
+
+import pytest
+
+from voicebot.catalog import Entry
+from voicebot.config import Settings
+from voicebot.llm.base import GenerationParams, LLMError
+from voicebot.llm.llamacpp_backend import OPENROUTER_URL, REASONING_BUDGET, LlamaCppBackend
+
+
+def entry(slug, engine, model):
+    return Entry(slug=slug, kind="llm", role=None, engine=engine, model=model,
+                 device="cuda" if engine == "llamacpp" else "cpu", family="x", label=slug.upper())
+
+
+LUNA = entry("gpt-6-luna", "openrouter", "openai/gpt-6-luna")
+GEMMA = entry("gemma-4-e4b", "llamacpp", "unsloth/gemma-4-E4B-it-GGUF:Q4_K_M")
+P = GenerationParams(temperature=0.7, top_p=0.8, max_tokens=256)
+MSGS = [{"role": "user", "content": "hi"}]
+
+
+class FakeStream:
+    def __init__(self, deltas): self.deltas = deltas
+    def __iter__(self):
+        for d in self.deltas: yield NS(choices=[NS(delta=NS(content=d))])
+    def close(self): pass
+
+
+class FakeClient:
+    def __init__(self, deltas=("Hi",)):
+        self.kwargs, self.deltas = None, list(deltas)
+        self.chat = NS(completions=NS(create=self.create))
+    def create(self, **kw):
+        self.kwargs = kw
+        return FakeStream(self.deltas)
+
+
+class Servers:
+    def __init__(self): self.calls = []
+    def __call__(self, settings, model=None):
+        calls, slug = self.calls, model.slug
+        class S:
+            def start(self): calls.append(("start", slug))
+            def close(self): calls.append(("close", slug))
+        return S()
+
+
+def make(e=LUNA, key="sk-test", **env):
+    env = {"OPENROUTER_API_KEY": key, **env} if key else env
+    sv = Servers()
+    b = LlamaCppBackend(Settings.load(env=env), entry=e, client=FakeClient(), server_factory=sv)
+    return b, sv
+
+
+def cloud_client(b):
+    b._cloud_client = FakeClient()
+    return b._cloud_client
+
+
+def test_cloud_entry_starts_without_llama_server():
+    b, sv = make()
+    b.start()
+    assert sv.calls == [] and b.cloud and b.supports_reasoning and b.supports_tools and b.model_label == "GPT-6-LUNA"
+    assert str(b._cloud_client.base_url).rstrip("/") == OPENROUTER_URL
+
+
+def test_cloud_stream_sends_model_and_reasoning_off_by_default():
+    b, _ = make(); b.start(); c = cloud_client(b)
+    assert list(b.stream(MSGS, P, threading.Event())) == ["Hi"]
+    assert c.kwargs["model"] == "openai/gpt-6-luna" and c.kwargs["max_tokens"] == 256
+    assert c.kwargs["extra_body"] == {"reasoning": {"effort": "none", "exclude": True}}
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+def test_reasoning_effort_adds_its_token_budget(effort):
+    b, _ = make(); b.start(); c = cloud_client(b)
+    b.reasoning = effort
+    list(b.stream(MSGS, P, threading.Event()))
+    assert c.kwargs["extra_body"]["reasoning"] == {"effort": effort, "exclude": True}
+    assert c.kwargs["max_tokens"] == 256 + REASONING_BUDGET[effort]
+
+
+def test_llm_reasoning_setting_is_the_start_value():
+    b, _ = make(LLM_REASONING="medium")
+    assert b.reasoning == "medium"
+
+
+def test_missing_key_fails_with_a_clear_message():
+    b, _ = make(key="")
+    with pytest.raises(LLMError, match="OPENROUTER_API_KEY"):
+        b.start()
+
+
+def test_switch_local_to_cloud_stops_llama_server_and_back():
+    b, sv = make(e=GEMMA); b.start()
+    assert not b.supports_reasoning
+    b.switch(LUNA)
+    assert sv.calls == [("start", "gemma-4-e4b"), ("close", "gemma-4-e4b")] and b.cloud
+    c = cloud_client(b)
+    list(b.stream(MSGS, P, threading.Event()))
+    assert c.kwargs["model"] == "openai/gpt-6-luna"
+    b.switch(GEMMA)
+    assert sv.calls[-1] == ("start", "gemma-4-e4b") and not b.cloud
+    local = b._client
+    list(b.stream(MSGS, P, threading.Event()))
+    assert local.kwargs["model"] == "local"
+    assert local.kwargs["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+def test_switch_to_cloud_without_key_restarts_previous_model():
+    b, sv = make(e=GEMMA, key=""); b.start()
+    with pytest.raises(LLMError, match="OPENROUTER_API_KEY"):
+        b.switch(LUNA)
+    assert sv.calls[-1] == ("start", "gemma-4-e4b") and b.entry is GEMMA

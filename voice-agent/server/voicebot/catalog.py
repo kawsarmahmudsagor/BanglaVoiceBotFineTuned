@@ -55,8 +55,8 @@ def _validate(e: Entry) -> None:
     elif e.kind == "llm":
         if e.role is not None:
             raise bad("llm entries have no role")
-        if e.engine != "llamacpp":
-            raise bad("llm entries need engine 'llamacpp'")
+        if e.engine not in ("llamacpp", "openrouter"):
+            raise bad("llm entries need engine 'llamacpp' or 'openrouter'")
     else:
         raise bad(f"kind must be 'stt', 'tts' or 'llm', not {e.kind!r}")
     if e.slug.endswith("-rt") != (e.role == "realtime"):

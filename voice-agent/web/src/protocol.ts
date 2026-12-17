@@ -14,7 +14,10 @@ export interface Defaults { system_prompt: string; temperature: number; top_p: n
   f5_fast?: boolean | null;
   diarization?: boolean; diar_mode?: DiarMode; diar_wait_ms?: number;
   /** Tool calling with the server's mock shop (absent: an older server). */
-  tools?: boolean }
+  tools?: boolean;
+  /** Reasoning effort of a cloud LLM (used only when ServerConfig.llm_reasoning is true). */
+  reasoning?: Reasoning }
+export type Reasoning = "off" | "low" | "medium" | "high";
 export type Role = "stt_final" | "stt_realtime" | "tts" | "llm";
 export interface CatalogEntry { slug: string; kind: "stt" | "tts" | "llm"; role: "final" | "realtime" | null; device: "cpu" | "cuda";
   vram_mb: number; runtime: "inprocess" | "worker"; streaming: boolean;
@@ -33,12 +36,16 @@ export interface ServerConfig { llm_backend: "transformers" | "llamacpp"; audio_
   diarization_available?: boolean;
   /** Catalog slug of the LLM in use and whether it can be switched (absent: no llm role on this server). */
   llm?: string; llm_switchable?: boolean;
+  /** The LLM in use takes a reasoning effort (cloud models through OpenRouter). */
+  llm_reasoning?: boolean;
   /** Features this server refuses, with the reason (keys: word_align, barge_in_words). */
   unsupported?: Record<string, string>;
   /** The server loaded a mock shop, so tools can be switched on; seller_prompt: the seller LLM's training prompt. */
   tools_available?: boolean; seller_prompt?: string; seller_rag_template?: string;
   /** The Sellora chat LLM's training prompt and its knowledge-base RAG template (no tools). */
-  sellora_prompt?: string; sellora_rag_template?: string }
+  sellora_prompt?: string; sellora_rag_template?: string;
+  /** The Sonya test prompt for strong cloud LLMs (voicebot.shop.sonya). */
+  sonya_prompt?: string }
 /** One tool call of a reply: arguments as the model sent them (the raw text when not JSON), the shop's result. */
 export interface ToolCall { name: string; arguments: unknown; result: unknown; ms: number }
 export interface RagSettings { enabled: boolean; top_k: number; min_score: number; max_context_chars: number;

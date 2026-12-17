@@ -273,3 +273,27 @@ describe("SettingsPanel tool calling", () => {
     expect(render({}, {})).not.toContain("Tool calling");
   });
 });
+
+
+describe("SettingsPanel LLM reasoning", () => {
+  const isReasoning = (p: Record<string, unknown>) => p.id === "llm-reasoning";
+  it("shows the reasoning choice only for an LLM that takes it, and sends reasoning", () => {
+    expect(find(expand(panel("f5-run", { llm: "gemma", llm_switchable: true }, noop)), isReasoning)).toBeNull();
+    const sent: Partial<Defaults>[] = [];
+    const on = { llm: "gpt-6-luna", llm_switchable: true, llm_reasoning: true,
+      defaults: { ...baseDefaults, tts_ref: "a", nfe_step: 32, reasoning: "low" as const } };
+    const sel = find(expand(panel("f5-run", on, p => sent.push(p))), isReasoning)!;
+    expect((sel.children as ReactElement[]).map(o => o.props.value)).toEqual(["off", "low", "medium", "high"]);
+    expect(sel.value).toBe("low");   // the session's settings have no reasoning yet: the server default
+    sel.onChange({ target: { value: "high" } });
+    expect(sent).toEqual([{ reasoning: "high" }]);
+  });
+  it("keeps the server's reasoning after a config event", () => {
+    const cfg = { type: "config", llm_backend: "llamacpp", audio_io: "browser", model_label: "m", voices: ["v"],
+      output_format: null, defaults: { ...baseDefaults, reasoning: "medium" } } as const;
+    const s1 = reducer(initialState, { kind: "server", event: cfg as never });
+    expect(s1.settings?.reasoning).toBe("medium");
+    const s2 = reducer({ ...s1, settings: { ...s1.settings!, reasoning: "off" } }, { kind: "server", event: cfg as never });
+    expect(s2.settings?.reasoning).toBe("medium");
+  });
+});

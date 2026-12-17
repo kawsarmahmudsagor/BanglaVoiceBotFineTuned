@@ -85,6 +85,11 @@ def _choice(*allowed: str) -> Callable[[str], str]:
     return parse
 
 
+def _sonya_prompt() -> str:
+    from voicebot.shop.sonya import SONYA_SYSTEM_PROMPT   # the Sonya test prompt (SYSTEM_PROMPT_PRESET=sonya)
+    return SONYA_SYSTEM_PROMPT
+
+
 def _seller_prompt() -> str:
     from voicebot.shop.tools_v1 import SELLER_SYSTEM_PROMPT   # the seller LLM's training prompt (TOOLS_ENABLED)
     return SELLER_SYSTEM_PROMPT
@@ -161,6 +166,8 @@ class Settings:
     openrouter_api_key: str = ""
     openrouter_tts_sample_rate: int = 44100
     openrouter_tts_speed: float = 1.0
+    # LLM_REASONING: reasoning effort for cloud (OpenRouter) LLMs: off | low | medium | high; the UI changes it live
+    llm_reasoning: str = "off"
 
     @classmethod
     def load(cls, env: Mapping[str, str] | None = None, env_file: Path | None = None, *,
@@ -201,6 +208,11 @@ class Settings:
             raise ConfigError(f"{missing} is required when the other WEB_SSL_* variable is set")
 
         tools_enabled = get("TOOLS_ENABLED", "false", _bool)
+        # SYSTEM_PROMPT_PRESET picks the default prompt when SYSTEM_PROMPT is unset: default (Bangla RAG prompt, or the
+        # seller prompt with TOOLS_ENABLED) or sonya (voicebot.shop.sonya, for strong cloud LLMs)
+        preset = get("SYSTEM_PROMPT_PRESET", "default", _choice("default", "sonya"))
+        default_prompt = (_sonya_prompt() if preset == "sonya" else
+                          _seller_prompt() if tools_enabled else DEFAULT_SYSTEM_PROMPT_BN)
         host = get("LLAMA_HOST", "127.0.0.1")
         port = get("LLAMA_PORT", "8091", int)
 
@@ -222,7 +234,7 @@ class Settings:
             stt_compute_type=get("STT_COMPUTE_TYPE", "int8"),
             stt_silence_sec=get("STT_SILENCE_SEC", "0.6", float),
             tts_voice=get("TTS_VOICE", "af_heart"),
-            system_prompt=get("SYSTEM_PROMPT", _seller_prompt() if tools_enabled else DEFAULT_SYSTEM_PROMPT_BN),
+            system_prompt=get("SYSTEM_PROMPT", default_prompt),
             llm_temperature=get("LLM_TEMPERATURE", "0.7", float),
             llm_top_p=get("LLM_TOP_P", "0.8", float),
             llm_max_tokens=get("LLM_MAX_TOKENS", "256", int),
@@ -267,4 +279,5 @@ class Settings:
             openrouter_api_key=get("OPENROUTER_API_KEY", "").strip(),
             openrouter_tts_sample_rate=get("OPENROUTER_TTS_SAMPLE_RATE", "44100", int),
             openrouter_tts_speed=get("OPENROUTER_TTS_SPEED", "1.0", float),
+            llm_reasoning=get("LLM_REASONING", "off", _choice("off", "low", "medium", "high")),
         )

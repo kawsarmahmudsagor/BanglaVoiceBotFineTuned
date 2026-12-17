@@ -84,3 +84,25 @@ def test_tools_settings():   # spec 2026-12-10
     assert s.tools_enabled is True and s.shop_data == REPO_ROOT / "data/shop.json"
     assert s.system_prompt == SELLER_SYSTEM_PROMPT          # the prompt the seller model was trained with
     assert Settings.load(env={"TOOLS_ENABLED": "true", "SYSTEM_PROMPT": "X"}).system_prompt == "X"
+
+
+
+def test_llm_reasoning_and_sonya_prompt_preset():
+    from voicebot.config import ConfigError, Settings
+    from voicebot.shop.sonya import SONYA_SYSTEM_PROMPT
+    assert Settings.load(env={}).llm_reasoning == "off"
+    assert Settings.load(env={"LLM_REASONING": "high"}).llm_reasoning == "high"
+    with pytest.raises(ConfigError, match="LLM_REASONING"):
+        Settings.load(env={"LLM_REASONING": "max"})
+    assert Settings.load(env={"SYSTEM_PROMPT_PRESET": "sonya"}).system_prompt == SONYA_SYSTEM_PROMPT
+    assert Settings.load(env={"SYSTEM_PROMPT_PRESET": "sonya", "TOOLS_ENABLED": "true"}).system_prompt == SONYA_SYSTEM_PROMPT
+    assert Settings.load(env={"SYSTEM_PROMPT_PRESET": "sonya", "SYSTEM_PROMPT": "S"}).system_prompt == "S"
+
+
+def test_sonya_prompt_is_speakable_bangla():
+    import re
+    from voicebot.shop.sonya import SONYA_SYSTEM_PROMPT as p
+    assert not re.search(r"[A-Za-z]", p)
+    p = p.replace('"কোন"', "")   # the rule that forbids it names it in quotes
+    # the spelling the Sonya voice was trained on: no lone কোন (only কোনো for "any" and কোনটা for "which")
+    assert not re.search(r"(^|[^ঀ-৿])কোন(?![ঀ-৿])", p)

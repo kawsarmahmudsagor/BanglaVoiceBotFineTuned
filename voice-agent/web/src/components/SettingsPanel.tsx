@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BargeInMode, DiarMode, DiarState, CatalogEntry, Defaults, Role, ServerConfig, Status, TtsRef, WordAlignState } from "../protocol";
+import type { BargeInMode, DiarMode, DiarState, CatalogEntry, Defaults, Reasoning, Role, ServerConfig, Status, TtsRef, WordAlignState } from "../protocol";
 import { NFE_MAX, NFE_MIN, nfeCommit } from "../tts";
 import type { AppState } from "../state";
 import { vramUsed } from "../vram";
@@ -51,6 +51,10 @@ interface PickerProps {
 }
 
 export const LLM_NOT_SWITCHABLE = "LLM switching needs the llamacpp backend with LLAMA_AUTOSTART=true";
+
+const REASONING: { value: Reasoning; label: string }[] = [
+  { value: "off", label: "Off (fastest)" }, { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" }, { value: "high", label: "High (slowest)" }];
 
 function Picker({ id, title, value, options, withOff, disabled, hint, onPick }: PickerProps) {
   return (
@@ -108,6 +112,17 @@ function ModelPickers({ config, settings, onChange, catalog, switching, status, 
       {config.llm !== undefined && (
         <Picker id="llm-model" title="LLM" value={config.llm} options={llms} disabled={locked || !config.llm_switchable}
           hint={config.llm_switchable ? undefined : LLM_NOT_SWITCHABLE} onPick={slug => onSelectModel("llm", slug)} />
+      )}
+      {config.llm_reasoning && (
+        <div className="field">
+          <label htmlFor="llm-reasoning">Reasoning</label>
+          <select id="llm-reasoning" value={settings?.reasoning ?? config.defaults.reasoning ?? "off"} disabled={!settings}
+            title="How long the cloud model thinks before it answers. Off is fastest; higher can answer better but delays the first word."
+            onChange={e => onChange({ reasoning: e.target.value as Reasoning })}>
+            {REASONING.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+          </select>
+          <p className="hint">Applies from the next reply.</p>
+        </div>
       )}
       <Picker id="stt-final" title="Final STT" value={config.stt_final ?? ""} options={finals} disabled={locked}
         onPick={slug => onSelectModel("stt_final", slug)} />
