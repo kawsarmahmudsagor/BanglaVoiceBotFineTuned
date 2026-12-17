@@ -1,0 +1,47 @@
+# Fish Audio S2 Pro LoRA on Sonya + Lina: the manual VM run of 2026-12-17 (/srv/mlops/fish-data/run_s2pro_sonya_lina.sh)
+# as a platform run. NON-COMMERCIAL model (Fish Audio Research License): benchmark only.
+# Dataset: Sonya from kobra-sonya@v2 (the 5.73 h set) + Lina from farhan-sonya-lina v6, as in
+#   /srv/mlops/fish-data/sonya-lina-v6. Ingest that folder as sonya-lina@v1 first (or change `train` below).
+# Memory: batch 2 x accum 2 at max_length 4096 uses ~28 GB; batch 4 OOMs. ~0.22 micro-batch/s -> ~7.5 h for 3000 steps.
+# Set FISH_BASE_DIR=/srv/mlops/models/fish-speech/checkpoints/s2-pro in the worker's env to use the VM copy of the
+# weights instead of downloading them.
+# Paste into Recipes > New (YAML).
+name: training-28-fish-s2-tts-sonya-lina-lora
+task: tts
+backend: fish
+base_model: fishaudio/s2-pro
+base_model_meta:
+  license: fish-audio-research
+  commercial_ok: false
+datasets:
+  train: sonya-lina@v1
+  eval: null                 # the last validation loss on the dataset's own val split
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: lora
+  lora:                      # upstream preset r_8_alpha_16 (attention + mlp)
+    r: 8
+    alpha: 16
+    dropout: 0.01
+hparams:
+  learning_rate: 1.0e-04
+  max_steps: 3000            # optimizer steps (no epochs: the train set is an infinite stream)
+  batch_size: 2
+  grad_accum: 2
+  warmup_steps: 100
+  save_steps: 250            # a LoRA checkpoint + a val loss every 250 steps
+  keep_checkpoints: 4
+  max_length: 4096
+  seed: 28
+  prepare:
+    min_seconds: 0.5
+    max_seconds: 30
+    vq_batch_size: 4         # extract_vq at 16 OOMed
+export:
+  - fish-dir
+init_from: null

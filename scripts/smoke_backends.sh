@@ -4,6 +4,9 @@
 #
 #   bash scripts/smoke_backends.sh [backend...]     default: unsloth hf nemo f5 cosyvoice chatterbox qwen-asr
 #
+# fish (Fish Audio S2 Pro, non-commercial, ~28 GB VRAM) is not in the default list: name it to run it
+# (bash scripts/smoke_backends.sh fish). Set FISH_BASE_DIR in the worker's env to skip the 11 GB download.
+#
 # Env: API (default http://localhost:8000/api), SKIP_BACKENDS (space-separated, for a backend skipped at its VM
 # gate), RUN_TIMEOUT (seconds per run, default 3600), INGEST_TIMEOUT (default 600).
 # Needs curl and python3 (or python); the fixture builder needs numpy + soundfile (see scripts/smoke/).
@@ -45,6 +48,7 @@ spec_for() {
     cosyvoice) echo 'FunAudioLLM/Fun-CosyVoice3-0.5B-2512|tts|full|apache-2.0|true|["cosyvoice-dir"]|{"components":["llm","flow"]}' ;;
     chatterbox) echo 'BosonLab/chatterbox-bangla|tts|lora|mit|true|["chatterbox-dir"]|{"batch_size":4}' ;;
     qwen-asr)  echo 'SayedShaun/Qwen3-ASR-0.6B-Bengali|asr|full|apache-2.0|true|["safetensors"]|{"batch_size":2}' ;;
+    fish)      echo 'fishaudio/s2-pro|tts|lora|fish-audio-research|false|["fish-dir"]|{"max_length":1024,"batch_size":1,"grad_accum":1,"warmup_steps":0,"save_steps":10}' ;;
     *) return 1 ;;
   esac
 }
@@ -67,7 +71,8 @@ fixture_for() {  # dataset key -> file path
   esac
 }
 
-metric_for() {
+metric_for() {  # task [backend]: fish's eval is the last val loss only (no synthesis, so no rtf)
+  case "${2:-}" in fish) echo eval_loss; return ;; esac
   case "$1" in llm-sft) echo perplexity ;; asr) echo wer ;; tts) echo rtf ;; esac
 }
 
@@ -145,7 +150,7 @@ run_one() {
   local label="$1" backend="$2" rname="$3" init="$4" want_parent="$5"
   local task metric resp rid state waited=0 detail rdir parent n art
   task="$(spec_for "$backend" | cut -d'|' -f2)"
-  metric="$(metric_for "$task")"
+  metric="$(metric_for "$task" "$backend")"
   curl -sS -o "$WORK/resp.json" -w '%{http_code}' -X POST "$API/recipes" -H 'Content-Type: application/json' \
     -d "$(recipe_json "$rname" "$backend" "$init")" > "$WORK/code"
   [ "$(cat "$WORK/code")" = 201 ] || { echo "FAIL $label: recipe rejected: $(cat "$WORK/resp.json")"; return 1; }

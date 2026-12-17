@@ -683,3 +683,12 @@ Init format `hf-full`: `from_pretrained(init_path)` in place of the base model. 
 
 The `chatterbox` backend fine-tunes the T3 of BosonLab/chatterbox-bangla (full or LoRA); see
 `docs/superpowers/specs/2026-12-01-chatterbox-backend-design.md` and `model-specification/TTS/chatterbox-specs.md`.
+
+## 19. Fish Audio S2 Pro backend
+
+The `fish` backend LoRA-fine-tunes fishaudio/s2-pro (non-commercial: catalog role benchmark) with fish-speech's own
+training code (branch s2-sft, pinned in `UPSTREAM_COMMIT`): prepare runs upstream's extract_vq and build_dataset,
+train runs upstream's Lightning module in-process with three monkeypatched fixes, eval is the last validation loss,
+export `fish-dir` is the merged model dir the voice agent's fish engine serves. See
+`docs/superpowers/plans/2026-12-17-fish-backend.md`, `backend/workers/backends/fish/README.md` and
+`model-specification/TTS/fish-s2-specs.md`.

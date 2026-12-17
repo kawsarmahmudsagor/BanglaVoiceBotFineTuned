@@ -1,0 +1,74 @@
+id: fish-s2-pro
+task: tts
+name: Fish Audio S2 Pro
+hf_repo: fishaudio/s2-pro
+params: 4.4B
+role: benchmark
+license:
+  id: fish-audio-research
+  commercial_ok: false
+  url: https://huggingface.co/fishaudio/s2-pro/blob/main/LICENSE.md
+  notes: >-
+    Fish Audio Research License: non-commercial use only (the gated repo asks you to agree to that). Benchmark only,
+    never in production; runs are tagged non-commercial.
+bangla:
+  status: native
+  evidence: >-
+    bn is among the model card's "other supported languages" (80+ languages; tier 1 ja/en/zh, tier 2 ko/es/pt/ar/ru/fr/de).
+    No published Bangla score; judge by ear.
+  url: https://huggingface.co/fishaudio/s2-pro
+runtime:
+  engine: fish-speech
+  streaming: true
+description: |
+  Fish Audio S2 Pro: a dual-autoregressive Qwen3-based text-to-speech model (slow AR over text + the first codebook,
+  fast AR over the remaining codebooks of a 10-codebook RVQ codec at ~21 Hz, 44.1 kHz audio), trained on 10M+ hours
+  and aligned with reinforcement learning. It clones a voice from a reference clip and takes inline [tag] instructions.
+
+  The platform's `fish` backend LoRA-fine-tunes it with fish-speech's own training code (branch s2-sft, pinned commit)
+  and exports a merged model dir (`fish-dir`) that the voice agent's fish engine serves. Base weights come from the
+  HF cache (the repo is gated: accept the terms and log in) or, without any download, from a local copy of the
+  snapshot named by the env var FISH_BASE_DIR (on the VM /srv/mlops/models/fish-speech/checkpoints/s2-pro).
+dataset:
+  format: tts
+  required_fields: [file, text, speaker]
+  example: "clips/0001.wav,আপনার অর্ডারটি আগামীকাল বিকেলের মধ্যে পৌঁছে যাবে।,Sonya"
+  recommended:
+    hours: "1-10"
+    speakers: "1-3"
+    sample_rate: "44100"
+    clip_seconds: "0.5-30"
+  notes: |
+    Clips outside hparams.prepare.min_seconds/max_seconds (default 0.5-30 s) are skipped. Transcripts are normalised
+    as the voice agent does at inference (numbers and symbols spelled out in Bangla). One reference clip per speaker
+    (refs/) is exported with the model; at least 5 s is best.
+finetune:
+  methods: [lora]
+  frameworks: [fish-speech]
+  targets:
+    - "LoRA (r 8, alpha 16) on the attention and MLP layers of both transformers, from the published weights."
+    - "At inference, pass a reference clip of the target speaker."
+  hyperparams:
+    learning_rate: 1.0e-4
+    max_steps: 1000
+  metrics: [val_loss]
+  pitfalls:
+    - "Fish Audio warns that fine-tuning the RL-trained model may degrade it: compare with the base model by ear."
+    - "LoRA learns speaking style more than timbre: keep using a reference clip of the speaker."
+    - "Full fine-tuning does not fit a 32 GB card. LoRA at batch 2 x accum 2, max_length 4096 uses ~28 GB (batch 4 OOMs)."
+    - "extract_vq batch sizes above 4 can OOM (16 did on the 32 GB card): hparams.prepare.vq_batch_size defaults to 4."
+    - "There are no epochs: the training set is an infinite stream, max_steps decides the run length."
+    - "Without FISH_BASE_DIR the first prepare downloads ~11 GB from the gated repo (HF login needed)."
+recipe_template:
+  backend: fish
+  method: {type: lora}
+  hparams:
+    learning_rate: 1.0e-4
+    max_steps: 1000
+  export: [fish-dir]
+sources:
+  - title: fishaudio/s2-pro model card
+    url: https://huggingface.co/fishaudio/s2-pro
+  - title: fish-speech (branch s2-sft, training code)
+    url: https://github.com/fishaudio/fish-speech/tree/s2-sft
+verified: 2026-12-17
