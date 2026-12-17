@@ -14,6 +14,20 @@ language = "bn"
 label = "Base · Whisper large-v3-turbo Bengali (mozilla-ai)"
 options = { compute_type = "float16" }
 
+# Cloud STT through OpenRouter's transcription API (voicebot.bn.openrouter_stt): needs OPENROUTER_API_KEY. No GPU;
+# every decode (P7 chunk or turn) is one request.
+[[entry]]
+slug = "fish-transcribe-2-pro-free"
+kind = "stt"
+role = "final"
+engine = "openrouter"
+model = "fish-audio/transcribe-2-pro:free"
+device = "cpu"
+family = "openrouter"
+language = "bn"
+fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
+label = "Cloud · Fish Audio Transcribe 2 Pro free (OpenRouter)"
+
 [[entry]]
 slug = "indicf5"
 kind = "tts"

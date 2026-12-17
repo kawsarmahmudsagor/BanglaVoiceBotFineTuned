@@ -84,16 +84,16 @@ def test_label_carries_eval_metric(runs):
     assert "eval" not in e["r-cb000001"].label
 
 
-def test_base_catalog_loads_nine_bangla_entries():
+def test_base_catalog_loads_ten_bangla_entries():
     entries = load_catalog(CATALOG)
-    assert [e.slug for e in entries] == ["whisper-turbo-bn", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali",
+    assert [e.slug for e in entries] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali",
                                          "cosyvoice3-base", "fish-s3-pro-free", "qwen3-5-9b", "gemma-4-e4b",
                                          "bangla-llm-qwen2-5-7b"]
     e = by_slug(entries)
     stt = e["whisper-turbo-bn"]
     assert (stt.model, stt.engine, stt.device, stt.language, stt.options) == (
         "mozilla-ai/whisper-large-v3-turbo-bn", "faster_whisper", "cuda", "bn", {"compute_type": "float16"})
-    assert {s: (e[s].engine, e[s].family, e[s].model) for s in list(e)[1:5]} == {
+    assert {s: (e[s].engine, e[s].family, e[s].model) for s in list(e)[2:6]} == {
         "indicf5": ("worker", "f5", "ai4bharat/IndicF5"),
         "chatterbox-bangla": ("worker", "chatterbox", "BosonLab/chatterbox-bangla"),
         "cosyvoice3-bengali": ("worker", "cosyvoice", "kawshikbuet17/bengali-cosyvoice3-tts"),
@@ -102,9 +102,9 @@ def test_base_catalog_loads_nine_bangla_entries():
 
 def test_entries_base_first_runs_newest_first(runs, tmp_path):
     slugs = [e.slug for e in load_entries(CATALOG, runs)]
-    base = [e.slug for e in load_entries(CATALOG, tmp_path / "no-runs")]  # 9 where the Bangla-LLM GGUF exists (VM)
-    assert base[:8] == ["whisper-turbo-bn", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali", "cosyvoice3-base",
-                        "fish-s3-pro-free", "qwen3-5-9b", "gemma-4-e4b"]
+    base = [e.slug for e in load_entries(CATALOG, tmp_path / "no-runs")]  # 10 where the Bangla-LLM GGUF exists (VM)
+    assert base[:9] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "indicf5", "chatterbox-bangla",
+                        "cosyvoice3-bengali", "cosyvoice3-base", "fish-s3-pro-free", "qwen3-5-9b", "gemma-4-e4b"]
     assert slugs[:len(base)] == base
     assert slugs[len(base):] == ["r-c0500001", "r-cb000001", "r-f5f5f5f5", "r-5af3e11f"]
 
