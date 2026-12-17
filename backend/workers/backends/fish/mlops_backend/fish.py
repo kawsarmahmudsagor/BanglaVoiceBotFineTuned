@@ -40,3 +40,5 @@ def prepare_fish(rd: RunDir, cfg: RunConfig, rep) -> int:
 
 
 prepare = prepare_fish  # phase handler looked up by phases._dispatch
+
+from .train import train_fish as train  # noqa: E402,F401 - phase handler looked up by phases._dispatch
