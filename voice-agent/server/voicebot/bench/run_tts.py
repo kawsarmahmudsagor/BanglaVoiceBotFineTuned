@@ -28,7 +28,7 @@ WARMUP_TEXT = "নমস্কার।"
 
 
 def is_worker(entry: Entry) -> bool:
-    return entry.engine == "worker"
+    return entry.engine in ("worker", "openrouter")   # both make a WorkerStream (openrouter: a cloud client)
 
 
 def build_engine(entry: Entry):
@@ -81,9 +81,11 @@ def main(argv: list[str] | None = None) -> int:
     sentences = [l.strip() for l in args.sentences.read_text(encoding="utf-8").splitlines() if l.strip()]
     with GpuSampler() as gpu:
         if is_worker(entry):
-            from voicebot.bn.tts_worker import make_worker_stream  # noqa: PLC0415  (RealtimeTTS, heavy)
+            from voicebot.bn.openrouter_tts import make_openrouter_stream  # noqa: PLC0415  (RealtimeTTS, heavy)
+            from voicebot.bn.tts_worker import make_worker_stream  # noqa: PLC0415
 
-            stream = make_worker_stream(entry, settings)  # muted comes from play(muted=True) in measure()
+            make = make_openrouter_stream if entry.engine == "openrouter" else make_worker_stream
+            stream = make(entry, settings)  # muted comes from play(muted=True) in measure()
         else:
             from RealtimeTTS import TextToAudioStream  # noqa: PLC0415  (bench venv only)
 

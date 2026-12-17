@@ -50,6 +50,18 @@ device = "cuda"
 family = "cosyvoice"
 label = "Base · Fun-CosyVoice3 0.5B (FunAudioLLM)"
 
+# Cloud TTS through OpenRouter's speech API (voicebot.bn.openrouter_tts): needs OPENROUTER_API_KEY. The reference voice
+# picker clones a clip (input_references) or uses the provider's default voice ("builtin"). No GPU.
+[[entry]]
+slug = "fish-s3-pro-free"
+kind = "tts"
+engine = "openrouter"
+model = "fish-audio/s3-pro:free"
+device = "cpu"
+family = "openrouter"
+fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
+label = "Cloud · Fish Audio S3 Pro free (OpenRouter)"
+
 [[entry]]
 slug = "qwen3-5-9b"
 kind = "llm"

@@ -157,6 +157,10 @@ class Settings:
     translit_model: str = "gemma4:26b"
     translit_learned: Path = REPO_ROOT / "data" / "translit_learned.tsv"
     translit_misses: Path = REPO_ROOT / "logs" / "translit_misses.jsonl"
+    # OpenRouter cloud TTS (catalog engine "openrouter", voicebot.bn.openrouter_tts)
+    openrouter_api_key: str = ""
+    openrouter_tts_sample_rate: int = 44100
+    openrouter_tts_speed: float = 1.0
 
     @classmethod
     def load(cls, env: Mapping[str, str] | None = None, env_file: Path | None = None, *,
@@ -260,4 +264,7 @@ class Settings:
             translit_model=get("TRANSLIT_MODEL", "gemma4:26b"),
             translit_learned=path_or_none("TRANSLIT_LEARNED") or REPO_ROOT / "data" / "translit_learned.tsv",
             translit_misses=path_or_none("TRANSLIT_MISSES") or REPO_ROOT / "logs" / "translit_misses.jsonl",
+            openrouter_api_key=get("OPENROUTER_API_KEY", "").strip(),
+            openrouter_tts_sample_rate=get("OPENROUTER_TTS_SAMPLE_RATE", "44100", int),
+            openrouter_tts_speed=get("OPENROUTER_TTS_SPEED", "1.0", float),
         )

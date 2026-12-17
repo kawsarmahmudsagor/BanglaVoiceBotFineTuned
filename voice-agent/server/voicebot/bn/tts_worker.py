@@ -176,9 +176,14 @@ def _registry_entry(e) -> registry.Entry:
                           e.options.get("run_name"))
 
 
+# The OpenRouter (cloud) TTS's own voice: no reference clip is sent (voicebot.bn.openrouter_tts). id "builtin".
+OPENROUTER_DEFAULT_REF = Ref("Model voice · provider default (no reference clip)", None, "", builtin=True)
+
+
 def _refs(entry, entries: list) -> list[Ref]:
     others = [_registry_entry(e) for e in entries if e.kind == "tts" and e.engine == "worker"]
-    return refs_for(_registry_entry(entry), others)
+    refs = refs_for(_registry_entry(entry), others)
+    return [OPENROUTER_DEFAULT_REF] + refs if entry.engine == "openrouter" else refs
 
 
 def _own_clip(ref: Ref) -> bool:
