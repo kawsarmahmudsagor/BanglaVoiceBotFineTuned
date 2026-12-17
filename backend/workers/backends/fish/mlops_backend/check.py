@@ -92,7 +92,7 @@ def main() -> int:
             print(f"base model: {e}", file=sys.stderr)
             ok = False
     else:
-        print("base model: HF cache (downloaded at the first prepare; the repo is gated) or set FISH_BASE_DIR")
+        print("base model: HF cache (downloaded at the first prepare) or set FISH_BASE_DIR")
     return 0 if ok else 1
 
 
