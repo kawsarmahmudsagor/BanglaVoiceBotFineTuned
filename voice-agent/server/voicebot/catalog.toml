@@ -120,7 +120,7 @@ engine = "fish"
 model = "/srv/mlops/models/fish-speech/checkpoints/s2-pro"
 device = "cuda"
 family = "fish"
-vram_mb = 14000
+vram_mb = 20000   # measured 2026-12-17 on the 5090: 19.8 GB after startup; the server takes ~2 min to start
 fetch = "manual:hf download fishaudio/s2-pro into the fish-speech checkout"
 label = "Base · Fish Audio S2 Pro (fishaudio, local)"
 options = { server_dir = "/srv/mlops/models/fish-speech", port = 8097, refs_dir = "/srv/mlops/refs/long" }
