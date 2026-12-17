@@ -313,8 +313,34 @@ Because F5 is not streaming, first-audio latency grows with the length of the fi
 - **Keep the first fragment short.** Use RealtimeTTS `force_first_fragment_after_words` or have the LLM open with a
   short sentence.
 - **Feed sentences as the LLM produces them**, so later sentences generate while earlier ones play.
-- **`nfe_step` (default 32) trades quality for speed.** Lower values have not been evaluated for Bangla; listen
-  before lowering it.
+- **`nfe_step` trades quality for speed.** Voice agent default 16 since 2026-12-17: Whisper CER 0.016 at both 32
+  and 16 steps on r-30a9e238 (3 voices x 10 texts), and the user heard no difference. 8 steps: CER 0.022 (Farhan 0.04).
+- **Run the DiT in bf16 under `torch.compile`** (`tts-playground/worker_f5.py`, `F5_FAST`, per-request `fast`).
+  Measured 2026-12-17 on the RTX 5090, short refs, first audio per sentence:
+
+  | Setting | First audio | CER |
+  |---|---|---|
+  | fp32 eager, 32 steps (old) | 650-970 ms | 0.015 |
+  | fp32 eager, 16 steps | 290-470 ms | 0.012 |
+  | bf16 + compile, 32 steps | 210-385 ms | 0.015 |
+  | bf16 + compile, 16 steps | 110-205 ms | 0.015 |
+
+  Rules learned:
+  - Cast only the transformer's parameters, and hide them from the CFM. `CFM.sample` builds the ODE state and
+    timesteps in the dtype of its first parameter; in bf16 the sway-sampled timesteps collapse
+    (`t must be strictly increasing`). Keep buffers (rotary frequencies) in fp32.
+  - **fp16 garbles** (CER above 1.0): overflow. Use bf16.
+  - bf16 without compile is not faster than fp32: the model is small and launch-bound.
+  - **Quantisation does not pay.** torchao int8 weight-only without compile is 2x slower, int8 dynamic 10x slower;
+    int8 + compile only matches bf16 + compile; fp8 (PerRow) fails under autocast.
+  - **Recompiles stall a sentence for 15 s to 4 min.** Two causes: inductor's matmul shape padding adds a guard at
+    512 frames (set `torch._inductor.config.shape_padding = False`), and a warm-up under `no_grad` while
+    `infer_process` runs under `inference_mode` (warm up under `inference_mode`). With both fixed, one warm-up over
+    a short and a long text covers 1-70 words with zero recompiles.
+  - Warm-up costs about 60-75 s on a cold compile cache and about 8-11 s with it; keep `TORCHINDUCTOR_CACHE_DIR` on a
+    disk that survives a reboot. The fp32 transformer stays loaded beside the bf16 copy (+~0.7 GB) for A/B.
+- **Keep the first fragment short.** RealtimeTTS `force_first_fragment_after_words` (voice agent
+  `TTS_FIRST_FRAGMENT_WORDS`, 30 on the VM) still bounds first audio for a long first sentence.
 
 If the engine runs in a worker subprocess that talks over stdout, redirect file descriptor 1 at the OS level before
 loading torch. Otherwise native libraries can write into the frame stream; see `tts-playground/worker.py`.
@@ -328,7 +354,9 @@ loading torch. Otherwise native libraries can write into the frame stream; see `
 3. **Endings (T5, T6).** Generate a reply of 3 or more sentences and listen to every sentence boundary and to the
    end. Measure trailing silence: most sentences should end with 50 to 250 ms of silence, not under 20 ms.
 4. **Vocab (T2, T4).** Every character in the bot's possible output after `f5_text` must be in `vocab.txt`.
-5. **Latency (T9).** First audio for a short first sentence must stay under about 2 s on the deployment GPU.
+5. **Latency (T9).** First audio for a short first sentence must stay under about 2 s on the deployment GPU (with
+   the fast path: about 0.2 s). Run a few dozen sentences of different lengths with `TORCH_LOGS=recompiles` after the
+   warm-up: there must be no recompiles.
 
 ## What not to rely on
 
