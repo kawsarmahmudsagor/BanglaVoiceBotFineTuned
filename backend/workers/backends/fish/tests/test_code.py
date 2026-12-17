@@ -54,10 +54,45 @@ def test_upstream_dir_default_is_backend_dir(monkeypatch):
         assert d == ROOT / ".upstream"
 
 
+def _local_base(d: Path) -> Path:
+    from mlops_backend import code
+
+    d.mkdir(parents=True)
+    for name in (*code.MODEL_FILES, "model.safetensors.index.json"):
+        (d / name).write_text("x")
+    return d
+
+
+def test_base_dir_honours_fish_base_dir_without_download(monkeypatch, tmp_path):
+    from mlops_backend import code
+
+    local = _local_base(tmp_path / "s2-pro")
+    monkeypatch.setenv("FISH_BASE_DIR", str(local))
+    try:
+        import huggingface_hub
+    except ImportError:
+        pass
+    else:
+        monkeypatch.setattr(huggingface_hub, "snapshot_download",
+                            lambda *a, **k: pytest.fail("snapshot_download called despite FISH_BASE_DIR"))
+    assert code.base_dir() == local
+
+
+def test_fish_base_dir_missing_files_is_clear(monkeypatch, tmp_path):
+    from mlops_backend import code
+
+    local = _local_base(tmp_path / "s2-pro")
+    (local / "codec.pth").unlink()
+    monkeypatch.setenv("FISH_BASE_DIR", str(local))
+    with pytest.raises(FileNotFoundError, match=r"FISH_BASE_DIR .* is missing codec.pth"):
+        code.base_dir()
+
+
 def test_base_dir_asks_for_pinned_snapshot(monkeypatch, tmp_path):
     huggingface_hub = pytest.importorskip("huggingface_hub")
     from mlops_backend import code
 
+    monkeypatch.delenv("FISH_BASE_DIR", raising=False)
     seen = {}
 
     def fake(repo, **kw):

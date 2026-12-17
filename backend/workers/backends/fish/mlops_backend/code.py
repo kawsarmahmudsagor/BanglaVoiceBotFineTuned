@@ -36,7 +36,16 @@ def upstream_dir() -> Path:
 
 
 def base_dir() -> Path:
-    """The base model snapshot (weights, tokenizer, codec) at the pinned revision."""
+    """The base model snapshot (weights, tokenizer, codec) at the pinned revision. Env FISH_BASE_DIR names a local
+    copy of that snapshot instead (e.g. /srv/mlops/models/fish-speech/checkpoints/s2-pro on the VM): it is used as is,
+    nothing is downloaded, and it must hold the model files."""
+    env = os.environ.get("FISH_BASE_DIR")
+    if env:
+        d = Path(env)
+        missing = [n for n in (*MODEL_FILES, "model.safetensors.index.json") if not (d / n).is_file()]
+        if missing:
+            raise FileNotFoundError(f"FISH_BASE_DIR {d} is missing {', '.join(missing)}")
+        return d
     from huggingface_hub import snapshot_download
 
     return Path(snapshot_download(BASE_REPO, revision=BASE_REVISION,
