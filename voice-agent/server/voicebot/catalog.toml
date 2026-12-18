@@ -90,6 +90,36 @@ fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
 label = "Cloud · GPT-6 Luna (OpenAI via OpenRouter)"
 
 [[entry]]
+slug = "gpt-oss-120b"
+kind = "llm"
+engine = "openrouter"
+model = "openai/gpt-oss-120b"
+device = "cpu"
+family = "openai"
+fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
+label = "Cloud · gpt-oss-120b (OpenAI open-weight via OpenRouter)"
+
+[[entry]]
+slug = "nemotron-3-5-lightning"
+kind = "llm"
+engine = "openrouter"
+model = "nvidia/nemotron-3.5-lightning"
+device = "cpu"
+family = "nvidia"
+fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
+label = "Cloud · Nemotron 3.5 Lightning (NVIDIA via OpenRouter)"
+
+[[entry]]
+slug = "deepseek-v4-1-flash-1017"
+kind = "llm"
+engine = "openrouter"
+model = "deepseek/deepseek-v4.1-flash-1017"
+device = "cpu"
+family = "deepseek"
+fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
+label = "Cloud · DeepSeek V4.1 Flash 1017 (via OpenRouter)"
+
+[[entry]]
 slug = "qwen3-5-9b"
 kind = "llm"
 engine = "llamacpp"

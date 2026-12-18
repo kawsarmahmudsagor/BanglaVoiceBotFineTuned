@@ -87,7 +87,8 @@ def test_label_carries_eval_metric(runs):
 def test_base_catalog_loads_ten_bangla_entries():
     entries = load_catalog(CATALOG)
     assert [e.slug for e in entries] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali",
-                                         "cosyvoice3-base", "fish-s3-pro-free", "gpt-6-luna", "qwen3-5-9b", "gemma-4-e4b",
+                                         "cosyvoice3-base", "fish-s3-pro-free", "gpt-6-luna", "gpt-oss-120b",
+                                         "nemotron-3-5-lightning", "deepseek-v4-1-flash-1017", "qwen3-5-9b", "gemma-4-e4b",
                                          "bangla-llm-qwen2-5-7b", "fish-s2-pro"]
     e = by_slug(entries)
     stt = e["whisper-turbo-bn"]
@@ -103,8 +104,9 @@ def test_base_catalog_loads_ten_bangla_entries():
 def test_entries_base_first_runs_newest_first(runs, tmp_path):
     slugs = [e.slug for e in load_entries(CATALOG, runs)]
     base = [e.slug for e in load_entries(CATALOG, tmp_path / "no-runs")]  # + bangla-llm where its GGUF exists (VM)
-    assert base[:10] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "indicf5", "chatterbox-bangla",
-                         "cosyvoice3-bengali", "cosyvoice3-base", "fish-s3-pro-free", "gpt-6-luna", "qwen3-5-9b",
+    assert base[:13] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "indicf5", "chatterbox-bangla",
+                         "cosyvoice3-bengali", "cosyvoice3-base", "fish-s3-pro-free", "gpt-6-luna", "gpt-oss-120b",
+                         "nemotron-3-5-lightning", "deepseek-v4-1-flash-1017", "qwen3-5-9b",
                          "gemma-4-e4b"]
     assert slugs[:len(base)] == base
     assert slugs[len(base):] == ["r-c0500001", "r-cb000001", "r-f5f5f5f5", "r-5af3e11f"]

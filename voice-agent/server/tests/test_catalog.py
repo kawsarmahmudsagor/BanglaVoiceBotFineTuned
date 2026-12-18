@@ -61,3 +61,14 @@ def test_shipped_catalog_has_gpt_6_luna():
     from voicebot.catalog import load_catalog
     e = {x.slug: x for x in load_catalog(Path(__file__).parents[1] / "voicebot" / "catalog.toml")}["gpt-6-luna"]
     assert (e.kind, e.engine, e.model) == ("llm", "openrouter", "openai/gpt-6-luna")
+
+
+def test_shipped_catalog_has_the_other_openrouter_llms():
+    # user request 2026-12-18: gpt-oss-120b, Nemotron 3.5 Lightning, DeepSeek V4.1 Flash 1017 (ids from openrouter.ai/api/v1/models)
+    from pathlib import Path
+    from voicebot.catalog import load_catalog
+    e = {x.slug: x for x in load_catalog(Path(__file__).parents[1] / "voicebot" / "catalog.toml")}
+    assert {s: (e[s].kind, e[s].engine, e[s].model) for s in ("gpt-oss-120b", "nemotron-3-5-lightning", "deepseek-v4-1-flash-1017")} == {
+        "gpt-oss-120b": ("llm", "openrouter", "openai/gpt-oss-120b"),
+        "nemotron-3-5-lightning": ("llm", "openrouter", "nvidia/nemotron-3.5-lightning"),
+        "deepseek-v4-1-flash-1017": ("llm", "openrouter", "deepseek/deepseek-v4.1-flash-1017")}
