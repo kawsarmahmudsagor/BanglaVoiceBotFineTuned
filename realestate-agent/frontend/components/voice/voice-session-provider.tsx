@@ -56,6 +56,9 @@ export interface VoiceSessionValue {
   transcript: TranscriptItem[];
   micOn: boolean;
   setMic(on: boolean): void;
+  /** Whether the agent's voice plays on the speakers; each call starts with it on. */
+  speakerOn: boolean;
+  setSpeaker(on: boolean): void;
   sendText(text: string): void;
   start(opts: StartOptions): Promise<void>;
   hangUp(): void;
@@ -95,6 +98,7 @@ async function fetchTicket(opts: StartOptions): Promise<string> {
 export function VoiceSessionProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const [levels, setLevels] = useState({ mic: 0, agent: 0 });
+  const [speakerOn, setSpeakerOn] = useState(true);
   const socket = useRef<VoiceSocket | null>(null);
   const player = useRef<Playback | null>(null);
   const mic = useRef<Mic | null>(null);
@@ -150,6 +154,14 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
     }
     return player.current;
   }, []);
+
+  const setSpeaker = useCallback(
+    (on: boolean) => {
+      setSpeakerOn(on);
+      speaker().setMuted(!on);
+    },
+    [speaker]
+  );
 
   const startCaptureNow = useCallback(async () => {
     const s = socket.current;
@@ -242,6 +254,7 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
       const gen = startGen.current;
       teardown();
       dispatch({ kind: 'connecting' });
+      setSpeakerOn(true); // the new call's speaker is a new, unmuted Playback
       try {
         const ticket = await fetchTicket(opts);
         if (startGen.current !== gen) return; // hung up while the ticket was on its way
@@ -306,6 +319,8 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
       transcript: state.transcript,
       micOn: state.micOn,
       error: state.error,
+      speakerOn,
+      setSpeaker,
       setMic,
       sendText,
       start,
@@ -314,7 +329,7 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
       send,
       subscribe,
     }),
-    [state, levels, setMic, sendText, start, hangUp, send, subscribe]
+    [state, levels, speakerOn, setSpeaker, setMic, sendText, start, hangUp, send, subscribe]
   );
 
   return <VoiceSessionContext.Provider value={value}>{children}</VoiceSessionContext.Provider>;

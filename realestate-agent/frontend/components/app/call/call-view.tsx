@@ -48,7 +48,8 @@ export function CallView({
   className,
   ...props
 }: React.ComponentProps<'section'> & CallViewProps) {
-  const { connection, agentState, transcript, micOn, levels, hangUp } = useVoiceSession();
+  const { connection, agentState, transcript, micOn, speakerOn, levels, hangUp } =
+    useVoiceSession();
   // The agent ends the call after its goodbye, the way the End call button does.
   useEndCall(() => hangUp());
 
@@ -136,6 +137,7 @@ export function CallView({
                 <p role="status" aria-live="polite" className="text-muted-foreground mt-1 text-sm">
                   {statusLabel(connection, agentState)}
                   {notice && <span className="text-brass block text-xs">{notice}</span>}
+                  {!speakerOn && <span className="text-brass block text-xs">Speaker off</span>}
                 </p>
               </div>
               <CallWaveform

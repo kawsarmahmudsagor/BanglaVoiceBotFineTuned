@@ -30,6 +30,24 @@ describe('retryUntilSlot', () => {
     expect(start).toHaveBeenCalledTimes(13);
   });
 
+  it('counts the time a slow try takes: 60 s of wall clock, not 60 s of waiting', async () => {
+    // Every try takes 4 s, so the 5 s waits shrink to fit and the window still ends at 60 s.
+    const began = Date.now();
+    const start = vi.fn(async (): Promise<SlotAttempt> => {
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      return 'busy';
+    });
+    const outcome = retryUntilSlot(start, OPTIONS).then((result) => ({
+      result,
+      elapsed: Date.now() - began,
+    }));
+    await vi.advanceTimersByTimeAsync(70_000);
+    const { result, elapsed } = await outcome;
+    expect(result).toBe('missed');
+    expect(elapsed).toBeLessThanOrEqual(64_000);
+    expect(start.mock.calls.length).toBeLessThan(13);
+  });
+
   it('stops without a verdict when aborted', async () => {
     const abort = new AbortController();
     const start = vi.fn(async (): Promise<SlotAttempt> => 'busy');

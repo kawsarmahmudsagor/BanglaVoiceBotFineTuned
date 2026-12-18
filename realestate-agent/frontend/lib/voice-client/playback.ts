@@ -19,6 +19,7 @@ export class Playback {
   private player: Player | null = null;
   private rate: number | null = null;
   private announced: OutputFormat | null = null;
+  private muted = false;
 
   constructor(private readonly create: PlayerFactory) {}
 
@@ -40,6 +41,12 @@ export class Playback {
     this.player?.resume();
   }
 
+  /** Mutes or restores the speakers; it holds across the player swap a config event may cause. */
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.player?.setMuted(muted);
+  }
+
   level(): number {
     return this.player?.level() ?? 0;
   }
@@ -55,6 +62,7 @@ export class Playback {
     this.player?.close();
     this.rate = format.sample_rate;
     this.player = this.create(format);
+    this.player.setMuted(this.muted);
     return this.player;
   }
 }

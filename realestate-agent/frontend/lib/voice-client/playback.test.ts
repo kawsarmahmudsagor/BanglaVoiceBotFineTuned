@@ -15,6 +15,7 @@ function setup() {
       close: vi.fn(),
       resume: vi.fn(),
       level: () => 0.5,
+      setMuted: vi.fn(),
     };
     made.push({ format, player });
     return player;
@@ -65,5 +66,23 @@ describe('Playback', () => {
     playback.close();
     playback.push(frame);
     expect(made.map((m) => m.format.sample_rate)).toEqual([32000, 24000]);
+  });
+
+  it('mutes the current speaker and keeps it muted across a player swap', () => {
+    const { playback, made } = setup();
+    playback.push(frame);
+    playback.setMuted(true);
+    expect(made[0].player.setMuted).toHaveBeenLastCalledWith(true);
+    playback.announce(fmt(32000));
+    expect(made).toHaveLength(2);
+    expect(made[1].player.setMuted).toHaveBeenCalledWith(true);
+    playback.setMuted(false);
+    expect(made[1].player.setMuted).toHaveBeenLastCalledWith(false);
+  });
+
+  it('starts unmuted', () => {
+    const { playback, made } = setup();
+    playback.push(frame);
+    expect(made[0].player.setMuted).toHaveBeenCalledWith(false);
   });
 });

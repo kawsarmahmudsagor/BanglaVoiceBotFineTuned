@@ -8,6 +8,7 @@ import { motion } from 'motion/react';
 import { CallView } from '@/components/app/call/call-view';
 import { VOICE_DOWN_TEXT } from '@/components/app/call/status';
 import { VoiceSessionProvider, useVoiceSession } from '@/components/voice/voice-session-provider';
+import { useAgentErrors } from '@/hooks/useAgentErrors';
 import { useRingtone } from '@/hooks/useRingtone';
 import { type CallDeclineReason, type Client, type IncomingCall, api } from '@/lib/api-client';
 import { type SlotAttempt, retryUntilSlot } from '@/lib/incoming-retry';
@@ -68,6 +69,9 @@ function IncomingCallScreen() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const session = useVoiceSession();
+  // A reply the agent could not produce, a refused mic: toasted here too. A busy line is retried
+  // quietly and a failed start has its own message below, so no connection notices.
+  useAgentErrors({ connectionNotices: false });
   // The latest session value, for the answer flow that outlives the render it started in.
   const sessionRef = useRef(session);
   sessionRef.current = session;

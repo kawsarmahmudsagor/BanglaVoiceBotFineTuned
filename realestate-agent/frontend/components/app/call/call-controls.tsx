@@ -1,6 +1,6 @@
 'use client';
 
-import { MicIcon, MicOffIcon, PhoneOffIcon } from 'lucide-react';
+import { MicIcon, MicOffIcon, PhoneOffIcon, Volume2Icon, VolumeXIcon } from 'lucide-react';
 import { useVoiceSession } from '@/components/voice/voice-session-provider';
 import { cn } from '@/lib/shadcn/utils';
 
@@ -8,7 +8,7 @@ const ROUND =
   'grid shrink-0 place-items-center rounded-full outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/60 disabled:opacity-50';
 const QUIET =
   'size-12 @5xl:size-14 border border-white/10 bg-white/[0.06] text-foreground backdrop-blur-md hover:bg-white/[0.12]';
-// A switched-off mic reads as "on" visually: a filled light button.
+// A switched-off mic or speaker reads as "on" visually: a filled light button.
 const QUIET_OFF = 'border-transparent bg-foreground text-background hover:bg-foreground/85';
 
 interface CallControlsProps {
@@ -16,10 +16,11 @@ interface CallControlsProps {
   className?: string;
 }
 
-/** Mic and End call: the call's buttons. */
+/** Mic, End call and Speaker: the call's three buttons. */
 export function CallControls({ onEndCall, className }: CallControlsProps) {
-  const { micOn, setMic } = useVoiceSession();
+  const { micOn, setMic, speakerOn, setSpeaker } = useVoiceSession();
   const micOff = !micOn;
+  const speakerOff = !speakerOn;
 
   return (
     <div className={cn('flex items-center gap-3 @5xl:gap-8', className)}>
@@ -49,6 +50,21 @@ export function CallControls({ onEndCall, className }: CallControlsProps) {
         )}
       >
         <PhoneOffIcon aria-hidden="true" className="size-7" />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setSpeaker(speakerOff)}
+        aria-label="Mute speaker"
+        aria-pressed={speakerOff}
+        title={speakerOff ? 'Turn speaker on' : 'Turn speaker off'}
+        className={cn(ROUND, QUIET, speakerOff && QUIET_OFF)}
+      >
+        {speakerOff ? (
+          <VolumeXIcon aria-hidden="true" className="size-6" />
+        ) : (
+          <Volume2Icon aria-hidden="true" className="size-6" />
+        )}
       </button>
     </div>
   );

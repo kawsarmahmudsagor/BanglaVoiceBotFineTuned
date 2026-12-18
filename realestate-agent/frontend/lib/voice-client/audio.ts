@@ -86,6 +86,8 @@ export interface Player {
   resume(): void;
   /** The reply's current level, 0-1. */
   level(): number;
+  /** Silences (or restores) the speakers; the reply keeps playing and its level still reads. */
+  setMuted(muted: boolean): void;
 }
 
 /** Streams server TTS PCM (s16le at format.sample_rate) to the speakers. */
@@ -96,6 +98,9 @@ export function createPlayer(format: OutputFormat, onStarted: () => void): Playe
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 512;
   const levelBuf = new Float32Array(analyser.fftSize);
+  // The speaker switch: the analyser taps the node before it, so levels keep reading while muted.
+  const gain = ctx.createGain();
+  gain.connect(ctx.destination);
   const url = workletUrl(PLAYER_WORKLET_SOURCE);
 
   const post = (m: Float32Array) => node!.port.postMessage(m, [m.buffer]);
@@ -110,7 +115,7 @@ export function createPlayer(format: OutputFormat, onStarted: () => void): Playe
       node.port.onmessage = (e: MessageEvent) => {
         if (e.data === 'started') onStarted();
       };
-      node.connect(ctx.destination);
+      node.connect(gain);
       node.connect(analyser);
       pending.splice(0).forEach(post);
     })
@@ -135,6 +140,9 @@ export function createPlayer(format: OutputFormat, onStarted: () => void): Playe
     },
     level() {
       return node ? analyserLevel(analyser, levelBuf) : 0;
+    },
+    setMuted(muted) {
+      gain.gain.value = muted ? 0 : 1;
     },
   };
 }

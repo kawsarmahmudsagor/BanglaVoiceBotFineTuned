@@ -6,6 +6,8 @@ export interface RetryOptions {
   everyMs: number;
   /** How long a busy line is retried before the call counts as missed. */
   maxMs: number;
+  /** The clock the window is measured on; Date.now by default. */
+  now?: () => number;
   /** Aborting stops the retrying; the result then rejects with an Error('aborted'). */
   signal?: AbortSignal;
 }
@@ -28,18 +30,19 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 
 /**
  * Starts a call on the voice service, trying again while every slot is busy: the first try, then
- * one every `everyMs` until `maxMs` of waiting is up ("missed"). A start that throws (the service
+ * one every `everyMs` until `maxMs` of wall-clock time since the first try is up ("missed"); a slow
+ * try shortens the wait after it, so the window never stretches. A start that throws (the service
  * is down, the ticket was refused) is not a busy line and is not retried.
  */
 export async function retryUntilSlot(
   start: () => Promise<SlotAttempt>,
-  { everyMs, maxMs, signal }: RetryOptions
+  { everyMs, maxMs, signal, now = Date.now }: RetryOptions
 ): Promise<'connected' | 'missed'> {
-  let waited = 0;
+  const began = now();
   for (;;) {
     if ((await start()) === 'connected') return 'connected';
-    if (waited >= maxMs) return 'missed';
-    await wait(everyMs, signal);
-    waited += everyMs;
+    const left = maxMs - (now() - began);
+    if (left <= 0) return 'missed';
+    await wait(Math.min(everyMs, left), signal);
   }
 }

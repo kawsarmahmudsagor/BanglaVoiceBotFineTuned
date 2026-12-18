@@ -18,6 +18,8 @@ function fakeSession() {
     connection: 'connected',
     transcript: [],
     micOn: true,
+    speakerOn: true,
+    setSpeaker: () => {},
     levels: { mic: 0, agent: 0 },
     error: null,
     setMic: () => {},

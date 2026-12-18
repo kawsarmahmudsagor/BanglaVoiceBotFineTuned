@@ -28,9 +28,10 @@ function toastAlert(toast: ToastProps) {
 /**
  * Tells the visitor when something goes wrong: a call that could not start (busy line, voice service
  * down), a reply the agent could not produce (the call stays up) and a refused microphone. Needs a
- * VoiceSessionProvider above it.
+ * VoiceSessionProvider above it. `connectionNotices: false` leaves a busy line / down service to
+ * the caller (the incoming-call page retries a busy line quietly and shows its own failure).
  */
-export function useAgentErrors() {
+export function useAgentErrors({ connectionNotices = true }: { connectionNotices?: boolean } = {}) {
   const { subscribe, connection, error } = useVoiceSession();
 
   // A failed tts/llm turn is only a hiccup; any other server error shows its own message. A busy
@@ -47,8 +48,8 @@ export function useAgentErrors() {
 
   useEffect(() => {
     const notice = callNotice(connection);
-    if (notice) toastAlert({ title: notice });
-  }, [connection]);
+    if (connectionNotices && notice) toastAlert({ title: notice });
+  }, [connection, connectionNotices]);
 
   // The session's own notice for a refused or missing mic (its text starts with "Microphone"):
   // typing still works.
