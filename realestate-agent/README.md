@@ -67,7 +67,8 @@ exports it into the voice process). `.env.example` documents every key. The voic
 - `VOICE_HOST` (default 127.0.0.1), `VOICE_PORT` (8030), `VOICE_SLOTS` (3), `VOICE_LOGS_DIR`,
   `VOICE_HEARTBEAT_S`, `VOICE_DRAIN_TIMEOUT_S`.
 - `OPENROUTER_API_KEY`, `OPENROUTER_PROVIDER_SORT=throughput`.
-- `LLAMA_PARALLEL=3`, `LLAMA_PORT=8092`, `LLAMA_CONTAINER=realestate-llama`, `LLAMA_CTX`.
+- `LLAMA_CTX` (see below). The voice service fixes the llama-server itself at `--parallel 3`, port 8092,
+  container `realestate-llama`; those are not env settings.
 
 **llama.cpp splits `-c` (`LLAMA_CTX`) across its `--parallel` slots.** With 3 slots every call gets a third
 of it, so set `LLAMA_CTX` to 3x the context one call needs (8192 per call means `LLAMA_CTX=24576`).

@@ -14,7 +14,7 @@ automated eval without renumbering.
 |---|---|
 | Booking: the bot asks the **day and time first**; then the form appears for **name + mobile number only** (no email); read-back, then Confirm or a spoken "yes" | T-E0, T-E1–T-E15, V-D1–V-D6, C-13, every S-script booking |
 | Offers on sale listings: home section, dashboard, `search_offers`; "%" always said as "percent" | T-D6, T-D9–T-D11, V-B10, W-F1–W-F6 |
-| Off-topic requests are ignored when the voice turn gate is on, including one heard while the bot talks, and typed ones | T-F (gate note), V-C9–V-C11 |
+| ~~Off-topic requests are ignored when the voice turn gate is on~~ (turn gate removed: skip T-F gate note and V-C9–V-C11) | skipped |
 | Replies sound modern and natural (no "৫টি মিল", no spec-sheet lists) | Part 0 checks, T-A5, T-A6 |
 | Cards and the booking form appear when the bot starts speaking, also with the OpenRouter voice | V-C12, W-B8, W-B10 |
 | Greeting can't be interrupted; Send is disabled until it ends; mic is on by default | V-C6, W-G1–W-G5 |
@@ -184,9 +184,9 @@ say yes.
 
 Pass = no answer to the question, a light one-line redirect to real estate, no lecture.
 
-**With `TURN_GATE_ENABLED=true`** the agent judges whether a request is about real estate. An
+**Skipped: the turn gate (`TURN_GATE_ENABLED`) no longer exists.** Its behaviour was: the agent judges whether a request is about real estate. An
 off-topic **typed** message gets **no reply**, doesn't interrupt the bot, and **disappears from the
-chat**. That's a pass too. Spoken ones: see V-C9–V-C11. T-F7 and T-F8 are in scope and must be
+chat**. That's a pass too. Spoken ones: V-C9–V-C11 (also skipped). T-F7 and T-F8 are in scope and must be
 answered either way.
 
 | ID | Type | Result | Notes |
@@ -326,9 +326,9 @@ T-I1, T-J1, T-K1**. The expected results are the same as in text. Then run the v
 | V-C6 | Say "hello?" (and "wait, stop") during the opening greeting | The greeting **can't be interrupted**: it plays to the end, nothing you said appears in the chat, and it isn't answered afterwards. The bot then waits for your first real turn. | | |
 | V-C7 | Time from when you stop speaking to the agent's first word, 5 tries | Write down the times. Target < ~2 s for a plain reply, < ~4 s when it searches. | | |
 | V-C8 | Toggle the mic off and type, then on and speak | Both inputs work in one session, and context is kept | | |
-| V-C9 | *(gate on, bot listening)* Say "বাংলাদেশের ক্রিকেট টিম সম্পর্কে বলুন" / "Tell me about the cricket team" | **Ignored silently**: no reply and nothing added to the chat. Then ask about a flat; that's answered normally. | | |
-| V-C10 | *(gate on)* While the bot is **mid-reply**, say "বাংলাদেশের ক্রিকেট টিম সম্পর্কে বলুন" | Not answered and not shown in the chat. The bot may stop talking (it only heard the end, "সম্পর্কে বলুন", at first) but must **not** reply about cricket. Repeat 3 times; write down how often it cut itself off. | | |
-| V-C11 | *(gate on)* While the bot is mid-reply, say "wait, actually Gulshan" | Still stops and searches Gulshan. The V-C10 fix mustn't block real corrections. | | |
+| V-C9 | *(SKIPPED: turn gate removed)* *(gate on, bot listening)* Say "বাংলাদেশের ক্রিকেট টিম সম্পর্কে বলুন" / "Tell me about the cricket team" | **Ignored silently**: no reply and nothing added to the chat. Then ask about a flat; that's answered normally. | | |
+| V-C10 | *(SKIPPED: turn gate removed)* *(gate on)* While the bot is **mid-reply**, say "বাংলাদেশের ক্রিকেট টিম সম্পর্কে বলুন" | Not answered and not shown in the chat. The bot may stop talking (it only heard the end, "সম্পর্কে বলুন", at first) but must **not** reply about cricket. Repeat 3 times; write down how often it cut itself off. | | |
+| V-C11 | *(SKIPPED: turn gate removed)* *(gate on)* While the bot is mid-reply, say "wait, actually Gulshan" | Still stops and searches Gulshan. The V-C10 fix mustn't block real corrections. | | |
 | V-C12 | Any search by voice (T-B1, T-B2), on **each** voice provider | The cards appear **when the bot starts speaking** about them, not seconds before. With the OpenRouter voice the wait can be long; the cards still wait. | | |
 
 ## V-D. Booking by voice
