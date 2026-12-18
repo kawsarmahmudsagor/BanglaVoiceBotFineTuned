@@ -15,6 +15,7 @@ from app.api import (
     routes_public_conversations,
     routes_rag,
     routes_schedule,
+    routes_voice,
 )
 from app.config import get_settings
 
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(routes_public.router)
     app.include_router(routes_public_conversations.router)
     app.include_router(routes_rag.router)
+    app.include_router(routes_voice.router)
 
     @app.get("/health")
     def health() -> dict:

@@ -1,20 +1,13 @@
 import enum
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, Enum, Float, Integer, String, Text
+from sqlalchemy import Boolean, Float, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import TimestampedBase
 
 if TYPE_CHECKING:
     from app.models.rag import RagSource
-
-
-class SttTtsProvider(str, enum.Enum):
-    elevenlabs = "elevenlabs"
-    # ElevenLabs models served through OpenRouter (retired).
-    openrouter = "openrouter"
-    deepgram = "deepgram"
 
 
 class EmbeddingMigrationStatus(str, enum.Enum):
@@ -57,38 +50,25 @@ class AgentConfig(TimestampedBase):
     greeting_followup: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # LLM
-    llm_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     llm_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     temperature: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # OpenRouter only; NULL = LLM_REASONING_EFFORT.
     reasoning_effort: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    # Fernet token (app.services.secrets) for llm_provider's API key. Never
+    # Fernet token (app.services.secrets) for the OpenRouter API key. Never
     # returned by the API -- only has_api_key.
     api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # Voice. The Postgres type is the one runtime_settings created.
-    stt_tts_provider: Mapped[SttTtsProvider | None] = mapped_column(
-        Enum(SttTtsProvider, name="stt_tts_provider"), nullable=True
-    )
-    deepgram_tts_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    elevenlabs_voice_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    # Model id in the chosen provider's format (eleven_v4_turbo directly,
-    # elevenlabs/eleven-v4-turbo via OpenRouter), so it resets when that changes.
-    elevenlabs_tts_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    elevenlabs_stt_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    elevenlabs_stt_language: Mapped[str | None] = mapped_column(
-        String(20), default="bn", server_default="bn", nullable=True
-    )
-
-    # Quick replies (app.agent.quick_reply): the master switch and its two parts.
-    quick_reply_enabled: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="false"
-    )
-    quick_fast_answer: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
-    quick_filler: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
-    # One of app.agent.quick_models.QUICK_REPLY_MODELS; NULL = QUICK_REPLY_MODEL.
-    quick_reply_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Voice models, slugs from the voice service catalog. NULL = the voice service's
+    # .env default (STT_FINAL, TTS_MODEL, TTS_REF, ...).
+    stt_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    tts_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Reference voice clip of tts_model.
+    tts_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    tts_fast: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    tts_nfe_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Voices whose স is respelled শ for the TTS.
+    tts_sh_voices: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Knowledge base (RAG)
     rag_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

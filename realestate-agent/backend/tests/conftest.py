@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_admin, get_optional_admin
 from app.main import app
 
 
@@ -9,14 +9,17 @@ from app.main import app
 def api():
     """Client with admin auth overridden."""
     app.dependency_overrides[get_current_admin] = lambda: "pytest"
+    app.dependency_overrides[get_optional_admin] = lambda: "pytest"
     yield TestClient(app)
     app.dependency_overrides.pop(get_current_admin, None)
+    app.dependency_overrides.pop(get_optional_admin, None)
 
 
 @pytest.fixture
 def anon_api():
     """Client with no session cookie and no auth override, for 401 checks."""
     app.dependency_overrides.pop(get_current_admin, None)
+    app.dependency_overrides.pop(get_optional_admin, None)
     return TestClient(app)
 
 

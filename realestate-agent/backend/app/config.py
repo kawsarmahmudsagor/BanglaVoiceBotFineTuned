@@ -17,20 +17,8 @@ class Settings(BaseSettings):
     # Postgres
     database_url: str = "postgresql+psycopg://realestate:realestate@localhost:5432/realestate"
 
-    # Language the agent opens in (the voice service reads it through the prompt).
-    default_language: str = "bn"
-
-    # LLM provider -- selects which LLM the voice service wires up. Both
-    # providers' credentials/models below stay configured side by side.
-    llm_provider: Literal["gemini", "openrouter"] = "openrouter"
-
-    # Gemini
-    google_api_key: str = ""
-    gemini_model: str = "gemini-3.1-flash-lite"
-
     # OpenRouter (OpenAI-compatible API)
     openrouter_api_key: str = ""
-    openrouter_model: str = "openai/gpt-6-luna"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     # Reasoning effort sent to OpenRouter models (its unified `reasoning.effort`).
     # A voice agent has no use for long hidden reasoning: every reasoning token
@@ -76,6 +64,11 @@ class Settings(BaseSettings):
     chroma_host: str = "localhost"
     chroma_port: int = 8001
     upload_dir: str = ""
+
+    # Voice service: its /internal/* API (localhost only) and the shared token the backend
+    # sends in X-Internal-Token.
+    voice_internal_url: str = "http://127.0.0.1:8030"
+    internal_token: str = ""
 
     # CORS
     backend_cors_origins: str = "http://localhost:3000"

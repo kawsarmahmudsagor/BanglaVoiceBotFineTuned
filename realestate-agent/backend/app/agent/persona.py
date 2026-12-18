@@ -1,10 +1,9 @@
 from datetime import datetime
 
 from app.agent import client_history
-from app.agent.prompt_defaults import KNOWLEDGE_SCOPE_DEFAULT, KNOWLEDGE_SCOPE_RAG, language_name
+from app.agent.prompt_defaults import KNOWLEDGE_SCOPE_DEFAULT, KNOWLEDGE_SCOPE_RAG
 from app.agent.tools._datetime import agency_tz, spoken_local, viewing_hours_text
 from app.agent.userdata import Channel, SessionUserdata
-from app.config import get_settings
 from app.models.client import RentOrBuy
 from app.services import agent_config_service
 from app.services.agent_config_service import ResolvedAgentConfig, render_template
@@ -141,16 +140,6 @@ this viewing and asking whether it's a good time to talk.
 """
 
 
-_PHONE_CALL_NOTE = """\
-PHONE CALL: the customer has no screen — never mention cards, a screen or a list. Describe at
-most two or three listings aloud, briefly (area, price, bedrooms), and offer more. Keep every
-turn short.
-Booking a viewing works the same way, by voice only: {phone_instruction}
-When the conversation is over ({end_reasons}), call end_call on its own, with no goodbye
-first: it then asks you for the goodbye, and the call ends once you've said it. Never leave the
-line open.
-"""
-
 # Browser sessions: the marker app.agent.listing_focus strips from the reply and
 # turns into that listing's card on screen. A fixed first position is easier for
 # the model to keep to than "somewhere in the reply".
@@ -163,7 +152,7 @@ sees it, and their screen switches to that one listing's card. Never mention the
 out when the reply covers several listings, presents new search results, or isn't about a
 listing. Examples:
 - Customer: "দ্বিতীয়টার কথা বলেন" → "[show:2] উত্তরা সেক্টর ৪-এর ফ্ল্যাটটি ২২,০০০ টাকা..."
-- Customer: "Tell me more about the Gulshan one" → "[show:3] The Gulshan flat has a lake view..."
+- Customer: "গুলশানেরটার কথা বলেন" → "[show:3] গুলশানের ফ্ল্যাটটায় লেকের ভিউ আছে..."
 - Customer: "ওই ১৮ হাজারেরটা কীভাবে দেখতে আসতে পারি?" → "[show:1] আমাদের লাইভ ভিউয়িং-এর ব্যবস্থা আছে, আপনি সরাসরি লোকেশনে এসে দেখতে পারবেন। আপনার জন্য কি একটি লাইভ ভিউয়িং বুক করবো?"
 - Customer: "ওই ১৮ হাজারেরটা দেখতে চাই" / "হ্যাঁ দেখতে চাই" → "[show:1] ঠিক আছে, আমি আপনার জন্য একটি লাইভ ভিউয়িং বুক করবো।..."
 - Customer: "কোনগুলো সবচেয়ে সস্তা?" (several listings) → no marker.
@@ -177,39 +166,10 @@ _BROWSER_END_NOTE = """ENDING THE CALL:
 1. When the customer seems to be wrapping up (e.g. thanks for the help, thank you, that's all for now, no more help needed, ঠিক আছে ধন্যবাদ, আর কিছু লাগবে না): ask whether they need anything else (e.g. "আর কোনো বিষয়ে সাহায্য লাগবে?").
 2. When the customer says NO (e.g. "No", "No.", "না", "না লাগবে না", "না দরকার নেই", "nothing else", "nope"), or says goodbye outright (e.g. "bye", "আল্লাহ হাফেজ", "আসি তাহলে", "goodbye"):
    - DO NOT ask again if they need anything else!
-   - Say goodbye warmly in one or two short sentences fitting what happened (e.g. "ধন্যবাদ, ভালো থাকবেন! প্রয়োজনে আবারও যোগাযোগ করবেন।" or "Thank you, have a great day!"), in the language of their latest message.
+   - Say goodbye warmly in one or two short sentences fitting what happened (e.g. "ধন্যবাদ, ভালো থাকবেন! প্রয়োজনে আবারও যোগাযোগ করবেন।"), in Bangla.
    - CALL end_call in that same reply, right after the goodbye. The call ends once the goodbye has played.
    - If a thanks comes with a question, or they clearly want to go on, carry on and don't end the call.
 """
-
-# Only a cold call can schedule a callback (schedule_followup), so an inbound
-# caller who wants to talk later is told to ring back instead.
-_END_REASONS_OUTBOUND = (
-    "they've booked, moved their viewing and need nothing else, asked to be called "
-    "later, aren't interested, "
-    "or stay abusive after a warning"
-)
-_END_REASONS_INBOUND = (
-    "they've booked, said they'll call back later, aren't interested, "
-    "or stay abusive after a warning"
-)
-
-
-def _phone_booking_instruction(client) -> str:
-    # A number heard over a phone line is easily misheard, and a wrong one books
-    # the viewing under a different (or a new) client.
-    phone = getattr(client, "phone", None)
-    if phone:
-        return (
-            f"the number on file is {phone} and is already on the form. Read it back "
-            "and ask whether to use it; if they give another, pass it as phone, then read it "
-            "back digit by digit."
-        )
-    return (
-        "ask for their mobile number, read it back digit by digit to confirm, then pass it as "
-        "phone."
-    )
-
 
 def _client_criteria_summary(client) -> str | None:
     parts = []
@@ -259,7 +219,6 @@ def build_system_prompt(
             "current_date": current_date,
             "timezone": tz.key,
             "knowledge_scope": knowledge_scope,
-            "default_language": language_name(get_settings().default_language),
         },
     )
     if knowledge_scope not in identity:
@@ -273,9 +232,7 @@ def build_system_prompt(
             "number into the form on screen and press Confirm)"
         ),
     )
-    cold_call = False
     if userdata.channel.is_outbound and userdata.client is not None:
-        cold_call = True
         viewing = userdata.upcoming_viewing
         opening = _COLD_CALL_OPENING if viewing is None else _FOLLOWUP_CALL_OPENING
         criteria = _client_criteria_summary(userdata.client)

@@ -19,7 +19,7 @@ from app.services.secrets import decrypt_secret
 
 logger = logging.getLogger("agent_config")
 
-LLM_PROVIDERS = ("openrouter", "gemini")
+_RETIRED_LANGUAGE_PLACEHOLDER = "{default_language}"
 
 
 class TemplateError(ValueError):
@@ -59,6 +59,8 @@ def render_template(field: str, template: str | None, values: dict[str, str]) ->
     an error) when the stored text is invalid -- a bad row must never break a call."""
     default = DEFAULTS[field]
     if template is not None:
+        # Templates saved before the language setting went away may still hold it.
+        template = template.replace(_RETIRED_LANGUAGE_PLACEHOLDER, "Bangla")
         try:
             validate_template(template, PLACEHOLDERS[field])
             return template.format(**values)
@@ -75,11 +77,11 @@ class ResolvedAgentConfig:
     prompt_identity_rules: str | None
     greeting_inbound: str | None
     greeting_coldcall: str | None
-    llm_provider: str
-    llm_model: str
+    # Voice catalog slug; None = the voice service's default LLM.
+    llm_model: str | None
     temperature: float | None
     max_output_tokens: int | None
-    # Decrypted dashboard key, else the provider's env key.
+    # Decrypted dashboard OpenRouter key, else OPENROUTER_API_KEY.
     api_key: str
     rag_enabled: bool = False
     rag_top_k: int = 5
@@ -95,16 +97,13 @@ class ResolvedAgentConfig:
     agency_address: str = ""
     # Raw template like the greetings above: a call to a lead with a booked viewing.
     greeting_followup: str | None = None
-
-
-def default_model(provider: str, settings: Settings | None = None) -> str:
-    settings = settings or get_settings()
-    return settings.openrouter_model if provider == "openrouter" else settings.gemini_model
-
-
-def env_api_key(provider: str, settings: Settings | None = None) -> str:
-    settings = settings or get_settings()
-    return settings.openrouter_api_key if provider == "openrouter" else settings.google_api_key
+    # Voice settings; None = the voice service's .env default.
+    stt_model: str | None = None
+    tts_model: str | None = None
+    tts_ref: str | None = None
+    tts_fast: bool | None = None
+    tts_nfe_step: int | None = None
+    tts_sh_voices: str | None = None
 
 
 def resolve(row: AgentConfig | None, settings: Settings | None = None) -> ResolvedAgentConfig:
@@ -112,15 +111,14 @@ def resolve(row: AgentConfig | None, settings: Settings | None = None) -> Resolv
     if row is None:
         row = AgentConfig()
 
-    provider = row.llm_provider if row.llm_provider in LLM_PROVIDERS else settings.llm_provider
-    api_key = env_api_key(provider, settings)
+    api_key = settings.openrouter_api_key
     if row.api_key_encrypted:
         decrypted = decrypt_secret(row.api_key_encrypted)
         if decrypted:
             api_key = decrypted
         else:
             logger.warning(
-                "could not decrypt the saved LLM API key (SETTINGS_ENCRYPTION_KEY unset or "
+                "could not decrypt the saved OpenRouter API key (SETTINGS_ENCRYPTION_KEY unset or "
                 "changed?), falling back to the env key"
             )
 
@@ -131,8 +129,7 @@ def resolve(row: AgentConfig | None, settings: Settings | None = None) -> Resolv
         greeting_inbound=row.greeting_inbound,
         greeting_coldcall=row.greeting_coldcall,
         greeting_followup=row.greeting_followup,
-        llm_provider=provider,
-        llm_model=row.llm_model or default_model(provider, settings),
+        llm_model=row.llm_model,
         temperature=row.temperature,
         max_output_tokens=row.max_output_tokens,
         api_key=api_key,
@@ -148,17 +145,21 @@ def resolve(row: AgentConfig | None, settings: Settings | None = None) -> Resolv
         reasoning_effort=row.reasoning_effort or settings.llm_reasoning_effort,
         agency_phone=row.agency_phone or settings.agency_phone,
         agency_address=row.agency_address or settings.agency_address,
+        stt_model=row.stt_model,
+        tts_model=row.tts_model,
+        tts_ref=row.tts_ref,
+        tts_fast=row.tts_fast,
+        tts_nfe_step=row.tts_nfe_step,
+        tts_sh_voices=row.tts_sh_voices,
     )
 
 
 def embedding_api_key(config: ResolvedAgentConfig, settings: Settings | None = None) -> str:
-    """The OpenRouter key embeddings use: the dashboard-saved key when the LLM
-    provider is OpenRouter (resolve() already falls back to the env key there),
-    otherwise OPENROUTER_API_KEY. Empty = embeddings can't run."""
+    """The OpenRouter key embeddings use: the dashboard-saved key, else
+    OPENROUTER_API_KEY (resolve() already falls back to it). Empty = embeddings
+    can't run."""
     settings = settings or get_settings()
-    if config.llm_provider == "openrouter" and config.api_key:
-        return config.api_key
-    return settings.openrouter_api_key
+    return config.api_key or settings.openrouter_api_key
 
 
 def chunking_changed(row: AgentConfig, values: dict) -> bool:

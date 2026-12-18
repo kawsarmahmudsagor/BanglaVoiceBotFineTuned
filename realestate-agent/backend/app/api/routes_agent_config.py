@@ -1,9 +1,11 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agent.prompt_defaults import DEFAULTS, PLACEHOLDERS
-from app.api.deps import get_current_admin, get_db
+from app.api.deps import get_current_admin, get_db, get_voice_internal
 from app.config import get_settings
 from app.models.agent_config import AgentConfig
 from app.models.rag import RagSource
@@ -18,6 +20,9 @@ from app.schemas.rag import MigrateEmbeddingRequest
 from app.services import agent_config_service, rag_service
 from app.services.agent_config_service import TemplateError, validate_template
 from app.services.secrets import EncryptionKeyMissing, encrypt_secret, encryption_available
+from app.services.voice_internal import VoiceInternal, VoiceUnavailable
+
+logger = logging.getLogger("agent_config")
 
 router = APIRouter(
     prefix="/api/agent-config",
@@ -36,34 +41,14 @@ _NOT_NULLABLE = {
 }
 
 # Suggestions only -- the dashboard also accepts any model id typed in.
-_OPENROUTER_MODELS = [
-    ("openai/gpt-6-luna", "OpenAI GPT-6 Luna"),
-    ("openai/gpt-5.6-luna", "OpenAI GPT-5.6 Luna"),
-    ("openai/gpt-5.6-terra", "OpenAI GPT-5.6 Terra"),
-    ("openai/gpt-5.4-nano", "OpenAI GPT-5.4 Nano"),
-    ("google/gemini-3.5-flash", "Google Gemini 3.5 Flash"),
-    ("google/gemini-3.5-flash-lite", "Google Gemini 3.5 Flash Lite"),
-    ("google/gemini-3.1-flash-lite", "Google Gemini 3.1 Flash Lite"),
-    ("openai/gpt-oss-120b", "OpenAI gpt-oss-120b"),
-    ("x-ai/grok-4.7", "xAI Grok 4.7"),
-    ("anthropic/claude-haiku-4.5", "Anthropic Claude Haiku 4.5"),
-]
-_GEMINI_MODELS = [
-    ("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite"),
-    ("gemini-3.6-flash", "Gemini 3.6 Flash (low free-tier daily limit)"),
-]
 _EMBEDDING_MODELS = [
     ("google/gemini-embedding-2", "Google Gemini Embedding 2"),
     ("openai/text-embedding-3-large", "OpenAI text-embedding-3-large"),
 ]
 
 
-def _options(pairs: list[tuple[str, str]], extra: str | None = None, label: str = "") -> list[ModelOption]:
-    """Adds `extra` (an env default) to the front if the curated list lacks it."""
-    options = [ModelOption(id=model_id, label=model_label) for model_id, model_label in pairs]
-    if extra and all(option.id != extra for option in options):
-        options.insert(0, ModelOption(id=extra, label=label or extra))
-    return options
+def _options(pairs: list[tuple[str, str]]) -> list[ModelOption]:
+    return [ModelOption(id=model_id, label=model_label) for model_id, model_label in pairs]
 
 
 def _to_out(row: AgentConfig) -> AgentConfigOut:
@@ -81,7 +66,6 @@ def _to_out(row: AgentConfig) -> AgentConfigOut:
         greeting_coldcall_is_default=row.greeting_coldcall is None,
         greeting_followup=row.greeting_followup or DEFAULTS["greeting_followup"],
         greeting_followup_is_default=row.greeting_followup is None,
-        llm_provider=resolved.llm_provider,
         llm_model=resolved.llm_model,
         temperature=resolved.temperature,
         max_output_tokens=resolved.max_output_tokens,
@@ -100,8 +84,46 @@ def _to_out(row: AgentConfig) -> AgentConfigOut:
         embedding_migration_error=row.embedding_migration_error,
         rag_source_ids=[source.id for source in row.rag_sources],
         embedding_ready=bool(agent_config_service.embedding_api_key(resolved)),
+        stt_model=row.stt_model,
+        tts_model=row.tts_model,
+        tts_ref=row.tts_ref,
+        tts_fast=row.tts_fast,
+        tts_nfe_step=row.tts_nfe_step,
+        tts_sh_voices=row.tts_sh_voices,
         updated_at=row.updated_at,
     )
+
+
+_MODEL_KINDS = {"stt_model": "stt", "tts_model": "tts", "llm_model": "llm"}
+
+
+def _check_model_slugs(values: dict, voice: VoiceInternal) -> str | None:
+    """422 for a model slug the voice catalog doesn't list. Voice service down:
+    the save goes through and the returned text warns that it wasn't checked."""
+    wanted = {field: values[field] for field in _MODEL_KINDS if values.get(field)}
+    if not wanted:
+        return None
+    try:
+        catalog = voice.catalog()
+    except VoiceUnavailable:
+        return "Voice service is not running: the model choices were not checked."
+    for field, slug in wanted.items():
+        kind = _MODEL_KINDS[field]
+        known = {entry.get("slug") for entry in catalog if entry.get("kind") in (None, kind)}
+        if slug not in known:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"{field}: unknown model '{slug}'"
+            )
+    return None
+
+
+def _apply_to_voice_service(voice: VoiceInternal) -> None:
+    """Tells the voice service to pick up the saved settings. The save already
+    succeeded, so a failure here is only logged."""
+    try:
+        voice.apply()
+    except Exception:
+        logger.warning("could not apply the saved settings to the voice service", exc_info=True)
 
 
 @router.get("", response_model=AgentConfigOut)
@@ -110,7 +132,11 @@ def get_agent_config(db: Session = Depends(get_db)) -> AgentConfigOut:
 
 
 @router.patch("", response_model=AgentConfigOut)
-def update_agent_config(payload: AgentConfigUpdate, db: Session = Depends(get_db)) -> AgentConfigOut:
+def update_agent_config(
+    payload: AgentConfigUpdate,
+    db: Session = Depends(get_db),
+    voice: VoiceInternal = Depends(get_voice_internal),
+) -> AgentConfigOut:
     row = agent_config_repo.get_or_create(db)
     data = payload.model_dump(exclude_unset=True)
     api_key = data.pop("api_key", None)
@@ -142,15 +168,11 @@ def update_agent_config(payload: AgentConfigUpdate, db: Session = Depends(get_db
             status.HTTP_422_UNPROCESSABLE_CONTENT, "chunk_overlap must be smaller than chunk_size"
         )
 
-    if "llm_provider" in values:
-        current = agent_config_service.resolve(row).llm_provider
-        new = values["llm_provider"] or get_settings().llm_provider
-        if new != current:
-            # A model id / API key for one provider is meaningless for the other.
-            values.setdefault("llm_model", None)
-            values.setdefault("reasoning_effort", None)
-            if api_key is None:
-                values["api_key_encrypted"] = None
+    if values.get("tts_model", row.tts_model) != row.tts_model:
+        # A reference clip belongs to one TTS model.
+        values.setdefault("tts_ref", None)
+
+    warning = _check_model_slugs(values, voice)
 
     if api_key is not None:
         if api_key == "":
@@ -181,7 +203,10 @@ def update_agent_config(payload: AgentConfigUpdate, db: Session = Depends(get_db
         # Existing chunks were cut with the old settings; "Reindex all" redoes them.
         agent_config_service.mark_sources_stale(db)
 
-    return _to_out(agent_config_repo.update(db, row, values))
+    out = _to_out(agent_config_repo.update(db, row, values))
+    out.warning = warning
+    _apply_to_voice_service(voice)
+    return out
 
 
 @router.post(
@@ -223,13 +248,7 @@ def reset_prompt(db: Session = Depends(get_db)) -> AgentConfigOut:
 
 @router.get("/options", response_model=AgentConfigOptions)
 def get_options() -> AgentConfigOptions:
-    settings = get_settings()
     return AgentConfigOptions(
-        llm_providers=["openrouter", "gemini"],
-        llm_models={
-            "openrouter": _options(_OPENROUTER_MODELS, settings.openrouter_model),
-            "gemini": _options(_GEMINI_MODELS, settings.gemini_model),
-        },
         embedding_models=_options(_EMBEDDING_MODELS),
         placeholders={field: sorted(names) for field, names in PLACEHOLDERS.items()},
     )

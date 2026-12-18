@@ -4,7 +4,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-LlmProviderLiteral = Literal["openrouter", "gemini"]
 ReasoningEffortLiteral = Literal["none", "minimal", "low", "medium", "high"]
 
 
@@ -26,8 +25,8 @@ class AgentConfigOut(BaseModel):
     greeting_followup: str
     greeting_followup_is_default: bool
 
-    llm_provider: LlmProviderLiteral
-    llm_model: str
+    # Voice catalog slugs; null = the voice service's default.
+    llm_model: str | None
     temperature: float | None
     max_output_tokens: int | None
     # The saved value; null = the server default (reasoning_effort_default).
@@ -53,7 +52,16 @@ class AgentConfigOut(BaseModel):
     # key with OpenRouter as the LLM provider): the knowledge base can't work.
     embedding_ready: bool
 
+    stt_model: str | None
+    tts_model: str | None
+    tts_ref: str | None
+    tts_fast: bool | None
+    tts_nfe_step: int | None
+    tts_sh_voices: str | None
+
     updated_at: datetime | None
+    # Set when the save went through but couldn't be fully checked (voice service down).
+    warning: str | None = None
 
 
 class AgentConfigUpdate(BaseModel):
@@ -69,13 +77,19 @@ class AgentConfigUpdate(BaseModel):
     greeting_coldcall: str | None = Field(default=None, max_length=2000)
     greeting_followup: str | None = Field(default=None, max_length=2000)
 
-    llm_provider: LlmProviderLiteral | None = None
     llm_model: str | None = Field(default=None, max_length=255)
     temperature: float | None = Field(default=None, ge=0, le=2)
     max_output_tokens: int | None = Field(default=None, ge=1, le=32768)
-    # OpenRouter only; reset to the default when llm_provider changes.
     reasoning_effort: ReasoningEffortLiteral | None = None
     api_key: str | None = Field(default=None, max_length=500)
+
+    # Voice catalog slugs; null resets to the voice service default.
+    stt_model: str | None = Field(default=None, max_length=120)
+    tts_model: str | None = Field(default=None, max_length=120)
+    tts_ref: str | None = Field(default=None, max_length=255)
+    tts_fast: bool | None = None
+    tts_nfe_step: int | None = Field(default=None, ge=1, le=64)
+    tts_sh_voices: str | None = Field(default=None, max_length=255)
 
     rag_enabled: bool | None = None
     rag_top_k: int | None = Field(default=None, ge=1, le=20)
@@ -92,11 +106,9 @@ class ModelOption(BaseModel):
 
 
 class AgentConfigOptions(BaseModel):
-    """Suggestions for the dashboard pickers. LLM model ids are free text --
-    any OpenRouter/Gemini model id is accepted."""
+    """Suggestions for the dashboard pickers. Voice models come from
+    /api/voice/catalog."""
 
-    llm_providers: list[LlmProviderLiteral]
-    llm_models: dict[str, list[ModelOption]]
     embedding_models: list[ModelOption]
     # Allowed {placeholders} per template field.
     placeholders: dict[str, list[str]]

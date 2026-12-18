@@ -17,12 +17,11 @@ from app.services.secrets import decrypt_secret
 
 _COLUMNS = [
     "assistant_name", "agency_name", "agency_phone", "agency_address", "prompt_identity_rules",
-    "greeting_inbound", "greeting_coldcall", "llm_provider", "llm_model", "temperature", "max_output_tokens",
-    "reasoning_effort", "api_key_encrypted", "stt_tts_provider", "deepgram_tts_model", "elevenlabs_voice_id",
-    "elevenlabs_tts_model", "elevenlabs_stt_model", "elevenlabs_stt_language", "rag_enabled", "rag_top_k", "rag_similarity_threshold", "embedding_model", "chunk_size",
-    "chunk_overlap", "embedding_migration_status", "embedding_migration_target",
-    "embedding_migration_error", "quick_reply_enabled", "quick_fast_answer", "quick_filler",
-    "quick_reply_model", "greeting_followup",
+    "greeting_inbound", "greeting_coldcall", "llm_model", "temperature", "max_output_tokens",
+    "reasoning_effort", "api_key_encrypted", "stt_model", "tts_model", "tts_ref", "tts_fast",
+    "tts_nfe_step", "tts_sh_voices", "rag_enabled", "rag_top_k", "rag_similarity_threshold",
+    "embedding_model", "chunk_size", "chunk_overlap", "embedding_migration_status",
+    "embedding_migration_target", "embedding_migration_error", "greeting_followup",
 ]  # fmt: skip
 
 
@@ -63,9 +62,9 @@ def _reset_all(api):
         field: None
         for field in (
             "assistant_name", "agency_name", "agency_phone", "agency_address",
-            "prompt_identity_rules", "greeting_inbound", "greeting_coldcall", "llm_provider",
-            "llm_model", "temperature",
-            "max_output_tokens", "reasoning_effort", "greeting_followup",
+            "prompt_identity_rules", "greeting_inbound", "greeting_coldcall",
+            "llm_model", "temperature", "max_output_tokens", "reasoning_effort", "greeting_followup",
+            "stt_model", "tts_model", "tts_ref", "tts_fast", "tts_nfe_step", "tts_sh_voices",
         )
     }  # fmt: skip
     body["api_key"] = ""
@@ -86,11 +85,9 @@ def test_null_config_falls_back_to_env(api):
     body = _reset_all(api)
     assert body["assistant_name"] == settings.agent_display_name
     assert body["agency_name"] == settings.agency_name
-    assert body["llm_provider"] == settings.llm_provider
-    expected_model = (
-        settings.openrouter_model if settings.llm_provider == "openrouter" else settings.gemini_model
-    )
-    assert body["llm_model"] == expected_model
+    # No saved model: the voice service picks its own default.
+    for field in ("llm_model", "stt_model", "tts_model", "tts_ref", "tts_fast", "tts_nfe_step", "tts_sh_voices"):
+        assert body[field] is None, field
     assert body["prompt_is_default"] is True
     assert body["prompt_identity_rules"] == DEFAULT_IDENTITY_AND_RULES
     assert body["greeting_inbound"] == DEFAULT_GREETING_INBOUND
@@ -145,12 +142,6 @@ def test_reasoning_effort_null_is_the_server_default(api):
     assert api.patch("/api/agent-config", json={"reasoning_effort": "lots"}).status_code == 422
 
 
-def test_switching_llm_provider_resets_reasoning_effort(api):
-    api.patch("/api/agent-config", json={"llm_provider": "openrouter", "reasoning_effort": "low"})
-    body = api.patch("/api/agent-config", json={"llm_provider": "gemini"}).json()
-    assert body["reasoning_effort"] is None
-
-
 def test_incoming_call_identity_follows_config():
     db = SessionLocal()
     try:
@@ -193,7 +184,7 @@ def test_api_key_round_trip(api, encryption_key):
 
 
 def test_undecryptable_key_falls_back_to_env(api, encryption_key, monkeypatch):
-    api.patch("/api/agent-config", json={"llm_provider": "openrouter", "api_key": "sk-or-old"})
+    api.patch("/api/agent-config", json={"api_key": "sk-or-old"})
     # Key rotated -> the saved token can't be read any more.
     monkeypatch.setattr(get_settings(), "settings_encryption_key", Fernet.generate_key().decode())
     db = SessionLocal()
@@ -336,9 +327,6 @@ def test_settings_shim_is_gone(api):
 
 def test_options_list_defaults(api):
     body = api.get("/api/agent-config/options").json()
-    settings = get_settings()
-    assert settings.openrouter_model in {m["id"] for m in body["llm_models"]["openrouter"]}
-    assert settings.gemini_model in {m["id"] for m in body["llm_models"]["gemini"]}
     assert {m["id"] for m in body["embedding_models"]} == {
         "google/gemini-embedding-2",
         "openai/text-embedding-3-large",
@@ -346,7 +334,7 @@ def test_options_list_defaults(api):
     assert "client_name" in body["placeholders"]["greeting_coldcall"]
     assert {"property", "viewing_time"} <= set(body["placeholders"]["greeting_followup"])
     assert "knowledge_scope" in body["placeholders"]["prompt_identity_rules"]
-    for gone in ("stt_tts_providers", "elevenlabs_voices", "deepgram_tts_voices", "quick_reply_models"):
+    for gone in ("llm_providers", "llm_models", "stt_tts_providers", "elevenlabs_voices", "quick_reply_models"):
         assert gone not in body
 
 
@@ -367,12 +355,27 @@ def test_agent_config_routes_need_auth(anon_api, method, path):
     assert getattr(anon_api, method)(path, **kwargs).status_code == 401
 
 
-@pytest.mark.parametrize(("code", "name"), [("bn", "Bangla"), ("en", "English")])
-def test_default_prompt_falls_back_to_the_default_language(monkeypatch, code, name):
-    from app.agent import persona
-
-    settings = get_settings().model_copy(update={"default_language": code})
-    monkeypatch.setattr(persona, "get_settings", lambda: settings)
-    prompt = build_system_prompt(_inbound(), agent_config_service.resolve(None))
-    assert f"{name} is the default: open the conversation in {name}" in prompt
+def test_a_stored_template_with_the_retired_language_placeholder_still_renders():
+    db = SessionLocal()
+    try:
+        row = agent_config_repo.get_or_create(db)
+        agent_config_repo.update(
+            db, row, {"prompt_identity_rules": "You are {agent_name}. Speak {default_language}."}
+        )
+        config = agent_config_service.resolve(agent_config_repo.get(db))
+    finally:
+        db.close()
+    prompt = build_system_prompt(_inbound(), config)
+    assert prompt.startswith("You are ")
+    assert "Speak Bangla." in prompt
     assert "{default_language}" not in prompt
+
+
+def test_saving_the_retired_language_placeholder_again_is_422(api):
+    response = api.patch(
+        "/api/agent-config", json={"prompt_identity_rules": "Speak {default_language}."}
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail.startswith("prompt_identity_rules:")
+    assert "Unknown placeholder {default_language}" in detail

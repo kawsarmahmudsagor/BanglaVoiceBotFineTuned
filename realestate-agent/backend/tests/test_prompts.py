@@ -139,8 +139,9 @@ def test_boundaries_and_currency_rules_present():
     for name, prompt in _prompts().items():
         assert "BOUNDARIES" in prompt, name
         assert "digits, in every language" in prompt, name
-        assert "reply in Bangla in Bengali\nscript, never in English letters" in prompt, name
-        assert '"taka" (টাকা in Bangla script), never "৳"' in prompt, name
+        assert "always reply in Bangla in Bengali script" in prompt, name
+        assert 'write টাকা, never "৳"' in prompt, name
+        assert "phone numbers, which are always English digits" in prompt, name
 
 
 def _tool(name: str, config=None, channel: Channel = Channel.inbound_chat) -> dict:
@@ -205,3 +206,12 @@ def test_offers_guardrail_in_every_prompt():
         flat = _flat(prompt)
         assert "call search_offers and quote only the offers it returns" in flat, name
         assert "Never invent, combine, estimate or negotiate a discount" in flat, name
+
+
+def test_prompt_is_bangla_only():
+    for name, prompt in _prompts().items():
+        assert "দুঃখিত, বুঝতে পারিনি। আরেকবার বলবেন?" in prompt, name
+        assert "Banglish" not in prompt, name
+        assert "reply in English" not in prompt, name
+        assert "{default_language}" not in prompt, name
+        assert "SPOKEN OUTPUT" in prompt, name

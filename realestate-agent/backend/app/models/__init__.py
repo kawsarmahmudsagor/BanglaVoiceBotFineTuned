@@ -1,5 +1,5 @@
 from app.db.base import Base
-from app.models.agent_config import AgentConfig, SttTtsProvider
+from app.models.agent_config import AgentConfig
 from app.models.booking import Booking, BookingChannel, BookingStatus
 from app.models.call_schedule import CallScheduleEntry, CallStatus
 from app.models.client import Client, LeadStatus, RentOrBuy
@@ -41,7 +41,6 @@ __all__ = [
     "RecipientType",
     "InviteStatus",
     "AgentConfig",
-    "SttTtsProvider",
     "Conversation",
     "ConversationMessage",
     "ConversationStatus",
