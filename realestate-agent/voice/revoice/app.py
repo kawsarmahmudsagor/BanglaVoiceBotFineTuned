@@ -1,8 +1,10 @@
 """The voice service's FastAPI app: /health and the per-call /ws (spec §4.2, §5)."""
 
 import asyncio
+import contextlib
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 from urllib.parse import urlsplit
 
@@ -18,6 +20,8 @@ log = logging.getLogger(__name__)
 CLOSE_TRY_AGAIN_LATER = 1013
 CLOSE_GOING_AWAY = 1001
 CLOSE_BAD_TICKET = 4401
+CLOSE_INTERNAL_ERROR = 1011
+DRAIN_S = 0.5
 BUSY_TEXT = "আমাদের এজেন্ট এখন অন্য কলে আছেন, একটু পরে আবার চেষ্টা করুন।"
 FORBIDDEN_COMMANDS = frozenset({"update_settings", "select_model", "update_rag", "clear", "rescan"})
 
@@ -85,19 +89,32 @@ def create_app(config: VoiceConfig, pool: SlotPool, call_factory: Callable[[Slot
         session = slot.session
         controller = None
         reason = "disconnect"
+        disconnected = False
+        worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"call-{slot.id}")
+
+        def run_command(command: dict) -> None:
+            try:
+                controller.on_command(command)
+            except Exception:
+                log.exception("controller.on_command failed")
         sender_task = asyncio.create_task(sender())
         session.attach(enqueue, enqueue)
         try:
             controller = call_factory(slot, ticket, enqueue)
             slot.call = controller
-            await asyncio.to_thread(controller.start)
-            while True:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(controller.start), timeout=config.heartbeat_s)
+            except asyncio.TimeoutError:
+                log.error("controller.start did not return within %.1fs", config.heartbeat_s)
+                reason = "start_timeout"
+            while reason != "start_timeout":
                 try:
                     msg = await asyncio.wait_for(ws.receive(), timeout=config.heartbeat_s)
                 except asyncio.TimeoutError:
                     reason = "timeout"
                     break
                 if msg["type"] == "websocket.disconnect":
+                    disconnected = True
                     break
                 if msg.get("bytes") is not None:
                     session.on_client_audio(msg["bytes"])
@@ -118,29 +135,42 @@ def create_app(config: VoiceConfig, pool: SlotPool, call_factory: Callable[[Slot
                 if _forbidden(command):
                     enqueue({"type": "error", "code": "forbidden", "message": "command not allowed on a call"})
                     continue
-                controller.on_command(command)
+                worker.submit(run_command, command)
         except WebSocketDisconnect:
-            pass
+            disconnected = True
         finally:
-            try:
-                if controller is not None:
+            async def cleanup() -> None:
+                try:
+                    if controller is not None:
+                        try:
+                            await asyncio.to_thread(controller.end, reason)
+                        except Exception:
+                            log.exception("controller.end failed")
+                    for stop in ("stop_listening", "stop_speaking"):
+                        try:
+                            session.handle({"type": stop})
+                        except Exception:
+                            log.exception("session %s failed", stop)
+                finally:
                     try:
-                        await asyncio.to_thread(controller.end, reason)
-                    except Exception:
-                        log.exception("controller.end failed")
-                for stop in ("stop_listening", "stop_speaking"):
-                    try:
-                        session.handle({"type": stop})
-                    except Exception:
-                        log.exception("session %s failed", stop)
-            finally:
-                session.detach()
-                sender_task.cancel()
-                pool.release(slot)
-        if reason == "timeout":
-            try:
-                await ws.close(code=CLOSE_GOING_AWAY)
-            except RuntimeError:
-                pass
+                        await asyncio.to_thread(worker.shutdown, True, cancel_futures=True)
+                        session.detach()
+                        if not disconnected:
+                            # Let queued replies go out before the sender stops.
+                            deadline = loop.time() + DRAIN_S
+                            while not queue.empty() and loop.time() < deadline:
+                                await asyncio.sleep(0.02)
+                        sender_task.cancel()
+                        with contextlib.suppress(asyncio.CancelledError, Exception):
+                            await sender_task
+                    finally:
+                        await asyncio.to_thread(pool.release, slot)
+
+            # Shielded: a cancelled handler (server shutdown) still ends the call and frees the slot.
+            await asyncio.shield(asyncio.ensure_future(cleanup()))
+        if reason != "disconnect":
+            code = CLOSE_INTERNAL_ERROR if reason == "start_timeout" else CLOSE_GOING_AWAY
+            with contextlib.suppress(RuntimeError):
+                await ws.close(code=code)
 
     return app

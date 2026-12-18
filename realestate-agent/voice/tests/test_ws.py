@@ -19,8 +19,18 @@ def make_ticket(secret: str) -> str:
     return jwt.encode(claims, secret, algorithm="HS256")
 
 
+OPEN: list[TestClient] = []
+
+
+@pytest.fixture(autouse=True)
+def _close_clients():
+    yield
+    while OPEN:
+        OPEN.pop().__exit__(None, None, None)
+
+
 class Harness:
-    def __init__(self, secret: str, size: int = 3, heartbeat_s: float = 30) -> None:
+    def __init__(self, secret: str, size: int = 3, heartbeat_s: float = 30, **controller_kwargs) -> None:
         self.sessions: dict[int, FakeSession] = {}
         self.controllers: list[FakeController] = []
 
@@ -29,7 +39,7 @@ class Harness:
             return self.sessions[slot_id]
 
         def factory(slot, ticket, emit) -> FakeController:
-            controller = FakeController()
+            controller = FakeController(**controller_kwargs)
             self.controllers.append(controller)
             return controller
 
@@ -37,6 +47,9 @@ class Harness:
         config = VoiceConfig(internal_token="t", jwt_secret=secret, heartbeat_s=heartbeat_s)
         self.client = TestClient(create_app(config, self.pool, factory, allowed_origins=["http://allowed.test"]))
         self.url = "/ws?ticket=" + make_ticket(secret)
+        # A persistent portal keeps the event loop alive after a socket closes, so the shielded cleanup can finish.
+        self.client.__enter__()
+        OPEN.append(self.client)
 
 
 def wait_for(cond, timeout=3.0):
@@ -95,7 +108,8 @@ def test_ws_forbidden_commands(h):
 def test_disconnect_releases_slot(h):
     with h.client.websocket_connect(h.url) as ws:
         ws.send_json({"type": "ping"})
-        assert wait_for(lambda: any(s["state"] == "in_call" for s in h.pool.status()["slots"]))
+        assert wait_for(lambda: h.controllers and h.controllers[0].started)
+        ws.send_json({"type": "ping"})
     assert wait_for(lambda: all(s["state"] == "idle" for s in h.pool.status()["slots"]))
     assert h.controllers[0].ended == ["disconnect"]
     assert h.controllers[0].started
@@ -120,3 +134,44 @@ def test_cross_origin_rejected(h):
     assert exc.value.code == 1008
     with h.client.websocket_connect(h.url, headers={"origin": "http://allowed.test"}) as ws:
         ws.send_json({"type": "ping"})
+
+
+def test_slow_command_does_not_block_other_calls(secret):
+    h = Harness(secret, command_delay=1.0)
+    with h.client.websocket_connect(h.url) as a, h.client.websocket_connect(h.url) as b:
+        a.send_json({"type": "hello"})
+        t0 = time.time()
+        b.send_json({"type": "update_settings"})
+        assert b.receive_json()["code"] == "forbidden"
+        assert time.time() - t0 < 0.5
+
+
+def test_commands_for_one_call_keep_order(secret):
+    h = Harness(secret, command_delay=0.02)
+    with h.client.websocket_connect(h.url) as ws:
+        for i in range(5):
+            ws.send_json({"type": "c", "i": i})
+        assert wait_for(lambda: len(h.controllers[0].commands) == 5)
+    assert [c["i"] for c in h.controllers[0].commands] == [0, 1, 2, 3, 4]
+
+
+def test_on_command_exception_keeps_socket_open(secret, caplog):
+    h = Harness(secret, fail_on="bad")
+    with h.client.websocket_connect(h.url) as ws:
+        ws.send_json({"type": "bad"})
+        ws.send_json({"type": "good"})
+        assert wait_for(lambda: len(h.controllers[0].commands) == 2)
+        ws.send_json({"type": "update_settings"})
+        assert ws.receive_json()["code"] == "forbidden"
+    assert any("on_command failed" in r.message for r in caplog.records)
+    assert h.controllers[0].ended == ["disconnect"]
+
+
+def test_start_timeout_releases_slot(secret):
+    h = Harness(secret, heartbeat_s=0.2, start_delay=0.6)
+    with h.client.websocket_connect(h.url) as ws:
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert exc.value.code == 1011
+    assert wait_for(lambda: all(s["state"] == "idle" for s in h.pool.status()["slots"]))
+    assert h.controllers[0].ended == ["start_timeout"]
