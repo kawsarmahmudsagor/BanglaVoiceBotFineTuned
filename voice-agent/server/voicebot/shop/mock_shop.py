@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from voicebot.shop.tools_v1 import TOOLS
+
 DATA_PATH = Path(__file__).with_name("mock_shop.json")
 MAX_RESULTS = 5
 GENERIC = ("পোশাক", "জামাকাপড়", "কাপড়", "প্রোডাক্ট", "product", "কী কী", "কি কি", "সব ", "all", "clothes",
@@ -56,6 +58,9 @@ class MockShop:
 
     def copy(self) -> "MockShop":
         return MockShop(copy.deepcopy(self.data))
+
+    def schemas(self) -> list[dict]:
+        return TOOLS
 
     # ---------- dispatch ----------
 

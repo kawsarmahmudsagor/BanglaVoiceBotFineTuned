@@ -1,5 +1,5 @@
 """One reply with tool calls (spec 2026-12-10 voice-agent tools): stream from the LLM with the trained tool set;
-when the model calls tools, run them on the shop, add the call and the results to the messages and ask again, up to
+when the model calls tools, run them on the executor, add the call and the results to the messages and ask again, up to
 MAX_ROUNDS times. Only text is yielded (it is what TTS speaks); the steps are kept for the chat history, as in
 training (assistant tool_calls, then one role "tool" message per call, then the next step)."""
 from __future__ import annotations
@@ -15,9 +15,9 @@ MAX_ROUNDS = 4   # tool rounds per reply; the round after the last one must answ
 
 
 class ToolTurn:
-    def __init__(self, backend, shop, tools: list[dict], *, on_call: Callable[[dict], None] | None = None,
+    def __init__(self, backend, executor, tools: list[dict], *, on_call: Callable[[dict], None] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
-        self.backend, self.shop, self.tools = backend, shop, tools
+        self.backend, self.executor, self.tools = backend, executor, tools
         self.on_call, self._clock = on_call, clock
         self.steps: list[dict] = []   # messages this reply added before its text: assistant tool_calls + tool results
         self.calls: list[dict] = []   # {"name", "arguments" (dict, or the raw text when not JSON), "result", "ms"}
@@ -41,7 +41,7 @@ class ToolTurn:
                 start = self._clock()
                 try:
                     args = json.loads(raw)
-                    result = self.shop.call(name, args)
+                    result = self.executor.call(name, args)
                 except json.JSONDecodeError as e:
                     args, result = raw, {"error": f"arguments are not valid JSON: {e}"}
                 record = {"name": name, "arguments": args, "result": result,

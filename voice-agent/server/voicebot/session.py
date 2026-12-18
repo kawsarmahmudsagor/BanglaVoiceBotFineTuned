@@ -33,7 +33,7 @@ from voicebot.greeting import clip_pcm
 from voicebot.llm.base import GenerationParams, LLMError
 from voicebot.shop.sellora import SELLORA_RAG_TEMPLATE, SELLORA_SYSTEM_PROMPT
 from voicebot.shop.sonya import SONYA_SYSTEM_PROMPT
-from voicebot.shop.tools_v1 import SELLER_RAG_TEMPLATE, SELLER_SYSTEM_PROMPT, TOOLS
+from voicebot.shop.tools_v1 import SELLER_RAG_TEMPLATE, SELLER_SYSTEM_PROMPT
 from voicebot.speech_filter import filter_stream
 from voicebot.tool_loop import ToolTurn
 from voicebot.timing import TurnTimer
@@ -209,12 +209,19 @@ class VoiceSession:
         with self._emit_lock:
             self._emit_fn = emit
             self._status = None
+        self._bind_executor_emit(self._emit)
         self.audio.set_sink(send_binary)
 
     def detach(self) -> None:
         with self._emit_lock:
             self._emit_fn = None
+        self._bind_executor_emit(None)
         self.audio.set_sink(None)
+
+    def _bind_executor_emit(self, emit: Callable[[dict], None] | None) -> None:
+        bind = getattr(self.shop, "bind_emit", None)   # optional on a ToolExecutor
+        if bind is not None:
+            bind(emit)
 
     def _emit(self, event: dict) -> None:
         with self._emit_lock:
@@ -1550,7 +1557,7 @@ class VoiceSession:
             voice, self._pending_voice = self._pending_voice, None
             messages = self.conversation.messages(text)
             backend = self.backend
-            tool_turn = (ToolTurn(backend, self.shop, TOOLS, on_call=lambda c: self._on_tool_call(turn_id, c))
+            tool_turn = (ToolTurn(backend, self.shop, self.shop.schemas(), on_call=lambda c: self._on_tool_call(turn_id, c))
                          if self.tools_enabled and getattr(backend, "supports_tools", False) else None)
         rag_settings = self.rag.settings if self.rag is not None else None  # the RAG switch at turn start
         diar_record = self._diar_turn_fields()   # the diarization switch at turn start
