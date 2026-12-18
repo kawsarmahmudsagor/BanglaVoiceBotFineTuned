@@ -24,12 +24,13 @@ def _config(rag: bool = False):
     return config
 
 
-def _names(channel: Channel, rag: bool = False) -> set[str]:
-    return {spec.name for spec in tools_for(channel, _config(rag))}
+def _names(channel: Channel, rag: bool = False, **flags) -> set[str]:
+    return {spec.name for spec in tools_for(channel, _config(rag), **flags)}
 
 
 def _spec(name: str, channel: Channel = Channel.outbound_followup) -> ToolSpec:
-    return next(spec for spec in tools_for(channel, _config(True)) if spec.name == name)
+    specs = tools_for(channel, _config(True), has_viewing=True)
+    return next(spec for spec in specs if spec.name == name)
 
 
 def _session(channel: Channel = Channel.inbound_chat):
@@ -45,8 +46,19 @@ def test_coldcall_tools_add_lead_tools():
     assert _names(Channel.outbound_coldcall) == _BASE | _LEAD
 
 
-def test_followup_tools_add_reschedule():
-    assert _names(Channel.outbound_followup) == _BASE | _LEAD | {"reschedule_viewing"}
+@pytest.mark.parametrize("channel", [Channel.outbound_coldcall, Channel.outbound_followup])
+def test_reschedule_is_offered_only_with_a_viewing(channel):
+    assert "reschedule_viewing" not in _names(channel)
+    assert _names(channel, has_viewing=True) == _BASE | _LEAD | {"reschedule_viewing"}
+
+
+@pytest.mark.parametrize("channel", [Channel.outbound_coldcall, Channel.outbound_followup])
+def test_outbound_without_a_client_gets_no_lead_tools(channel):
+    assert _names(channel, has_client=False, has_viewing=True) == _BASE
+
+
+def test_inbound_never_gets_lead_tools_even_with_flags():
+    assert _names(Channel.inbound_chat, has_client=True, has_viewing=True) == _BASE
 
 
 @pytest.mark.parametrize("channel", list(Channel))
@@ -67,6 +79,34 @@ def test_schemas_are_openai_functions(channel):
         assert parameters["type"] == "object"
         assert set(parameters["required"]) <= set(parameters["properties"])
         assert channel in spec.channels
+
+
+def _tool_function(name: str):
+    from app.agent.tools import (
+        book_appointment, booking_form, confirm_interest, end_call, reschedule_viewing,
+        schedule_followup, search_apartments, search_knowledge_base, search_offers,
+    )
+
+    modules = {
+        "search_apartments": search_apartments, "search_offers": search_offers,
+        "update_booking_form": booking_form, "book_appointment": book_appointment,
+        "end_call": end_call, "confirm_interest": confirm_interest,
+        "schedule_followup": schedule_followup, "reschedule_viewing": reschedule_viewing,
+        "search_knowledge_base": search_knowledge_base,
+    }
+    return getattr(modules[name], name)
+
+
+@pytest.mark.parametrize("name", sorted(_BASE | _LEAD | {"reschedule_viewing", "search_knowledge_base"}))
+def test_schema_parameters_match_the_function(name):
+    import inspect
+
+    spec = next(
+        s for s in tools_for(Channel.outbound_followup, _config(True), has_viewing=True) if s.name == name
+    )
+    params = list(inspect.signature(_tool_function(name)).parameters)[1:]  # minus userdata
+    params = [p for p in params if p != "config"]  # bound by the registry
+    assert set(spec.schema["function"]["parameters"]["properties"]) == set(params)
 
 
 def test_tool_errors_become_results():

@@ -23,11 +23,19 @@ def resolve_call(
     call_schedule_id: str | UUID | None = None,
 ) -> SessionUserdata:
     """Builds the SessionUserdata of a call from its ticket. A cold call or
-    follow-up names a call_schedule row, which names the lead; an unknown or
-    missing channel is an anonymous inbound chat, so a customer connecting
-    without any special setup still gets a working session."""
-    channel = _TICKET_CHANNELS.get(ticket_channel or "", Channel.inbound_chat)
+    follow-up names a call_schedule row, which names the lead. No channel is an
+    anonymous inbound chat. Raises ValueError for an unknown channel or an
+    outbound call without a valid call_schedule_id, and LookupError when that
+    row doesn't exist."""
+    if ticket_channel is None:
+        channel = Channel.inbound_chat
+    elif ticket_channel in _TICKET_CHANNELS:
+        channel = _TICKET_CHANNELS[ticket_channel]
+    else:
+        raise ValueError(f"unknown ticket channel {ticket_channel!r}")
     schedule_id = parse_uuid(call_schedule_id) if channel.is_outbound else None
+    if channel.is_outbound and schedule_id is None:
+        raise ValueError(f"a {ticket_channel} call needs a valid call_schedule_id")
 
     client = None
     history: client_history.ClientHistory | None = None
@@ -36,7 +44,9 @@ def resolve_call(
         db = SessionLocal()
         try:
             entry = call_schedule_repo.get(db, schedule_id)
-            client = client_repo.get(db, entry.client_id) if entry is not None else None
+            if entry is None:
+                raise LookupError(f"no call_schedule row {schedule_id}")
+            client = client_repo.get(db, entry.client_id)
             if client is not None:
                 db.expunge(client)  # detach so it's usable after the session closes
                 try:
@@ -44,8 +54,9 @@ def resolve_call(
                 except Exception:
                     # The call goes ahead without memory rather than not at all.
                     logger.exception("could not load conversation history of client %s", client.id)
-                if channel == Channel.outbound_followup:
-                    upcoming = _upcoming_viewing(db, client.id)
+                # A lead with a booked viewing gets the follow-up opening and can
+                # move it, whichever outbound channel the call was scheduled as.
+                upcoming = _upcoming_viewing(db, client.id)
         finally:
             db.close()
 

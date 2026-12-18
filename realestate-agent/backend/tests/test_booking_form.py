@@ -162,15 +162,29 @@ def test_outbound_call_prefills_name_and_phone_from_the_lead(channel):
 # ---- submit_form ----
 
 
+def _submit(t, values: dict):
+    """submit_form as the browser calls it: with the form_id it is looking at."""
+    return booking.submit_form(t.userdata, {"form_id": t.userdata.pending_booking.form_id, **values})
+
+
 def test_submit_without_a_form_is_out_of_date():
     ok, errors = booking.submit_form(_setup().userdata, {"full_name": "X", "phone": "01711234567"})
-    assert (ok, set(errors)) == (False, {"form"})
+    assert (ok, errors) == (False, {"form": booking.FORM_OUT_OF_DATE})
+
+
+def test_submit_for_a_stale_form_id_is_refused():
+    t = _setup()
+    _open_form(t, proposed_datetime=_future())
+    values = {"form_id": "old", "full_name": "X", "phone": "01711234567"}
+    assert booking.submit_form(t.userdata, values) == (False, {"form": booking.FORM_OUT_OF_DATE})
+    assert t.userdata.pending_booking.full_name is None
+    assert booking.submit_form(t.userdata, {"full_name": "X"}) == (False, {"form": booking.FORM_OUT_OF_DATE})
 
 
 def test_submit_with_bad_values_returns_field_errors():
     t = _setup()
     _open_form(t, proposed_datetime=_future())
-    ok, errors = booking.submit_form(t.userdata, {"full_name": " ", "phone": "0171"})
+    ok, errors = _submit(t, {"full_name": " ", "phone": "0171"})
     assert ok is False
     assert set(errors) == {"full_name", "phone"}
     assert t.userdata.pending_booking.state == BookingState.collecting
@@ -180,7 +194,7 @@ def test_submit_with_bad_values_returns_field_errors():
 def test_submit_completes_the_form():
     t = _setup()
     _open_form(t, proposed_datetime=_future())
-    ok, errors = booking.submit_form(t.userdata, {"full_name": "Pytest Form", "phone": "01711234567"})
+    ok, errors = _submit(t, {"full_name": "Pytest Form", "phone": "01711234567"})
     assert (ok, errors) == (True, {})
     pending = t.userdata.pending_booking
     assert pending.state == BookingState.review
@@ -191,7 +205,7 @@ def test_submit_completes_the_form():
 def test_submit_without_a_time_keeps_collecting():
     t = _setup()
     _open_form(t)
-    ok, _ = booking.submit_form(t.userdata, {"full_name": "Pytest Form", "phone": "01711234567"})
+    ok, _ = _submit(t, {"full_name": "Pytest Form", "phone": "01711234567"})
     assert ok is True
     assert t.userdata.pending_booking.state == BookingState.collecting
     assert booking.missing_fields(t.userdata.pending_booking) == ["the date and time"]
@@ -202,7 +216,7 @@ def test_submit_after_booking_is_refused():
     _open_form(t, proposed_datetime=_future(), full_name="Pytest Form", phone=unused_test_phone())
     book_appointment(t.userdata)
     _created.append(t.userdata.client_id)
-    ok, errors = booking.submit_form(t.userdata, {"full_name": "Other", "phone": "01711234567"})
+    ok, errors = _submit(t, {"full_name": "Other", "phone": "01711234567"})
     assert (ok, errors) == (False, {"form": booking.ALREADY_BOOKED})
     assert t.userdata.pending_booking.full_name == "Pytest Form"
 
@@ -211,7 +225,7 @@ def test_submit_while_booking_is_refused():
     t = _setup()
     _open_form(t, proposed_datetime=_future(), full_name="Pytest Form", phone=unused_test_phone())
     t.userdata.pending_booking.state = BookingState.booking
-    ok, errors = booking.submit_form(t.userdata, {"full_name": "Other", "phone": "01711234567"})
+    ok, errors = _submit(t, {"full_name": "Other", "phone": "01711234567"})
     assert (ok, errors) == (False, {"form": booking.ALREADY_BOOKED})
 
 

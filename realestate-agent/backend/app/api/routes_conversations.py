@@ -25,7 +25,7 @@ router = APIRouter(
 
 PREVIEW_MAX_CHARS = 140
 # app.agent.userdata.Channel values (not imported, to keep the API process free of the agent package).
-ChannelLiteral = Literal["inbound_chat", "outbound_coldcall"]
+ChannelLiteral = Literal["inbound_chat", "outbound_coldcall", "outbound_followup"]
 
 
 def _preview(text: str | None) -> str | None:

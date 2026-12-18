@@ -165,8 +165,6 @@ def test_session_context_takes_a_valid_visitor_id_for_browser_chats_only():
         ("inbound", "not-a-uuid"),
         ("inbound", 42),
         ("inbound", None),
-        ("coldcall", str(visitor)),
-        ("followup", str(visitor)),
     ):
         assert session_context.resolve_call(channel, visitor_id=raw).visitor_id is None, (channel, raw)
 

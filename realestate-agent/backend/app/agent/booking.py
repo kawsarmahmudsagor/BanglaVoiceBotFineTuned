@@ -36,6 +36,7 @@ logger = logging.getLogger("agent.booking")
 # Shown to the customer under the form's fields.
 NAME_ERROR = "অনুগ্রহ করে আপনার নাম লিখুন।"
 PHONE_ERROR = "অনুগ্রহ করে আপনার ১১ ডিজিটের মোবাইল নম্বর লিখুন, যেমন ০১৭১১২৩৪৫৬৭৮।"
+FORM_OUT_OF_DATE = "এই ফর্মটি পুরনো হয়ে গেছে। নতুন ফর্মটি ব্যবহার করুন।"
 ALREADY_BOOKED = "এই ভিউয়িং ইতিমধ্যে বুক করা হয়েছে।"
 
 
@@ -317,7 +318,7 @@ def _not_ready(pending: PendingBooking | None) -> BookingNotReady:
 
 
 def _book(userdata: SessionUserdata, pending: PendingBooking, when: datetime) -> uuid.UUID:
-    """The database part of confirm_booking ."""
+    """The database part of confirm_booking."""
     settings = get_settings()
     db = SessionLocal()
     try:
@@ -424,11 +425,12 @@ def confirm_booking(userdata: SessionUserdata) -> str:
 
 def submit_form(userdata: SessionUserdata, values: dict) -> tuple[bool, dict[str, str]]:
     """The customer typed their name and phone into the form on screen. Returns
-    (ok, errors): errors map a field to what to show next to it. Never raises
+    (ok, errors): errors map a field to what to show next to it. values carries
+    the form_id the browser is looking at; a stale one is refused. Never raises
     for bad input; the form is re-sent to the browser either way."""
     pending = userdata.pending_booking
-    if pending is None:
-        return False, {"form": "ফর্মটি পুরনো হয়ে গেছে। অনুগ্রহ করে আবার চেষ্টা করুন।"}
+    if pending is None or values.get("form_id") != pending.form_id:
+        return False, {"form": FORM_OUT_OF_DATE}
     if pending.state in (BookingState.booking, BookingState.booked):
         return False, {"form": ALREADY_BOOKED}
     errors = merge(

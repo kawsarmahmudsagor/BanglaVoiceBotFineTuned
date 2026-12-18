@@ -100,6 +100,35 @@ def test_a_follow_up_call_loads_the_soonest_upcoming_viewing():
     assert viewing.when == soon
 
 
+def test_a_cold_call_to_a_lead_with_a_viewing_loads_it_too():
+    soon = _now() + timedelta(days=1)
+    client_id, (booking_id,), call_id = _lead((soon, BookingStatus.proposed))
+    userdata = session_context.resolve_call("coldcall", call_schedule_id=call_id)
+    assert userdata.channel == Channel.outbound_coldcall
+    assert userdata.client.id == client_id
+    assert userdata.upcoming_viewing.booking_id == booking_id
+
+
+def test_a_cold_call_to_a_lead_without_a_viewing_has_none():
+    client_id, _, call_id = _lead()
+    userdata = session_context.resolve_call("coldcall", call_schedule_id=call_id)
+    assert userdata.client.id == client_id
+    assert userdata.upcoming_viewing is None
+
+
+def test_resolve_call_refuses_bad_tickets():
+    import uuid
+
+    with pytest.raises(ValueError, match="unknown ticket channel"):
+        session_context.resolve_call("carrier-pigeon")
+    with pytest.raises(ValueError, match="call_schedule_id"):
+        session_context.resolve_call("coldcall")
+    with pytest.raises(ValueError, match="call_schedule_id"):
+        session_context.resolve_call("followup", call_schedule_id="not-a-uuid")
+    with pytest.raises(LookupError):
+        session_context.resolve_call("followup", call_schedule_id=uuid.uuid4())
+
+
 def test_past_or_cancelled_viewings_are_not_followed_up():
     client_id, _, call_id = _lead(
         (_now() - timedelta(days=1), BookingStatus.proposed),

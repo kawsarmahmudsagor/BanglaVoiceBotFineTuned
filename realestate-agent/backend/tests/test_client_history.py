@@ -228,7 +228,8 @@ def test_booking_in_an_open_chat_is_remembered_by_the_next_call():
     ctx = SimpleNamespace(userdata=chat)
     search_apartments(ctx.userdata, location="Uttara", listing_type="rent")
     title = ctx.userdata.shown_listings[1]["title"]
-    when = (datetime.now(timezone.utc) + timedelta(days=3)).replace(microsecond=0).isoformat()
+    # Midday local, inside live viewing hours whenever the test runs.
+    when = (datetime.now(timezone.utc) + timedelta(days=3)).strftime("%Y-%m-%dT11:00:00")
     update_booking_form(
         ctx.userdata,
         listing_number=1,

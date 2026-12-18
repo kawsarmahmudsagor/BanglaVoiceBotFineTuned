@@ -58,7 +58,10 @@ def _schema(name: str, description: str, properties: dict, required: list[str] |
 _STR = {"type": "string"}
 _ALL = frozenset(Channel)
 _OUTBOUND = frozenset({Channel.outbound_coldcall, Channel.outbound_followup})
-_FOLLOWUP = frozenset({Channel.outbound_followup})
+# Lead tools act on the called client / their booked viewing; offering them without
+# one only invites failed calls.
+_NEEDS_CLIENT = {"confirm_interest", "schedule_followup", "reschedule_viewing"}
+_NEEDS_VIEWING = {"reschedule_viewing"}
 
 _SEARCH_APARTMENTS = _schema(
     "search_apartments",
@@ -268,15 +271,29 @@ _SPECS = [
     # call_schedule row -- offering them on inbound just invites failed calls.
     _spec(_CONFIRM_INTEREST, lambda ud, a: confirm_interest(ud, **a), _OUTBOUND),
     _spec(_SCHEDULE_FOLLOWUP, lambda ud, a: schedule_followup(ud, **a), _OUTBOUND),
-    # Needs the lead's booked viewing, which only a follow-up call loads.
-    _spec(_RESCHEDULE_VIEWING, lambda ud, a: reschedule_viewing(ud, **a), _FOLLOWUP),
+    # Needs the lead's booked viewing (see tools_for).
+    _spec(_RESCHEDULE_VIEWING, lambda ud, a: reschedule_viewing(ud, **a), _OUTBOUND),
 ]
 
 
-def tools_for(channel: Channel, config: ResolvedAgentConfig) -> list[ToolSpec]:
-    """The tools a call on `channel` offers the LLM; the knowledge-base lookup
-    only when the config turns it on."""
-    specs = [spec for spec in _SPECS if channel in spec.channels]
+def tools_for(
+    channel: Channel,
+    config: ResolvedAgentConfig,
+    *,
+    has_client: bool = True,
+    has_viewing: bool = False,
+) -> list[ToolSpec]:
+    """The tools a call on this channel offers the LLM. The lead tools need a
+    resolved client (has_client) and reschedule_viewing a booked viewing
+    (has_viewing: userdata.upcoming_viewing is not None); the knowledge-base
+    lookup only when the config turns it on."""
+    specs = [
+        spec
+        for spec in _SPECS
+        if channel in spec.channels
+        and (has_client or spec.name not in _NEEDS_CLIENT)
+        and (has_viewing or spec.name not in _NEEDS_VIEWING)
+    ]
     if config.rag_enabled:
         specs.append(
             _spec(
