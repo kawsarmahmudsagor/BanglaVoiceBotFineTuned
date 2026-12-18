@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2Icon, PlayIcon, SquareIcon } from 'lucide-react';
 import { FormField } from '@/components/dashboard/form-field';
 import { SectionCard } from '@/components/dashboard/section-card';
+import { SwitchRow } from '@/components/dashboard/switch-row';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -13,75 +14,98 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useLoad } from '@/hooks/useLoad';
 import {
-  type AgentConfigOptions,
-  type PreviewLanguage,
-  type SttTtsProvider,
+  type VoiceCatalogEntry,
+  type VoicePreviewDraft,
+  type VoiceRef,
   api,
 } from '@/lib/api-client';
+import { NFE_STEP_MAX, NFE_STEP_MIN, changeTtsModel } from './config-draft';
+import { ModelSelect, SERVICE_DEFAULT } from './model-select';
 import type { ConfigDraftApi } from './use-config-draft';
 
-const VOICE_PROVIDER_LABEL: Record<SttTtsProvider, string> = {
-  elevenlabs: 'ElevenLabs',
-  openrouter: 'ElevenLabs via OpenRouter',
-  deepgram: 'Deepgram',
-};
-
-const PROVIDER_HINT: Partial<Record<SttTtsProvider, string>> = {
-  elevenlabs: 'Uses the ElevenLabs keys from the server (ELEVENLABS_API_KEYS).',
-  openrouter:
-    'Uses the OpenRouter API key. Speech is transcribed after the caller stops talking, so replies start about 1–2 s later.',
-  deepgram: 'English voices only.',
-};
-
-const PREVIEW_LANGUAGES: { id: PreviewLanguage; label: string }[] = [
-  { id: 'en', label: 'English' },
-  { id: 'bn', label: 'বাংলা' },
-];
-
+/** The speech model, its reference voice and the F5 knobs, with a preview of the unsaved choice. */
 export function VoiceSection({
   form,
-  options,
+  catalog,
+  catalogVersion,
 }: {
   form: ConfigDraftApi;
-  options: AgentConfigOptions;
+  catalog: VoiceCatalogEntry[] | undefined;
+  /** Bumped by a rescan, so the reference voices are listed again. */
+  catalogVersion: number;
 }) {
-  const { draft, saved, errors, set } = form;
-  const provider = draft.stt_tts_provider;
-  const isDeepgram = provider === 'deepgram';
-  const ttsModels = options.elevenlabs_tts_models[provider] ?? [];
+  const { draft, saved, errors, set, update } = form;
+  const model = draft.tts_model;
 
-  function changeProvider(next: SttTtsProvider) {
-    set('stt_tts_provider', next);
-    // ElevenLabs and OpenRouter name the models differently, and the server resets the model
-    // when the provider changes; mirror that so Save doesn't send the old provider's id.
-    set('elevenlabs_tts_model', next === saved.stt_tts_provider ? saved.elevenlabs_tts_model : '');
-  }
+  // A model that is not chosen has no reference list: "service default" names no model here.
+  const refs = useLoad(
+    async () => (model ? await api.voice.refs(model) : []),
+    [model, catalogVersion],
+    {
+      fallbackError: 'Could not list the reference voices.',
+    }
+  );
+  const refList = refs.data ?? [];
+  const selected = refList.find((ref) => ref.id === draft.tts_ref);
 
   return (
     <SectionCard
       title="Voice"
-      description="Speech recognition and the voice the agent speaks with on calls. Applies from the next call; no restart needed."
+      description="The speech model and the voice the agent speaks with on calls. Applies from the next call; no restart needed."
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField
-          id="stt_tts_provider"
-          label="Voice provider"
-          error={errors.stt_tts_provider}
-          hint={PROVIDER_HINT[provider]}
+          id="tts_model"
+          label="Model"
+          error={errors.tts_model}
+          hint="Changing the model clears the reference voice."
+        >
+          {(control) => (
+            <ModelSelect
+              id={control.id}
+              kind="tts"
+              catalog={catalog}
+              value={model}
+              onChange={(slug) => update((prev) => changeTtsModel(prev, saved, slug))}
+              invalid={control['aria-invalid']}
+              describedBy={control['aria-describedby']}
+            />
+          )}
+        </FormField>
+
+        <FormField
+          id="tts_ref"
+          label="Reference voice"
+          error={errors.tts_ref ?? (refs.error && model ? refs.error : undefined)}
+          hint={
+            selected?.warning ? (
+              <span className="text-warning">⚠ {selected.warning}</span>
+            ) : model ? (
+              'The voice the model copies. Clips over 12 s are marked ⚠.'
+            ) : (
+              'Choose a model first to list its voices.'
+            )
+          }
         >
           {(control) => (
             <Select
-              value={provider}
-              onValueChange={(value) => changeProvider(value as SttTtsProvider)}
+              value={draft.tts_ref || SERVICE_DEFAULT}
+              onValueChange={(value) => set('tts_ref', value === SERVICE_DEFAULT ? '' : value)}
+              disabled={!model}
             >
               <SelectTrigger {...control} className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {options.stt_tts_providers.map((p) => (
-                  <SelectItem key={p} value={p}>
-                    {VOICE_PROVIDER_LABEL[p] ?? p}
+                <SelectItem value={SERVICE_DEFAULT}>Service default</SelectItem>
+                {draft.tts_ref && !selected && (
+                  <SelectItem value={draft.tts_ref}>{draft.tts_ref}</SelectItem>
+                )}
+                {refList.map((ref) => (
+                  <SelectItem key={ref.id} value={ref.id}>
+                    {refLabel(ref)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -89,193 +113,103 @@ export function VoiceSection({
           )}
         </FormField>
 
-        {provider === 'elevenlabs' && (
-          <FormField
-            id="elevenlabs_stt_model"
-            label="Transcription mode (STT)"
-            error={errors.elevenlabs_stt_model}
-            hint={
-              draft.elevenlabs_stt_model === 'scribe_v2_realtime'
-                ? 'Streams live text as caller speaks. Lower latency; faster responses.'
-                : 'Transcribes whole turn after caller pauses using automatic language detection.'
+        <FormField
+          id="tts_nfe_step"
+          label="Quality steps"
+          error={errors.tts_nfe_step}
+          hint={`${NFE_STEP_MIN} to ${NFE_STEP_MAX}. Fewer is faster; empty uses the service default.`}
+        >
+          {(control) => (
+            <Input
+              {...control}
+              type="number"
+              inputMode="numeric"
+              min={NFE_STEP_MIN}
+              max={NFE_STEP_MAX}
+              step={1}
+              value={draft.tts_nfe_step}
+              onChange={(e) => set('tts_nfe_step', e.target.value)}
+              placeholder="Service default"
+            />
+          )}
+        </FormField>
+
+        <FormField
+          id="tts_sh_voices"
+          label="স spoken as শ"
+          error={errors.tts_sh_voices}
+          hint="Comma-separated voice names whose স is respelled for the model. Empty uses the service default."
+        >
+          {(control) => (
+            <Input
+              {...control}
+              value={draft.tts_sh_voices}
+              onChange={(e) => set('tts_sh_voices', e.target.value)}
+              placeholder="Service default"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          )}
+        </FormField>
+
+        <div className="sm:col-span-2">
+          <SwitchRow
+            label="Fast synthesis"
+            description={
+              draft.tts_fast === null
+                ? 'Faster first audio with the same quality. Following the service default.'
+                : 'Faster first audio with the same quality.'
             }
-          >
-            {(control) => (
-              <Select
-                value={draft.elevenlabs_stt_model || 'scribe_v2'}
-                onValueChange={(value) => set('elevenlabs_stt_model', value)}
-              >
-                <SelectTrigger {...control} className="w-full">
-                  <SelectValue placeholder="Choose transcription mode" />
-                </SelectTrigger>
-                <SelectContent>
-                  {withCurrent(
-                    options.elevenlabs_stt_models ?? [
-                      { id: 'scribe_v2', label: 'Batch (Scribe v2 - Accurate)' },
-                      { id: 'scribe_v2_realtime', label: 'Realtime Streaming (Scribe v2 Realtime - Faster)' },
-                    ],
-                    draft.elevenlabs_stt_model || 'scribe_v2'
-                  ).map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </FormField>
-        )}
-
-        {provider === 'elevenlabs' && draft.elevenlabs_stt_model === 'scribe_v2_realtime' && (
-          <FormField
-            id="elevenlabs_stt_language"
-            label="Transcription language"
-            error={errors.elevenlabs_stt_language}
-            hint="Choose language to stream transcribe, or auto-detect. Defaults to Bangla."
-          >
-            {(control) => (
-              <Select
-                value={draft.elevenlabs_stt_language || 'bn'}
-                onValueChange={(value) => set('elevenlabs_stt_language', value)}
-              >
-                <SelectTrigger {...control} className="w-full">
-                  <SelectValue placeholder="Choose language" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(options.elevenlabs_stt_languages ?? [
-                    { id: 'bn', label: 'Bangla (বাংলা)' },
-                    { id: 'en', label: 'English' },
-                    { id: 'auto', label: 'Auto Detect' },
-                  ]).map((lang) => (
-                    <SelectItem key={lang.id} value={lang.id}>
-                      {lang.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </FormField>
-        )}
-
-        {isDeepgram ? (
-          <FormField id="deepgram_tts_model" label="Voice" error={errors.deepgram_tts_model}>
-            {(control) => (
-              <Select
-                value={draft.deepgram_tts_model}
-                onValueChange={(value) => set('deepgram_tts_model', value)}
-              >
-                <SelectTrigger {...control} className="w-full">
-                  <SelectValue placeholder="Choose a voice" />
-                </SelectTrigger>
-                <SelectContent>
-                  {withCurrent(options.deepgram_tts_voices, draft.deepgram_tts_model).map((v) => (
-                    <SelectItem key={v.id} value={v.id}>
-                      {v.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </FormField>
-        ) : (
-          <FormField
-            id="elevenlabs_tts_model"
-            label="Voice model"
-            error={errors.elevenlabs_tts_model}
-            hint="Only models marked Bangla can speak Bangla replies."
-          >
-            {(control) => (
-              <Select
-                value={draft.elevenlabs_tts_model}
-                onValueChange={(value) => set('elevenlabs_tts_model', value)}
-              >
-                <SelectTrigger {...control} className="w-full">
-                  <SelectValue placeholder="Server default" />
-                </SelectTrigger>
-                <SelectContent>
-                  {withCurrent(ttsModels, draft.elevenlabs_tts_model).map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </FormField>
-        )}
-
-        {!isDeepgram && (
-          <>
-            <FormField id="elevenlabs_voice" label="Voice" error={errors.elevenlabs_voice_id}>
-              {(control) => (
-                <Select
-                  value={draft.elevenlabs_voice_id}
-                  onValueChange={(value) => set('elevenlabs_voice_id', value)}
-                >
-                  <SelectTrigger {...control} className="w-full">
-                    <SelectValue placeholder="Choose a voice" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {withCurrent(options.elevenlabs_voices, draft.elevenlabs_voice_id).map((v) => (
-                      <SelectItem key={v.id} value={v.id}>
-                        {v.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </FormField>
-
-            <FormField
-              id="elevenlabs_voice_id"
-              label="Voice ID"
-              hint="Pick a voice above, or paste any voice ID from your ElevenLabs voice library."
-            >
-              {(control) => (
-                <Input
-                  {...control}
-                  value={draft.elevenlabs_voice_id}
-                  onChange={(e) => set('elevenlabs_voice_id', e.target.value)}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="font-mono text-[13px]"
-                />
-              )}
-            </FormField>
-          </>
-        )}
+            checked={draft.tts_fast ?? true}
+            onCheckedChange={(checked) => set('tts_fast', checked)}
+          />
+        </div>
 
         <VoicePreview
           className="sm:col-span-2"
-          provider={provider}
-          voice={isDeepgram ? draft.deepgram_tts_model : draft.elevenlabs_voice_id}
-          model={isDeepgram ? null : draft.elevenlabs_tts_model}
+          draft={
+            model
+              ? {
+                  tts_model: model,
+                  tts_ref: draft.tts_ref || null,
+                  tts_fast: draft.tts_fast,
+                  tts_nfe_step: previewSteps(draft.tts_nfe_step),
+                  tts_sh_voices: draft.tts_sh_voices.trim() || null,
+                }
+              : null
+          }
         />
       </div>
     </SectionCard>
   );
 }
 
-/**
- * Plays a short sample line with the current (possibly unsaved) choices. A clip is fetched once
- * per provider/voice/model/language and replayed from memory, since each fetch spends credits.
- */
+function refLabel(ref: VoiceRef): string {
+  const seconds = ref.seconds === null ? '' : ` (${ref.seconds.toFixed(1)} s)`;
+  return `${ref.warning ? '⚠ ' : ''}${ref.label}${seconds}`;
+}
+
+/** The steps to preview: a valid number, else the default (the form shows the error on Save). */
+function previewSteps(text: string): number | null {
+  const value = Number.parseInt(text, 10);
+  return /^\s*\d+\s*$/.test(text) && value >= NFE_STEP_MIN && value <= NFE_STEP_MAX ? value : null;
+}
+
+/** Plays the service's sample line in the current, possibly unsaved, TTS choice. A clip is kept
+ * per draft and replayed from memory. Needs a concrete model and an idle call slot. */
 function VoicePreview({
-  provider,
-  voice,
-  model,
+  draft,
   className,
 }: {
-  provider: SttTtsProvider;
-  voice: string;
-  model: string | null;
+  draft: VoicePreviewDraft | null;
   className?: string;
 }) {
-  const [loading, setLoading] = useState<PreviewLanguage | null>(null);
-  const [playing, setPlaying] = useState<PreviewLanguage | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const clipsRef = useRef(new Map<string, string>());
+  const key = draft ? JSON.stringify(draft) : '';
 
   useEffect(() => {
     const clips = clipsRef.current;
@@ -287,53 +221,46 @@ function VoicePreview({
   }, []);
 
   // A changed choice makes the old message stale.
-  useEffect(() => setError(null), [provider, voice, model]);
+  useEffect(() => setError(null), [key]);
 
   function stop() {
     audioRef.current?.pause();
     audioRef.current = null;
-    setPlaying(null);
+    setPlaying(false);
   }
 
-  async function play(language: PreviewLanguage) {
-    if (playing === language) {
+  async function play() {
+    if (!draft) return;
+    if (playing) {
       stop();
       return;
     }
-    stop();
     setError(null);
-    const key = [provider, voice.trim(), model ?? '', language].join('|');
     let url = clipsRef.current.get(key);
     if (!url) {
-      setLoading(language);
+      setLoading(true);
       try {
-        const blob = await api.agentConfig.previewVoice({
-          stt_tts_provider: provider,
-          voice: voice.trim(),
-          model: model || null,
-          language,
-        });
-        url = URL.createObjectURL(blob);
+        url = URL.createObjectURL(await api.voice.preview({ draft }));
         clipsRef.current.set(key, url);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'The preview failed.');
         return;
       } finally {
-        setLoading(null);
+        setLoading(false);
       }
     }
     const audio = new Audio(url);
     audioRef.current = audio;
-    audio.onended = () => setPlaying((current) => (current === language ? null : current));
+    audio.onended = () => setPlaying(false);
     try {
       await audio.play();
-      setPlaying(language);
+      setPlaying(true);
     } catch {
       setError('Your browser blocked playback. Click the button again.');
     }
   }
 
-  const noVoice = !voice.trim();
+  const Icon = loading ? Loader2Icon : playing ? SquareIcon : PlayIcon;
   return (
     <div className={className}>
       <div className="grid gap-2 rounded-lg border border-dashed p-3 sm:p-4">
@@ -341,49 +268,29 @@ function VoicePreview({
           <div className="grid gap-0.5">
             <p className="text-sm font-medium">Preview</p>
             <p className="text-muted-foreground text-xs">
-              A short sample line with the choices above, saved or not. Each new sample uses the
-              provider’s credits.
+              {draft
+                ? 'A short sample line with the choices above, saved or not. It needs a free call slot.'
+                : 'Choose a model above to preview it.'}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {PREVIEW_LANGUAGES.map(({ id, label }) => {
-              const banglaBlocked = id === 'bn' && provider === 'deepgram';
-              const Icon = loading === id ? Loader2Icon : playing === id ? SquareIcon : PlayIcon;
-              return (
-                <Button
-                  key={id}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={noVoice || banglaBlocked || (loading !== null && loading !== id)}
-                  onClick={() => play(id)}
-                  aria-pressed={playing === id}
-                  title={banglaBlocked ? 'Deepgram’s voices are English-only' : undefined}
-                >
-                  <Icon className={loading === id ? 'animate-spin' : undefined} />
-                  {label}
-                </Button>
-              );
-            })}
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!draft || loading}
+            onClick={() => void play()}
+            aria-pressed={playing}
+          >
+            <Icon className={loading ? 'animate-spin' : undefined} />
+            {playing ? 'Stop' : 'Play'}
+          </Button>
         </div>
         {error && (
           <p role="alert" className="text-destructive text-xs">
             {error}
           </p>
         )}
-        {!error && provider === 'deepgram' && (
-          <p className="text-muted-foreground text-xs">
-            Deepgram has no Bangla voice, so Bangla replies won’t sound right.
-          </p>
-        )}
       </div>
     </div>
   );
-}
-
-/** The saved value stays selectable even when it isn't in the suggestion list. */
-function withCurrent(list: { id: string; label: string }[], current: string) {
-  if (!current || list.some((item) => item.id === current)) return list;
-  return [{ id: current, label: current }, ...list];
 }

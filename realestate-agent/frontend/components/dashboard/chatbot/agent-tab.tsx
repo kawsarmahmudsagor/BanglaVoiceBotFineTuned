@@ -113,7 +113,7 @@ export function AgentTab({ form, options }: { form: ConfigDraftApi; options: Age
 
       <SectionCard
         title="Opening instructions"
-        description="While left at the default, the agent opens with one of a few ready-made Bangla greetings, picked at random, so it starts speaking right away. A customised text is an instruction, not a script: the agent writes its own first message from it. A scheduled call to a lead with a booked viewing uses the follow-up greeting; any other scheduled call is a cold call."
+        description="The greeting is spoken exactly as written, word for word, so it starts right away; it is not an instruction for the agent to rephrase. Placeholders in braces are filled in before it is spoken. A scheduled call to a lead with a booked viewing uses the follow-up greeting; any other scheduled call is a cold call."
       >
         <div className="grid gap-5">
           <GreetingEditor

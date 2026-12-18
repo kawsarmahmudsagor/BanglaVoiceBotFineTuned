@@ -53,7 +53,10 @@ import type {
   SeriesRange,
   TextSourceCreate,
   UUID,
+  VoiceCatalogEntry,
   VoicePreviewRequest,
+  VoiceRef,
+  VoiceStatus,
 } from './types';
 
 // Re-exported so existing `import { type Client, api } from '@/lib/api-client'` keeps working.
@@ -231,12 +234,21 @@ const agentConfig = {
   update: (payload: AgentConfigUpdate) => patch<AgentConfig>('/api/agent-config', payload),
   options: () => get<AgentConfigOptions>('/api/agent-config/options'),
   resetPrompt: () => post<AgentConfig>('/api/agent-config/reset-prompt'),
-  /** mp3 of a sample line in the given voice. Spends the provider's credits. */
-  previewVoice: (payload: VoicePreviewRequest) =>
-    postForBlob('/api/agent-config/voice-preview', payload),
   /** Starts a background re-embed; poll `get()` for embedding_migration_status. */
   migrateEmbedding: (embedding_model: string) =>
     post<AgentConfig>('/api/agent-config/migrate-embedding', { embedding_model }),
+};
+
+/** Admin proxy to the voice service. 503 = the service is not running; 409 = no free slot. */
+const voice = {
+  catalog: () => get<VoiceCatalogEntry[]>('/api/voice/catalog'),
+  /** The reference voices of a TTS model. */
+  refs: (model: string) => get<VoiceRef[]>(`/api/voice/refs${qs({ model })}`),
+  /** Reloads the catalog (new training runs appear). */
+  rescan: () => post<VoiceCatalogEntry[]>('/api/voice/rescan'),
+  status: () => get<VoiceStatus>('/api/voice/status'),
+  /** WAV of the sample line in the unsaved TTS choice. Needs an idle slot. */
+  preview: (payload: VoicePreviewRequest) => postForBlob('/api/voice/preview', payload),
 };
 
 const conversations = {
@@ -315,6 +327,7 @@ export const api = {
   properties,
   offers,
   agentConfig,
+  voice,
   conversations,
   dashboard,
   rag,

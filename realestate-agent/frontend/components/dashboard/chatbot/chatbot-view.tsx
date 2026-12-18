@@ -70,7 +70,6 @@ function ChatbotForm({
 }) {
   const form = useConfigDraft(initial);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [customModelSelected, setCustomModelSelected] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -100,6 +99,8 @@ function ChatbotForm({
       toast.success('Settings saved', {
         description: 'The agent uses them from its next chat or call.',
       });
+      // Saved but not fully checked (the voice service is down).
+      if (result.config.warning) toast.warning(result.config.warning);
       void sources.reload();
       return;
     }
@@ -143,12 +144,7 @@ function ChatbotForm({
             <AgentTab form={form} options={options} />
           </TabsContent>
           <TabsContent value="model">
-            <ModelTab
-              form={form}
-              options={options}
-              customModelSelected={customModelSelected}
-              setCustomModelSelected={setCustomModelSelected}
-            />
+            <ModelTab form={form} />
           </TabsContent>
           <TabsContent value="knowledge">
             <KnowledgeTab form={form} options={options} sources={sources} />
@@ -162,7 +158,6 @@ function ChatbotForm({
           error={saveError}
           onDiscard={() => {
             setSaveError(null);
-            setCustomModelSelected(false);
             form.discard();
           }}
           onSave={() => void save()}

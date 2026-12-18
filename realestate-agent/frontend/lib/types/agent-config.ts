@@ -1,15 +1,7 @@
 import type { DateTimeString, UUID } from './common';
 
-export type LlmProvider = 'openrouter' | 'gemini';
-
 /** How long an OpenRouter model may reason before answering. Lower = faster replies. */
 export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high';
-
-/** Speech-to-text + text-to-speech vendor for voice calls. `openrouter` = ElevenLabs models
- * served through OpenRouter. */
-export type SttTtsProvider = 'elevenlabs' | 'openrouter' | 'deepgram';
-
-export type PreviewLanguage = 'en' | 'bn';
 
 export type EmbeddingMigrationStatus = 'running' | 'succeeded' | 'failed';
 
@@ -30,11 +22,11 @@ export interface AgentConfig {
   greeting_followup: string;
   greeting_followup_is_default: boolean;
 
-  llm_provider: LlmProvider;
-  llm_model: string;
+  /** Voice catalog slugs; null = the voice service's default. */
+  llm_model: string | null;
   temperature: number | null;
   max_output_tokens: number | null;
-  /** OpenRouter only. The saved value; null = the server default below. */
+  /** Only for LLMs whose catalog entry has `reasoning`. The saved value; null = the server default below. */
   reasoning_effort: ReasoningEffort | null;
   reasoning_effort_default: ReasoningEffort;
   /** The key itself is never returned. */
@@ -42,22 +34,14 @@ export interface AgentConfig {
   /** False when SETTINGS_ENCRYPTION_KEY is unset: saving a key returns 400. */
   encryption_available: boolean;
 
-  stt_tts_provider: SttTtsProvider;
-  deepgram_tts_model: string;
-  elevenlabs_voice_id: string;
-  /** In stt_tts_provider's id format; unused with deepgram. */
-  elevenlabs_tts_model: string;
-  elevenlabs_stt_model?: string;
-  elevenlabs_stt_language?: string;
-
-  /** Quick replies on gated voice calls: a small model answers turns that need no lookup
-   * (quick_fast_answer) and speaks a short line while a lookup runs (quick_filler). */
-  quick_reply_enabled: boolean;
-  quick_fast_answer: boolean;
-  quick_filler: boolean;
-  /** The saved model; null = the server default below. */
-  quick_reply_model: string | null;
-  quick_reply_model_default: string;
+  stt_model: string | null;
+  tts_model: string | null;
+  /** A reference voice id of tts_model (see VoiceRef). */
+  tts_ref: string | null;
+  tts_fast: boolean | null;
+  tts_nfe_step: number | null;
+  /** Comma-separated voice names whose স is spoken as শ; null = the service default. */
+  tts_sh_voices: string | null;
 
   rag_enabled: boolean;
   rag_top_k: number;
@@ -74,6 +58,8 @@ export interface AgentConfig {
   embedding_ready: boolean;
 
   updated_at: DateTimeString | null;
+  /** The save went through but could not be fully checked (the voice service is down). */
+  warning?: string | null;
 }
 
 /**
@@ -91,30 +77,22 @@ export interface AgentConfigUpdate {
   greeting_coldcall?: string | null;
   greeting_followup?: string | null;
 
-  llm_provider?: LlmProvider | null;
   llm_model?: string | null;
   /** 0..2 */
   temperature?: number | null;
   /** 1..32768 */
   max_output_tokens?: number | null;
-  /** OpenRouter only. Reset to the default when llm_provider changes. */
   reasoning_effort?: ReasoningEffort | null;
   api_key?: string | null;
 
-  stt_tts_provider?: SttTtsProvider | null;
-  deepgram_tts_model?: string | null;
-  elevenlabs_voice_id?: string | null;
-  /** Reset to the default when stt_tts_provider changes, unless sent with it. */
-  elevenlabs_tts_model?: string | null;
-  elevenlabs_stt_model?: string | null;
-  elevenlabs_stt_language?: string | null;
-
-  /** Null is ignored for the three switches. */
-  quick_reply_enabled?: boolean | null;
-  quick_fast_answer?: boolean | null;
-  quick_filler?: boolean | null;
-  /** One of the `quick_reply_models` options; null = the server default. */
-  quick_reply_model?: string | null;
+  stt_model?: string | null;
+  /** Changing it without `tts_ref` resets `tts_ref` on the server. */
+  tts_model?: string | null;
+  tts_ref?: string | null;
+  tts_fast?: boolean | null;
+  /** 8..64 */
+  tts_nfe_step?: number | null;
+  tts_sh_voices?: string | null;
 
   rag_enabled?: boolean | null;
   /** 1..20 */
@@ -134,34 +112,71 @@ export interface ModelOption {
   label: string;
 }
 
-/** Picker suggestions. LLM model ids are free text. */
+/** Picker suggestions for the knowledge base. Voice models come from the voice catalog. */
 export interface AgentConfigOptions {
-  llm_providers: LlmProvider[];
-  /** Keyed by LlmProvider. */
-  llm_models: Record<string, ModelOption[]>;
   embedding_models: ModelOption[];
-  stt_tts_providers: SttTtsProvider[];
-  deepgram_tts_voices: ModelOption[];
-  elevenlabs_voices: ModelOption[];
-  /** Keyed by provider ('elevenlabs', 'openrouter'): the ids differ between them. */
-  elevenlabs_tts_models: Record<string, ModelOption[]>;
-  elevenlabs_stt_models?: ModelOption[];
-  elevenlabs_stt_languages?: ModelOption[];
-  /** The only models quick replies accept. */
-  quick_reply_models: ModelOption[];
   /** Allowed `{placeholders}` per template field. */
   placeholders: Record<string, string[]>;
 }
 
-/** The unsaved voice choice to audition. `voice` is the ElevenLabs voice id, or the Deepgram
- * Aura model. `model` empty = the provider's default. */
-export interface VoicePreviewRequest {
-  stt_tts_provider: SttTtsProvider;
-  voice: string;
-  model?: string | null;
-  language: PreviewLanguage;
-}
-
 export interface MigrateEmbeddingRequest {
   embedding_model: string;
+}
+
+export type VoiceModelKind = 'stt' | 'tts' | 'llm';
+
+/** One model of the voice service's catalog (GET /api/voice/catalog). */
+export interface VoiceCatalogEntry {
+  slug: string;
+  kind: VoiceModelKind;
+  label: string;
+  family: string;
+  vram_mb: number;
+  /** LLMs only: takes a reasoning effort. */
+  reasoning: boolean;
+}
+
+/** A reference voice of a TTS model (GET /api/voice/refs). */
+export interface VoiceRef {
+  id: string;
+  label: string;
+  /** Clip length; null until a docs clip is downloaded or for a built-in voice. */
+  seconds: number | null;
+  /** Set for an F5 clip over 12 s (it garbles the speech); the text to show. */
+  warning: string | null;
+  kind: 'model' | 'clip';
+}
+
+export interface VoiceSlot {
+  id: number;
+  state: string;
+  version: number;
+}
+
+/** GET /api/voice/status. */
+export interface VoiceStatus {
+  slots: VoiceSlot[];
+  /** True while an LLM switch waits for calls to end: new calls get busy. */
+  draining: boolean;
+  version: number;
+  /** The version being applied; null = every slot runs the latest settings. */
+  pending_version: number | null;
+  last_error: string | null;
+  /** How many calls fit at once with the chosen models. */
+  slot_limit: number;
+}
+
+/** The unsaved TTS choice to audition. `tts_model` must be a concrete slug. */
+export interface VoicePreviewDraft {
+  tts_model: string;
+  tts_ref: string | null;
+  tts_fast: boolean | null;
+  tts_nfe_step: number | null;
+  tts_sh_voices: string | null;
+}
+
+export interface VoicePreviewRequest {
+  /** Empty = the service's sample line. At most 300 characters. */
+  text?: string | null;
+  draft: VoicePreviewDraft;
 }

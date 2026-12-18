@@ -1,10 +1,9 @@
 import type {
   AgentConfig,
   AgentConfigUpdate,
-  LlmProvider,
   ReasoningEffort,
-  SttTtsProvider,
   UUID,
+  VoiceCatalogEntry,
 } from '@/lib/api-client';
 
 /**
@@ -22,7 +21,7 @@ export interface ConfigDraft {
   greeting_coldcall: string | null;
   greeting_followup: string | null;
 
-  llm_provider: LlmProvider;
+  /** '' = the voice service's default model, for every model field below. */
   llm_model: string;
   temperature: string;
   max_output_tokens: string;
@@ -31,18 +30,15 @@ export interface ConfigDraft {
   /** Write-only: null keeps the saved key, '' removes it, anything else replaces it. */
   api_key: string | null;
 
-  stt_tts_provider: SttTtsProvider;
-  deepgram_tts_model: string;
-  elevenlabs_voice_id: string;
-  elevenlabs_tts_model: string;
-  elevenlabs_stt_model: string;
-  elevenlabs_stt_language: string;
-
-  quick_reply_enabled: boolean;
-  quick_fast_answer: boolean;
-  quick_filler: boolean;
-  /** '' = the server default. */
-  quick_reply_model: string;
+  stt_model: string;
+  tts_model: string;
+  /** A reference voice id of tts_model. */
+  tts_ref: string;
+  /** null = the service default. */
+  tts_fast: boolean | null;
+  tts_nfe_step: string;
+  /** Comma-separated voice names whose স is spoken as শ. */
+  tts_sh_voices: string;
 
   rag_enabled: boolean;
   rag_top_k: number;
@@ -64,22 +60,17 @@ export const FIELD_TAB: Record<DraftKey, ChatbotTab> = {
   greeting_inbound: 'agent',
   greeting_coldcall: 'agent',
   greeting_followup: 'agent',
-  llm_provider: 'model',
   llm_model: 'model',
   temperature: 'model',
   max_output_tokens: 'model',
   reasoning_effort: 'model',
   api_key: 'model',
-  stt_tts_provider: 'model',
-  deepgram_tts_model: 'model',
-  elevenlabs_voice_id: 'model',
-  elevenlabs_tts_model: 'model',
-  elevenlabs_stt_model: 'model',
-  elevenlabs_stt_language: 'model',
-  quick_reply_enabled: 'model',
-  quick_fast_answer: 'model',
-  quick_filler: 'model',
-  quick_reply_model: 'model',
+  stt_model: 'model',
+  tts_model: 'model',
+  tts_ref: 'model',
+  tts_fast: 'model',
+  tts_nfe_step: 'model',
+  tts_sh_voices: 'model',
   rag_enabled: 'knowledge',
   rag_top_k: 'knowledge',
   rag_similarity_threshold: 'knowledge',
@@ -101,22 +92,17 @@ export function draftFrom(config: AgentConfig): ConfigDraft {
     greeting_inbound: config.greeting_inbound,
     greeting_coldcall: config.greeting_coldcall,
     greeting_followup: config.greeting_followup,
-    llm_provider: config.llm_provider,
-    llm_model: config.llm_model,
+    llm_model: config.llm_model ?? '',
     temperature: config.temperature === null ? '' : String(config.temperature),
     max_output_tokens: config.max_output_tokens === null ? '' : String(config.max_output_tokens),
     reasoning_effort: config.reasoning_effort ?? '',
     api_key: null,
-    stt_tts_provider: config.stt_tts_provider,
-    deepgram_tts_model: config.deepgram_tts_model,
-    elevenlabs_voice_id: config.elevenlabs_voice_id,
-    elevenlabs_tts_model: config.elevenlabs_tts_model,
-    elevenlabs_stt_model: config.elevenlabs_stt_model ?? 'scribe_v2',
-    elevenlabs_stt_language: config.elevenlabs_stt_language ?? 'bn',
-    quick_reply_enabled: config.quick_reply_enabled,
-    quick_fast_answer: config.quick_fast_answer,
-    quick_filler: config.quick_filler,
-    quick_reply_model: config.quick_reply_model ?? '',
+    stt_model: config.stt_model ?? '',
+    tts_model: config.tts_model ?? '',
+    tts_ref: config.tts_ref ?? '',
+    tts_fast: config.tts_fast,
+    tts_nfe_step: config.tts_nfe_step === null ? '' : String(config.tts_nfe_step),
+    tts_sh_voices: config.tts_sh_voices ?? '',
     rag_enabled: config.rag_enabled,
     rag_top_k: config.rag_top_k,
     rag_similarity_threshold: config.rag_similarity_threshold,
@@ -153,7 +139,29 @@ export function rebase(draft: ConfigDraft, oldSaved: AgentConfig, newSaved: Agen
   return next;
 }
 
+/** Picking another TTS model drops the reference voice: a clip belongs to one model (the server
+ * does the same). Going back to the saved model brings the saved reference back. */
+export function changeTtsModel(draft: ConfigDraft, saved: AgentConfig, model: string): ConfigDraft {
+  const keep = model === (saved.tts_model ?? '');
+  return { ...draft, tts_model: model, tts_ref: keep ? (saved.tts_ref ?? '') : '' };
+}
+
+/** Whether the chosen LLM takes a reasoning effort. False for a model the catalog doesn't know,
+ * and for the service default (the catalog doesn't say which model that is). */
+export function llmSupportsReasoning(
+  catalog: VoiceCatalogEntry[] | undefined,
+  slug: string
+): boolean {
+  return Boolean(
+    slug && catalog?.some((entry) => entry.kind === 'llm' && entry.slug === slug && entry.reasoning)
+  );
+}
+
 export type FieldErrors = Partial<Record<DraftKey, string>>;
+
+/** The F5 step counts the voice service accepts for a preview and a call. */
+export const NFE_STEP_MIN = 8;
+export const NFE_STEP_MAX = 64;
 
 function wholeIn(text: string, min: number, max: number): number | null {
   if (!/^\s*\d+\s*$/.test(text)) return null;
@@ -195,8 +203,24 @@ export function buildUpdate(
         payload[key] = draft[key]?.trim() ? draft[key] : null;
         break;
       case 'llm_model':
-        payload.llm_model = draft.llm_model.trim() || null;
+      case 'stt_model':
+      case 'tts_model':
+      case 'tts_ref':
+      case 'tts_sh_voices':
+        // Blank = back to the voice service's default.
+        payload[key] = draft[key].trim() || null;
         break;
+      case 'tts_nfe_step': {
+        const text = draft.tts_nfe_step.trim();
+        if (!text) payload.tts_nfe_step = null;
+        else {
+          const value = wholeIn(text, NFE_STEP_MIN, NFE_STEP_MAX);
+          if (value === null) {
+            errors.tts_nfe_step = `Use a whole number from ${NFE_STEP_MIN} to ${NFE_STEP_MAX}, or leave it blank.`;
+          } else payload.tts_nfe_step = value;
+        }
+        break;
+      }
       case 'temperature': {
         const text = draft.temperature.trim();
         if (!text) payload.temperature = null;
@@ -221,9 +245,6 @@ export function buildUpdate(
       case 'reasoning_effort':
         payload.reasoning_effort = draft.reasoning_effort || null;
         break;
-      case 'quick_reply_model':
-        payload.quick_reply_model = draft.quick_reply_model || null;
-        break;
       case 'api_key':
         payload.api_key = draft.api_key;
         break;
@@ -239,13 +260,6 @@ export function buildUpdate(
         else payload.chunk_overlap = value;
         break;
       }
-      case 'deepgram_tts_model':
-      case 'elevenlabs_voice_id':
-      case 'elevenlabs_tts_model':
-      case 'elevenlabs_stt_model':
-      case 'elevenlabs_stt_language':
-        payload[key] = draft[key].trim() || null;
-        break;
       default:
         (payload as Record<string, unknown>)[key] = draft[key];
     }
