@@ -143,6 +143,8 @@ class LlamaCppBackend:
             effort = self.reasoning if self.reasoning in REASONING else "off"
             # "none" turns reasoning off on OpenRouter; the reasoning text itself is not requested (not spoken).
             body = {"reasoning": {"effort": "none" if effort == "off" else effort, "exclude": True}}
+            if self.settings.openrouter_provider_sort:
+                body["provider"] = {"sort": self.settings.openrouter_provider_sort}
             model, max_tokens = self.entry.model, params.max_tokens + REASONING_BUDGET[effort]
         else:
             body, model, max_tokens = THINKING_OFF, "local", params.max_tokens

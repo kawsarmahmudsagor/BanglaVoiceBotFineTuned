@@ -65,7 +65,7 @@ def _http_error(exc: urllib.error.HTTPError) -> str:
 
 def transcribe_wav(model: str, api_key: str, wav: bytes, *, language: str | None = None, prompt: str | None = None,
                    timeout_s: float = 60.0, url: str = TRANSCRIBE_URL, opener: Callable = urllib.request.urlopen,
-                   retry_wait_s: float = 1.5) -> dict:
+                   retry_wait_s: float = 1.5, provider_sort: str = "") -> dict:
     """One transcription request (JSON with base64 audio); the parsed response ({"text": ..., "usage": ...}).
     A rate limit or upstream failure is retried once. RuntimeError on failure."""
     body: dict = {"model": model, "input_audio": {"data": base64.b64encode(wav).decode("ascii"), "format": "wav"}}
@@ -73,6 +73,8 @@ def transcribe_wav(model: str, api_key: str, wav: bytes, *, language: str | None
         body["language"] = language
     if prompt:
         body["prompt"] = prompt
+    if provider_sort:
+        body["provider"] = {"sort": provider_sort}
     request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
                                      headers={"Authorization": f"Bearer {api_key}",
                                               "Content-Type": "application/json"})
@@ -97,6 +99,12 @@ def _api_key() -> str:
     return Settings.load().openrouter_api_key
 
 
+def _provider_sort() -> str:
+    from voicebot.config import Settings
+
+    return Settings.load().openrouter_provider_sort
+
+
 try:
     from RealtimeSTT.transcription_engines.base import (BaseTranscriptionEngine, TranscriptionEngineError,
                                                         TranscriptionInfo, TranscriptionResult)
@@ -119,6 +127,7 @@ else:
             self.timeout_s = float(opts.get("timeout_s", 60.0))
             self.prompt = opts.get("prompt") or None
             self.url = opts.get("url", TRANSCRIBE_URL)
+            self.provider_sort = opts["provider_sort"] if "provider_sort" in opts else _provider_sort()
             self._open = opener
 
         def warmup(self, audio) -> None:
@@ -129,7 +138,7 @@ else:
             try:
                 out = transcribe_wav(self.config.model, self.api_key, wav_bytes(audio), language=language or None,
                                      prompt=self.prompt if use_prompt else None, timeout_s=self.timeout_s,
-                                     url=self.url, opener=self._open)
+                                     url=self.url, opener=self._open, provider_sort=self.provider_sort)
             except RuntimeError as exc:
                 raise TranscriptionEngineError(str(exc)) from None
             text = (out.get("text") or "").strip()

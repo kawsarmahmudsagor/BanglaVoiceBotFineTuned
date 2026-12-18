@@ -89,6 +89,23 @@ def test_transcribe_sends_bangla_wav_and_returns_text():
     assert body["input_audio"]["format"] == "wav" and base64.b64decode(body["input_audio"]["data"])[:4] == b"RIFF"
 
 
+def test_provider_sort_in_json_body_and_omitted_when_empty(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_PROVIDER_SORT", raising=False)
+    op = Opener({"text": "ঠিক আছে"})
+    OpenRouterSTTEngine(CONFIG, api_key="sk-test", opener=op).transcribe(AUDIO, language="bn")
+    assert op.body()["provider"] == {"sort": "throughput"}
+    op = Opener({"text": "ঠিক আছে"})
+    transcribe_wav("m", "k", b"RIFF", opener=op)
+    assert "provider" not in op.body()
+    op = Opener({"text": "x"})
+    transcribe_wav("m", "k", b"RIFF", opener=op, provider_sort="price")
+    assert op.body()["provider"] == {"sort": "price"}
+    monkeypatch.setenv("OPENROUTER_PROVIDER_SORT", "off")
+    op = Opener({"text": "x"})
+    OpenRouterSTTEngine(CONFIG, api_key="sk-test", opener=op).transcribe(AUDIO, language="bn")
+    assert "provider" not in op.body()
+
+
 def test_rate_limit_retried_once_then_engine_error(monkeypatch):
     monkeypatch.setattr(openrouter_stt.time, "sleep", lambda s: None)
     op = Opener(http_error(429), {"text": "ঠিক আছে"})

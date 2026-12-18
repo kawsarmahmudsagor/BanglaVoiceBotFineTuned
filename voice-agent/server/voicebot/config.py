@@ -95,6 +95,19 @@ def _seller_prompt() -> str:
     return SELLER_SYSTEM_PROMPT
 
 
+def _provider_sort(raw: str) -> str:
+    """throughput|latency|price; "off" sends no provider preference (an empty variable means the default)."""
+    v = _choice("throughput", "latency", "price", "off")(raw)
+    return "" if v == "off" else v
+
+
+def _positive_int(raw: str) -> int:
+    n = int(raw)
+    if n < 1:
+        raise ValueError("expected an integer of 1 or more")
+    return n
+
+
 @dataclass(frozen=True)
 class Settings:
     llm_backend: str
@@ -168,6 +181,9 @@ class Settings:
     openrouter_tts_speed: float = 1.0
     # LLM_REASONING: reasoning effort for cloud (OpenRouter) LLMs: off | low | medium | high; the UI changes it live
     llm_reasoning: str = "off"
+    # OpenRouter provider routing for every OpenRouter request (LLM, TTS, STT): throughput|latency|price, "" = none
+    openrouter_provider_sort: str = "throughput"
+    llama_parallel: int = 1  # llama-server --parallel slots (concurrent chats); 1 = the default single slot
 
     @classmethod
     def load(cls, env: Mapping[str, str] | None = None, env_file: Path | None = None, *,
@@ -280,4 +296,6 @@ class Settings:
             openrouter_tts_sample_rate=get("OPENROUTER_TTS_SAMPLE_RATE", "44100", int),
             openrouter_tts_speed=get("OPENROUTER_TTS_SPEED", "1.0", float),
             llm_reasoning=get("LLM_REASONING", "off", _choice("off", "low", "medium", "high")),
+            openrouter_provider_sort=get("OPENROUTER_PROVIDER_SORT", "throughput", _provider_sort),
+            llama_parallel=get("LLAMA_PARALLEL", "1", _positive_int),
         )

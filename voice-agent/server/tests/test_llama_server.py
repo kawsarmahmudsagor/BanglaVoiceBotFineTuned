@@ -31,6 +31,15 @@ def test_command(exe, tmp_path):
     assert srv.command() == [str(exe), "-hf", "unsloth/Qwen3.5-9B-GGUF:Q4_K_M", "--no-mmproj", "--jinja",
                              "-ngl", "99", "-np", "1", "-c", "8192", "--host", "127.0.0.1", "--port", "8091"]
 
+def test_command_parallel(exe, tmp_path):
+    srv, _ = make(exe, tmp_path, LLAMA_PARALLEL="3")
+    cmd = srv.command()
+    assert cmd[cmd.index("--parallel") + 1] == "3" and "-np" not in cmd
+    assert "--parallel" not in make(exe, tmp_path)[0].command()
+    dcmd = LlamaServer(docker_settings(LLAMA_PARALLEL="3"), home=tmp_path).command()
+    assert dcmd[dcmd.index("--parallel") + 1] == "3" and "-np" not in dcmd
+
+
 def test_missing_binary(tmp_path):
     srv, _ = make(tmp_path / "nope.exe", tmp_path)
     with pytest.raises(LlamaServerError, match="fetch_llama_server.ps1"): srv.start()

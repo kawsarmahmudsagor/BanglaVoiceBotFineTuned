@@ -92,6 +92,30 @@ def test_reference_clip_is_sent_for_cloning(tmp_path):
     assert text_ref == {"type": "text", "text": "আমি ফারহান।"}
 
 
+def test_provider_sort_in_body_and_omitted_when_empty():
+    op = Opener(PCM)
+    list(client(op, provider_sort="throughput").synth({"text": "আমি।"}))
+    assert op.body()["provider"] == {"sort": "throughput"}
+    op = Opener(PCM)
+    list(client(op).synth({"text": "আমি।"}))
+    assert "provider" not in op.body()
+
+
+def test_stream_factory_passes_the_settings_sort():
+    from voicebot.bn.openrouter_tts import make_openrouter_stream  # noqa: F401
+    import voicebot.bn.openrouter_tts as m
+    seen = {}
+    class C(m.OpenRouterClient):
+        def __init__(self, *a, **kw): seen.update(kw); super().__init__(*a, **kw)
+    orig, m.OpenRouterClient = m.OpenRouterClient, C
+    try:
+        entry = next(e for e in load_catalog(REPO_ROOT / "server" / "voicebot" / "catalog.toml") if e.engine == "openrouter" and e.kind == "tts")
+        make_openrouter_stream(entry, SETTINGS)
+    finally:
+        m.OpenRouterClient = orig
+    assert seen["provider_sort"] == "throughput"
+
+
 def test_builtin_voice_sends_no_reference_but_the_voice_id():
     op = Opener(PCM)
     list(client(op, voice="abc123").synth({"text": "হ্যালো", "ref_wav": "", "ref_text": ""}))

@@ -93,6 +93,7 @@ class LlamaServer:
     def command(self) -> list[str]:
         s = self.settings
         mounts, model = self._model_args()
+        slots = ["-np", "1"] if s.llama_parallel <= 1 else ["--parallel", str(s.llama_parallel)]
         if self.docker:
             return ["docker", "run", "--rm", "--name", s.llama_container, "--gpus", "all",
                     "-p", f"127.0.0.1:{s.llama_port}:8080",
@@ -100,10 +101,10 @@ class LlamaServer:
                     # Newer llama.cpp stores -hf downloads in the Hugging Face cache. Persist it (in a folder of
                     # its own: the container writes as root) so a --rm container does not re-download the GGUF.
                     "-v", f"{self._home}/.cache/llama.cpp/hf:/root/.cache/huggingface", *mounts, s.llama_image,
-                    *model, "--jinja", "-ngl", "99", "-np", "1",
+                    *model, "--jinja", "-ngl", "99", *slots,
                     "-c", str(s.llama_ctx), "--host", "0.0.0.0", "--port", "8080"]
         return [str(s.llama_server_path), *model, "--jinja",
-                "-ngl", "99", "-np", "1", "-c", str(s.llama_ctx), "--host", s.llama_host, "--port", str(s.llama_port)]
+                "-ngl", "99", *slots, "-c", str(s.llama_ctx), "--host", s.llama_host, "--port", str(s.llama_port)]
 
     def start(self) -> None:
         s = self.settings

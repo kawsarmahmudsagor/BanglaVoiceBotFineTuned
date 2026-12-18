@@ -70,7 +70,23 @@ def test_cloud_stream_sends_model_and_reasoning_off_by_default():
     b, _ = make(); b.start(); c = cloud_client(b)
     assert list(b.stream(MSGS, P, threading.Event())) == ["Hi"]
     assert c.kwargs["model"] == "openai/gpt-6-luna" and c.kwargs["max_tokens"] == 256
-    assert c.kwargs["extra_body"] == {"reasoning": {"effort": "none", "exclude": True}}
+    assert c.kwargs["extra_body"] == {"reasoning": {"effort": "none", "exclude": True},
+                                      "provider": {"sort": "throughput"}}
+
+
+def test_cloud_body_has_provider_sort():
+    b, _ = make(); b.start(); c = cloud_client(b)
+    list(b.stream(MSGS, P, threading.Event()))
+    assert c.kwargs["extra_body"]["provider"] == {"sort": "throughput"}
+    b, _ = make(OPENROUTER_PROVIDER_SORT="latency"); b.start(); c = cloud_client(b)
+    list(b.stream(MSGS, P, threading.Event()))
+    assert c.kwargs["extra_body"]["provider"] == {"sort": "latency"}
+
+
+def test_provider_sort_empty_omits_field():
+    b, _ = make(OPENROUTER_PROVIDER_SORT="off"); b.start(); c = cloud_client(b)
+    list(b.stream(MSGS, P, threading.Event()))
+    assert "provider" not in c.kwargs["extra_body"]
 
 
 @pytest.mark.parametrize("effort", ["low", "medium", "high"])

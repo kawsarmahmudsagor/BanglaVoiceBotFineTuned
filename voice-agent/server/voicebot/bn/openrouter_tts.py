@@ -51,8 +51,10 @@ class OpenRouterClient:
 
     def __init__(self, model: str, api_key: str, *, sample_rate: int = 44100, speed: float = 1.0,
                  voice: str | None = None, timeout_s: float = 60.0, url: str = SPEECH_URL,
-                 opener: Callable = urllib.request.urlopen, retry_wait_s: float = 1.5):
+                 opener: Callable = urllib.request.urlopen, retry_wait_s: float = 1.5,
+                 provider_sort: str = ""):
         self.model, self.api_key, self.speed, self.voice = model, api_key, speed, voice
+        self.provider_sort = provider_sort
         self.timeout_s, self.url, self._open, self.retry_wait_s = timeout_s, url, opener, retry_wait_s
         self.sample_rate: int | None = None
         self._rate = int(sample_rate)
@@ -100,6 +102,8 @@ class OpenRouterClient:
             body["input_references"] = refs
         elif self.voice:
             body["voice"] = self.voice
+        if self.provider_sort:
+            body["provider"] = {"sort": self.provider_sort}
         return body
 
     def _post(self, body: dict):
@@ -162,5 +166,6 @@ def make_openrouter_stream(entry, settings, *, opener: Callable = urllib.request
                               sample_rate=int(opts.get("sample_rate", getattr(settings, "openrouter_tts_sample_rate",
                                                                               44100))),
                               speed=float(opts.get("speed", getattr(settings, "openrouter_tts_speed", 1.0))),
-                              voice=opts.get("voice") or entry.voice, opener=opener)
+                              voice=opts.get("voice") or entry.voice, opener=opener,
+                              provider_sort=getattr(settings, "openrouter_provider_sort", ""))
     return make_worker_stream(entry, settings, spawn=lambda family: client)

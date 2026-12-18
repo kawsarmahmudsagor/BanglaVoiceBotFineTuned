@@ -87,6 +87,23 @@ def test_tools_settings():   # spec 2026-12-10
 
 
 
+def test_provider_sort_and_llama_parallel_settings():
+    from voicebot.config import ConfigError, Settings
+    s = Settings.load(env={})
+    assert (s.openrouter_provider_sort, s.llama_parallel) == ("throughput", 1)
+    s = Settings.load(env={"OPENROUTER_PROVIDER_SORT": "price", "LLAMA_PARALLEL": "3"})
+    assert (s.openrouter_provider_sort, s.llama_parallel) == ("price", 3)
+    assert Settings.load(env={"OPENROUTER_PROVIDER_SORT": "off"}).openrouter_provider_sort == ""
+
+
+def test_bad_provider_sort_rejected():
+    from voicebot.config import ConfigError, Settings
+    with pytest.raises(ConfigError, match="OPENROUTER_PROVIDER_SORT"):
+        Settings.load(env={"OPENROUTER_PROVIDER_SORT": "fastest"})
+    with pytest.raises(ConfigError, match="LLAMA_PARALLEL"):
+        Settings.load(env={"LLAMA_PARALLEL": "0"})
+
+
 def test_llm_reasoning_and_sonya_prompt_preset():
     from voicebot.config import ConfigError, Settings
     from voicebot.shop.sonya import SONYA_SYSTEM_PROMPT
