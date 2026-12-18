@@ -1,22 +1,41 @@
-import type { AgentState } from '@livekit/components-react';
+import type { AgentState } from '@/lib/voice-client/protocol';
+import type { Connection } from '@/lib/voice-client/state';
+
+/** Shown when every voice slot is taken (the busy event). */
+export const BUSY_TEXT = 'আমাদের এজেন্ট এখন অন্য কলে আছেন, একটু পরে আবার চেষ্টা করুন।';
+/** Shown when the call could not be set up (the voice service is not running or refused the ticket). */
+export const VOICE_DOWN_TEXT = 'ভয়েস সার্ভিস চালু নেই';
+/** A tts/llm failure mid-call: the call stays connected, the agent just missed a reply. */
+export const HICCUP_TEXT = 'একটু সমস্যা হয়েছে…';
+/** Error event codes that are only a hiccup. */
+export const HICCUP_CODES: ReadonlySet<string> = new Set(['tts_error', 'tts_failed', 'llm_error']);
 
 /** What the call screen says under the agent's name. */
-export function statusLabel(state: AgentState): string {
-  switch (state) {
-    case 'speaking':
-      return 'Speaking…';
-    case 'thinking':
-      return 'Thinking…';
-    case 'listening':
-      return 'Listening…';
-    case 'failed':
-    case 'disconnected':
+export function statusLabel(connection: Connection, state: AgentState): string {
+  switch (connection) {
+    case 'ended':
+    case 'error':
+    case 'busy':
       return 'Call ended';
-    case 'connecting':
-    case 'initializing':
-    case 'idle':
-    case 'pre-connect-buffering':
+    case 'connected':
+      switch (state) {
+        case 'speaking':
+          return 'Speaking…';
+        case 'thinking':
+          return 'Thinking…';
+        case 'listening':
+          return 'Listening…';
+        default:
+          return 'Connecting…';
+      }
     default:
       return 'Connecting…';
   }
+}
+
+/** Why a call is not up, for the screen the visitor is left on; null when there is nothing to explain. */
+export function callNotice(connection: Connection): string | null {
+  if (connection === 'busy') return BUSY_TEXT;
+  if (connection === 'error') return VOICE_DOWN_TEXT;
+  return null;
 }

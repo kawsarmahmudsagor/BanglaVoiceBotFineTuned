@@ -35,7 +35,7 @@ export function ConversationHistoryMenu({
   onShowCurrent,
 }: {
   visitorId: string;
-  currentRoom: string | undefined;
+  currentRoom?: string;
   isConnected: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -98,7 +98,7 @@ function ConversationList({
   onSelect,
 }: {
   visitorId: string;
-  currentRoom: string | undefined;
+  currentRoom?: string;
   onSelect: (conversation: VisitorConversationSummary) => void;
 }) {
   const [state, setState] = useState<ListState>({ status: 'loading' });

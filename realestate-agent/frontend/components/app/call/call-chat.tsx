@@ -3,9 +3,7 @@
 import { type KeyboardEvent, type Ref, useEffect, useRef, useState } from 'react';
 import { CheckIcon, MessageCircleIcon, SendHorizontalIcon } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { toast } from 'sonner';
-import { useChat } from '@livekit/components-react';
-import { useGreetingDone } from '@/lib/livekit-text-streams';
+import { useVoiceSession } from '@/components/voice/voice-session-provider';
 import { cn } from '@/lib/shadcn/utils';
 
 interface ConversationButtonProps {
@@ -56,15 +54,12 @@ interface ChatComposerProps {
 }
 
 /**
- * The conversation's message box. Typing works during the greeting, but Send waits for it to
- * finish (the agent drops text sent earlier). The message shows up in the conversation once the
- * agent receives it.
+ * The conversation's message box. The message shows up in the conversation once the agent has
+ * heard it.
  */
 export function ChatComposer({ focusWhen, onEscape, className }: ChatComposerProps) {
-  const { send } = useChat();
-  const greetingDone = useGreetingDone();
+  const { sendText, connection } = useVoiceSession();
   const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
   const [sentTick, setSentTick] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -78,23 +73,14 @@ export function ChatComposer({ focusWhen, onEscape, className }: ChatComposerPro
     return () => clearTimeout(timer);
   }, [sentTick]);
 
-  const canSend = greetingDone && !sending && text.trim().length > 0;
+  const canSend = connection === 'connected' && text.trim().length > 0;
 
-  const submit = async () => {
+  const submit = () => {
     if (!canSend) return;
-    const message = text.trim();
-    setSending(true);
-    try {
-      await send(message);
-      setText('');
-      setSentTick(true);
-    } catch (error) {
-      console.error('Failed to send chat message:', error);
-      toast.error('Message not sent', { description: 'Check your connection and try again.' });
-    } finally {
-      setSending(false);
-      inputRef.current?.focus();
-    }
+    sendText(text.trim());
+    setText('');
+    setSentTick(true);
+    inputRef.current?.focus();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -109,7 +95,7 @@ export function ChatComposer({ focusWhen, onEscape, className }: ChatComposerPro
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        void submit();
+        submit();
       }}
       className={cn(
         'flex h-12 items-center gap-2 rounded-full border border-white/12 bg-white/[0.06] pr-1.5 pl-4',
@@ -127,7 +113,7 @@ export function ChatComposer({ focusWhen, onEscape, className }: ChatComposerPro
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         autoComplete="off"
-        placeholder={greetingDone ? 'Type a message…' : 'Wait for the greeting to finish…'}
+        placeholder="Type a message…"
         className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-[15px] outline-none"
       />
       <AnimatePresence>

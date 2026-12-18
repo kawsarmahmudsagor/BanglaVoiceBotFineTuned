@@ -16,9 +16,6 @@ export interface CallScheduleOut {
   client_id: UUID;
   scheduled_at: DateTimeString;
   status: CallStatus;
-  /** Set -> rings this phone (E.164) instead of the browser incoming-call screen. */
-  dial_number: string | null;
-  livekit_room_name: string | null;
   dispatched_at: DateTimeString | null;
   answered_at: DateTimeString | null;
   completed_at: DateTimeString | null;
@@ -48,8 +45,6 @@ export type CallDeclineReason = 'cancelled' | 'missed';
 export interface CallScheduleCreate {
   client_id: UUID;
   scheduled_at: DateTimeString;
-  /** Phone number to ring; blank/omitted keeps the browser incoming-call flow. */
-  dial_number?: string | null;
 }
 
 export interface CallScheduleUpdate {

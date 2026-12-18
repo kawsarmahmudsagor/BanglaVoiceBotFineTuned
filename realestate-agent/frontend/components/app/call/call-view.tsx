@@ -1,35 +1,28 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { PresenceContext } from 'motion/react';
-import {
-  useIsSpeaking,
-  useLocalParticipant,
-  useSessionContext,
-  useSessionMessages,
-  useVoiceAssistant,
-} from '@livekit/components-react';
-import { ApartmentShortlist, placeShortlistResults } from '@/components/app/apartment-shortlist';
-import { useCallAudio } from '@/components/app/call/call-audio-provider';
-import { type CallActivity, CallAvatar } from '@/components/app/call/call-avatar';
-import { ConversationButton } from '@/components/app/call/call-chat';
-import { CallControls } from '@/components/app/call/call-controls';
-import { CallOverlay } from '@/components/app/call/call-overlay';
-import { CallWaveform } from '@/components/app/call/call-waveform';
-import { ConversationPane } from '@/components/app/call/conversation-pane';
-import { statusLabel } from '@/components/app/call/status';
-import { useAgentEndCall } from '@/hooks/useAgentEndCall';
-import {
-  type ShortlistResult,
-  useApartmentShortlist,
-  useBookingForm,
-  useVisibleMessages,
-} from '@/lib/livekit-text-streams';
+import { ApartmentShortlist } from '@/components/app/apartment-shortlist';
+import { useVoiceSession } from '@/components/voice/voice-session-provider';
 import { cn } from '@/lib/shadcn/utils';
+import type { TranscriptItem } from '@/lib/voice-client/state';
+import { useBookingForm, useEndCall, useListingFocus, useShortlist } from '@/lib/voice-events';
+import { type CallActivity, CallAvatar } from './call-avatar';
+import { ConversationButton } from './call-chat';
+import { CallControls } from './call-controls';
+import { CallOverlay } from './call-overlay';
+import { CallWaveform } from './call-waveform';
+import { dismissMerged, mergeCardResults } from './card-results';
+import { ConversationPane } from './conversation-pane';
+import { placeResults } from './place-results';
+import { callNotice, statusLabel } from './status';
+import { usePlacedTranscript } from './use-placed-transcript';
 
 const CONVERSATION_ID = 'call-conversation';
+// The caller counts as talking above this mic level (the voice session's 0-1 RMS).
+const MIC_ACTIVE_LEVEL = 0.02;
 
-export interface AgentSessionView_01Props {
+export interface CallViewProps {
   /**
    * Shows the chat bubble that opens the Conversation UI (transcript and message box).
    *
@@ -43,56 +36,54 @@ export interface AgentSessionView_01Props {
 }
 
 /**
- * The in-call screen. The Call UI: the agent's avatar with voice animations, Mic / End call /
- * Speaker, and the latest search result or a booking form over the call. Its chat bubble opens
- * the Conversation UI, the call's transcript and message box, in a pane on the right. Always
- * dark. Lays itself out by its own width (`@container`).
+ * The in-call screen. The Call UI: the agent's avatar with voice animations, Mic / End call, and
+ * the latest search result or a booking form over the call. Its chat bubble opens the
+ * Conversation UI, the call's transcript and message box, in a pane on the right. Always dark.
+ * Lays itself out by its own width (`@container`). Needs a VoiceSessionProvider above it.
  */
-export function AgentSessionView_01({
+export function CallView({
   supportsChatInput = true,
   companyName,
   ref,
   className,
   ...props
-}: React.ComponentProps<'section'> & AgentSessionView_01Props) {
-  const session = useSessionContext();
-  const { state: agentState, audioTrack: agentTrack } = useVoiceAssistant();
-  const micTrack = session.local.microphoneTrack;
-  const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
-  const userSpeaking = useIsSpeaking(localParticipant);
-  const { muted: speakerMuted } = useCallAudio();
+}: React.ComponentProps<'section'> & CallViewProps) {
+  const { connection, agentState, transcript, micOn, levels, hangUp } = useVoiceSession();
   // The agent ends the call after its goodbye, the way the End call button does.
-  useAgentEndCall(() => void session.end());
+  useEndCall(() => hangUp());
 
-  // Mounted once for the whole call, whether or not the conversation is open: livekit-client
-  // allows one handler per topic, and the transcript has to collect turns all along.
-  const { messages: sessionMessages } = useSessionMessages(session);
-  const messages = useVisibleMessages(sessionMessages);
-  const { results: shortlistResults, dismiss: dismissShortlist } = useApartmentShortlist();
+  const shortlist = useShortlist();
+  const focus = useListingFocus();
   const bookingForms = useBookingForm();
 
-  // The conversation shows every search result, each after the turn it belongs to.
-  const placement = useMemo(
-    () => placeShortlistResults(messages, shortlistResults),
-    [messages, shortlistResults]
+  // The conversation shows every result, each after the turn it belongs to.
+  const results = useMemo(
+    () => mergeCardResults(shortlist.results, focus.results),
+    [shortlist.results, focus.results]
   );
-  const renderResults = (results: ShortlistResult[] | undefined) =>
-    results?.length
-      ? results.map((result) => (
-          <ApartmentShortlist key={result.id} result={result} onDismiss={dismissShortlist} />
+  const dismissResult = (id: number) => dismissMerged(id, shortlist.dismiss, focus.dismiss);
+  const placed = usePlacedTranscript(transcript);
+  const placement = useMemo(() => placeResults(placed, results), [placed, results]);
+  const renderResults = (list: typeof results | undefined) =>
+    list?.length
+      ? list.map((result) => (
+          <ApartmentShortlist key={result.id} result={result} onDismiss={dismissResult} />
         ))
       : undefined;
+  const renderAfterItem = (item: TranscriptItem) => renderResults(placement.byItemId.get(item.id));
 
   const activity: CallActivity =
     agentState === 'speaking'
       ? 'agent'
-      : userSpeaking && isMicrophoneEnabled && agentState === 'listening'
+      : micOn && levels.mic > MIC_ACTIVE_LEVEL && agentState === 'listening'
         ? 'user'
         : null;
 
   const [conversationOpen, setConversationOpen] = useState(false);
   const conversationButtonRef = useRef<HTMLButtonElement>(null);
   const [overlayVisible, setOverlayVisible] = useState(false);
+  const onEndCall = useCallback(() => hangUp(), [hangUp]);
+  const notice = callNotice(connection);
 
   return (
     <section
@@ -133,9 +124,8 @@ export function AgentSessionView_01({
                 <CallAvatar
                   activity={activity}
                   agentState={agentState}
-                  agentTrack={agentTrack}
-                  micTrack={micTrack}
-                  speakerMuted={speakerMuted}
+                  agentLevel={levels.agent}
+                  micLevel={levels.mic}
                   className="w-28 @5xl:w-48 [@media(max-height:500px)]:w-16"
                 />
               </div>
@@ -144,23 +134,22 @@ export function AgentSessionView_01({
                   Your {companyName ? `${companyName} ` : ''}agent
                 </p>
                 <p role="status" aria-live="polite" className="text-muted-foreground mt-1 text-sm">
-                  {statusLabel(agentState)}
-                  {speakerMuted && <span className="text-brass block text-xs">Speaker off</span>}
+                  {statusLabel(connection, agentState)}
+                  {notice && <span className="text-brass block text-xs">{notice}</span>}
                 </p>
               </div>
               <CallWaveform
                 activity={activity}
                 agentState={agentState}
-                agentTrack={agentTrack}
-                micTrack={micTrack}
-                speakerMuted={speakerMuted}
+                level={activity === 'user' ? levels.mic : levels.agent}
                 className="mt-4 @5xl:mt-8"
               />
             </div>
 
             <CallOverlay
-              results={shortlistResults}
-              forms={bookingForms}
+              results={results}
+              forms={bookingForms.forms}
+              bookingActions={bookingForms}
               onVisibleChange={setOverlayVisible}
             />
           </div>
@@ -168,7 +157,7 @@ export function AgentSessionView_01({
           {/* Dock */}
           <div className="relative grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 pb-4 @5xl:px-6 @5xl:pb-8">
             <span />
-            <CallControls onEndCall={() => void session.end()} />
+            <CallControls onEndCall={onEndCall} />
             {supportsChatInput && (
               <ConversationButton
                 ref={conversationButtonRef}
@@ -191,8 +180,8 @@ export function AgentSessionView_01({
               conversationButtonRef.current?.focus();
             }}
             agentState={agentState}
-            messages={messages}
-            renderAfterMessage={(message) => renderResults(placement.byMessageId.get(message.id))}
+            items={transcript}
+            renderAfterItem={renderAfterItem}
             trailingContent={renderResults(placement.unplaced)}
           />
         )}

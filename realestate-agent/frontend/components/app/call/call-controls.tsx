@@ -1,15 +1,14 @@
 'use client';
 
-import { MicIcon, MicOffIcon, PhoneOffIcon, Volume2Icon, VolumeXIcon } from 'lucide-react';
-import { useInputControls } from '@/hooks/agents-ui/use-agent-control-bar';
+import { MicIcon, MicOffIcon, PhoneOffIcon } from 'lucide-react';
+import { useVoiceSession } from '@/components/voice/voice-session-provider';
 import { cn } from '@/lib/shadcn/utils';
-import { useCallAudio } from './call-audio-provider';
 
 const ROUND =
   'grid shrink-0 place-items-center rounded-full outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/60 disabled:opacity-50';
 const QUIET =
   'size-12 @5xl:size-14 border border-white/10 bg-white/[0.06] text-foreground backdrop-blur-md hover:bg-white/[0.12]';
-// A switched-off mic or speaker reads as "on" visually: a filled light button.
+// A switched-off mic reads as "on" visually: a filled light button.
 const QUIET_OFF = 'border-transparent bg-foreground text-background hover:bg-foreground/85';
 
 interface CallControlsProps {
@@ -17,18 +16,16 @@ interface CallControlsProps {
   className?: string;
 }
 
-/** Mic, End call and Speaker: the call's three buttons. */
+/** Mic and End call: the call's buttons. */
 export function CallControls({ onEndCall, className }: CallControlsProps) {
-  const { microphoneToggle } = useInputControls();
-  const { muted: speakerMuted, toggleMuted } = useCallAudio();
-  const micOff = !microphoneToggle.enabled;
+  const { micOn, setMic } = useVoiceSession();
+  const micOff = !micOn;
 
   return (
     <div className={cn('flex items-center gap-3 @5xl:gap-8', className)}>
       <button
         type="button"
-        onClick={() => void microphoneToggle.toggle()}
-        disabled={microphoneToggle.pending}
+        onClick={() => setMic(micOff)}
         aria-label="Mute microphone"
         aria-pressed={micOff}
         title={micOff ? 'Unmute microphone' : 'Mute microphone'}
@@ -52,21 +49,6 @@ export function CallControls({ onEndCall, className }: CallControlsProps) {
         )}
       >
         <PhoneOffIcon aria-hidden="true" className="size-7" />
-      </button>
-
-      <button
-        type="button"
-        onClick={toggleMuted}
-        aria-label="Mute speaker"
-        aria-pressed={speakerMuted}
-        title={speakerMuted ? 'Turn speaker on' : 'Turn speaker off'}
-        className={cn(ROUND, QUIET, speakerMuted && QUIET_OFF)}
-      >
-        {speakerMuted ? (
-          <VolumeXIcon aria-hidden="true" className="size-6" />
-        ) : (
-          <Volume2Icon aria-hidden="true" className="size-6" />
-        )}
       </button>
     </div>
   );

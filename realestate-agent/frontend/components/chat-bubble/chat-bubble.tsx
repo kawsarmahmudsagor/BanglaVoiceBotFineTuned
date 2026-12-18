@@ -10,9 +10,7 @@ import {
   XIcon,
 } from 'lucide-react';
 import type { AppConfig } from '@/app-config';
-import { StartAudioButton } from '@/components/agents-ui/start-audio-button';
 import { AppSetup } from '@/components/app/app';
-import { CallAudioProvider } from '@/components/app/call/call-audio-provider';
 import { ViewController } from '@/components/app/view-controller';
 import { CHAT_PANEL_ID, useChatBubble } from '@/components/chat-bubble/chat-bubble-context';
 import {
@@ -27,14 +25,12 @@ import { getStyles } from '@/lib/utils';
 /**
  * The public site's agent: a launcher fixed to the bottom-right corner and the chat panel it
  * opens (a full-screen sheet below `sm`). Rendered once by the (site) layout and always mounted:
- * closing the panel only hides it, so the session, its audio and the transcript/text-stream
- * hooks inside the session view (one handler per topic) are never torn down or registered twice.
- * For the same reason an earlier conversation from the history is shown *over* the session view,
- * which stays mounted (just invisible) underneath.
+ * closing the panel only hides it, so the call, its audio and the transcript hooks inside the
+ * call view are never torn down. For the same reason an earlier conversation from the history is
+ * shown *over* the call view, which stays mounted (just invisible) underneath.
  */
 export function ChatBubble({ appConfig }: { appConfig: AppConfig }) {
   const {
-    session,
     isOpen,
     isConnected,
     open,
@@ -49,11 +45,9 @@ export function ChatBubble({ appConfig }: { appConfig: AppConfig }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [viewing, setViewing] = useState<VisitorConversationSummary | null>(null);
   const styles = getStyles(appConfig, 'panel');
-  // The live session's room, left out of the history (it's the conversation on screen).
-  const currentRoom = isConnected ? session.room.name || undefined : undefined;
 
   return (
-    <CallAudioProvider session={session}>
+    <>
       <AppSetup />
 
       <div
@@ -94,11 +88,9 @@ export function ChatBubble({ appConfig }: { appConfig: AppConfig }) {
             </span>
           )}
           <span className="flex-1" />
-          <StartAudioButton label="Allow audio" size="sm" />
           {visitorId && (
             <ConversationHistoryMenu
               visitorId={visitorId}
-              currentRoom={currentRoom}
               isConnected={isConnected}
               open={historyOpen}
               onOpenChange={setHistoryOpen}
@@ -197,6 +189,6 @@ export function ChatBubble({ appConfig }: { appConfig: AppConfig }) {
           />
         )}
       </Button>
-    </CallAudioProvider>
+    </>
   );
 }

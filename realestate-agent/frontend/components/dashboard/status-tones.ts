@@ -99,6 +99,7 @@ export const CONVERSATION_STATUS: Record<ConversationStatus, StatusStyle> = {
 export const CONVERSATION_CHANNEL: Record<ConversationChannel, string> = {
   inbound_chat: 'Inbound chat',
   outbound_coldcall: 'Outbound call',
+  outbound_followup: 'Follow-up call',
 };
 
 export const PROPERTY_TYPE: Record<PropertyType, string> = {

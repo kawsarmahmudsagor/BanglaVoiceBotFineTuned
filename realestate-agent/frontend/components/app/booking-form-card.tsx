@@ -3,25 +3,17 @@
 import { type FormEvent, useId, useRef, useState } from 'react';
 import { CalendarCheckIcon, CalendarDaysIcon, HomeIcon, Loader2Icon } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useAgent, useMaybeRoomContext } from '@livekit/components-react';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Message, MessageContent } from '@/components/ui/message';
-import type { BookingFormData } from '@/lib/livekit-text-streams';
+import type { BookingFormData, BookingResult, UseBookingFormReturn } from '@/lib/voice-events';
 
-// Must match RPC_SUBMIT / RPC_EDIT / RPC_CONFIRM in backend/app/agent/booking.py.
-const RPC_SUBMIT = 'booking.submit';
-const RPC_EDIT = 'booking.edit';
-const RPC_CONFIRM = 'booking.confirm';
+/** What the form's buttons send to the agent (the call view's useBookingForm). */
+export type BookingActions = Pick<UseBookingFormReturn, 'submit' | 'confirm' | 'edit'>;
 
 type Errors = Record<string, string>;
-
-interface RpcReply {
-  ok: boolean;
-  errors?: Errors;
-}
 
 const UNREACHABLE = 'Could not reach the assistant. Please try again.';
 
@@ -40,6 +32,7 @@ function formatViewingTime(iso: string | null): string {
 
 interface BookingFormCardProps {
   form: BookingFormData;
+  actions: BookingActions;
 }
 
 /**
@@ -47,9 +40,7 @@ interface BookingFormCardProps {
  * talks; the customer can type their name and phone too. Submit sends them to
  * the agent, which reads everything back; Confirm books it.
  */
-export function BookingFormCard({ form }: BookingFormCardProps) {
-  const room = useMaybeRoomContext();
-  const agent = useAgent();
+export function BookingFormCard({ form, actions }: BookingFormCardProps) {
   const nameId = useId();
   const phoneId = useId();
 
@@ -71,23 +62,15 @@ export function BookingFormCard({ form }: BookingFormCardProps) {
     setSyncedRevision(form.revision);
     setRpcErrors(null);
   }
-  // booking.edit goes once per round of review: the revision it was sent for.
+  // booking_form_edit goes once per round of review: the revision it was sent for.
   const editSentForRef = useRef<number | null>(null);
+  // A submit waits for the edit before it, so the server's reply to one is not read as the other's.
+  const editPendingRef = useRef<Promise<unknown> | null>(null);
 
   const errors = rpcErrors ?? form.errors ?? {};
   const locked = form.state === 'booking' || form.state === 'booked';
   const dirty = fullName !== (form.full_name ?? '') || phone !== (form.phone ?? '');
   const canConfirm = form.state === 'review' && !dirty;
-
-  const call = async (method: string, payload: Record<string, unknown>): Promise<RpcReply> => {
-    if (!room || !agent.identity) throw new Error('not connected');
-    const reply = await room.localParticipant.performRpc({
-      destinationIdentity: agent.identity,
-      method,
-      payload: JSON.stringify({ form_id: form.form_id, ...payload }),
-    });
-    return JSON.parse(reply) as RpcReply;
-  };
 
   const onEdit = (field: 'full_name' | 'phone', value: string) => {
     if (field === 'full_name') setFullName(value);
@@ -95,18 +78,23 @@ export function BookingFormCard({ form }: BookingFormCardProps) {
     if (form.state === 'review' && editSentForRef.current !== form.revision) {
       // Back to collecting, so a spoken "yes" can't book the old values.
       editSentForRef.current = form.revision;
-      call(RPC_EDIT, {}).catch((err) => console.error('booking.edit failed:', err));
+      editPendingRef.current = actions
+        .edit(form.form_id)
+        .catch((err) => console.error('booking_form_edit failed:', err));
     }
   };
 
-  const send = async (method: string, payload: Record<string, unknown>) => {
+  const send = async (run: () => Promise<BookingResult>) => {
     setBusy(true);
     setRpcErrors(null);
     try {
-      const reply = await call(method, payload);
-      if (!reply.ok) setRpcErrors(reply.errors ?? { form: UNREACHABLE });
+      await editPendingRef.current;
+      const reply = await run();
+      if (!reply.ok) {
+        setRpcErrors(Object.keys(reply.errors).length > 0 ? reply.errors : { form: UNREACHABLE });
+      }
     } catch (err) {
-      console.error(`${method} failed:`, err);
+      console.error('booking form request failed:', err);
       setRpcErrors({ form: UNREACHABLE });
     } finally {
       setBusy(false);
@@ -117,9 +105,9 @@ export function BookingFormCard({ form }: BookingFormCardProps) {
     event.preventDefault();
     if (busy || locked) return;
     if (canConfirm) {
-      void send(RPC_CONFIRM, {});
+      void send(() => actions.confirm(form.form_id));
     } else {
-      void send(RPC_SUBMIT, { full_name: fullName, phone });
+      void send(() => actions.submit({ full_name: fullName, phone }, form.form_id));
     }
   };
 

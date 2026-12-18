@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2Icon, PhoneOffIcon, Trash2Icon } from 'lucide-react';
+import { Loader2Icon, Trash2Icon } from 'lucide-react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/dashboard/confirm-dialog';
 import { PageHeader } from '@/components/dashboard/page-header';
@@ -31,8 +31,6 @@ import {
 import { type CallScheduleEntry, type CallStatus, type ScheduleLead, api } from '@/lib/api-client';
 import { formatDateTime, formatWeekdayDateTime } from '@/lib/format';
 
-// Ringing or connected -- a phone call in these states can be hung up.
-const LIVE_STATUSES = new Set<CallStatus>(['dispatched', 'in_progress']);
 // Not finished yet -- the call's type (cold or follow-up) is still worth showing.
 const OPEN_STATUSES = new Set<CallStatus>(['pending', 'dispatched', 'in_progress']);
 
@@ -91,7 +89,6 @@ export default function SchedulePage() {
   const [error, setError] = useState<string | null>(null);
   const [confirmEntry, setConfirmEntry] = useState<CallScheduleEntry | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [hangingUpId, setHangingUpId] = useState<string | null>(null);
 
   function loadEntries() {
     setLoadError(null);
@@ -167,21 +164,6 @@ export default function SchedulePage() {
       });
     } finally {
       setDeletingId(null);
-    }
-  }
-
-  async function handleHangUp(entryId: string) {
-    setHangingUpId(entryId);
-    try {
-      await api.hangUpCall(entryId);
-      toast.success('Call hung up');
-      loadEntries();
-    } catch (err) {
-      toast.error('Could not hang up', {
-        description: err instanceof Error ? err.message : undefined,
-      });
-    } finally {
-      setHangingUpId(null);
     }
   }
 
@@ -279,8 +261,6 @@ export default function SchedulePage() {
                 <TableHead>Call type</TableHead>
                 <TableHead>Scheduled for</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Rings on</TableHead>
-                <TableHead>Room</TableHead>
                 <TableHead>Outcome</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
@@ -289,12 +269,6 @@ export default function SchedulePage() {
             </TableHeader>
             <TableBody>
               {entries.map((entry) => {
-                // The scheduler always names the room `coldcall-{entry.id}`, deterministically,
-                // and creates it the moment it dispatches -- so we can link to the listen page
-                // right away, before `livekit_room_name` is even set, letting you have it open
-                // and connected *before* the scheduled time hits (the agent now waits for a
-                // participant to join before it starts talking).
-                const roomName = entry.livekit_room_name ?? `coldcall-${entry.id}`;
                 const status = CALL_STATUS[entry.status] ?? {
                   label: entry.status,
                   tone: 'neutral' as const,
@@ -313,43 +287,11 @@ export default function SchedulePage() {
                         {status.label}
                       </StatusPill>
                     </TableCell>
-                    <TableCell>
-                      {entry.dial_number ? (
-                        <span className="tabular-nums">{entry.dial_number}</span>
-                      ) : (
-                        <span className="text-muted-foreground">This browser</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <a
-                        href={`/dashboard/listen?room=${encodeURIComponent(roomName)}`}
-                        className="text-primary font-mono text-xs underline-offset-4 hover:underline"
-                        title="Listen in on this call"
-                      >
-                        {roomName}
-                      </a>
-                    </TableCell>
                     <TableCell className="text-muted-foreground max-w-[16rem] truncate">
                       {entry.outcome ?? '—'}
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center justify-end gap-1">
-                        {entry.dial_number && LIVE_STATUSES.has(entry.status) && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleHangUp(entry.id)}
-                            disabled={hangingUpId === entry.id}
-                            className="text-destructive hover:text-destructive"
-                          >
-                            {hangingUpId === entry.id ? (
-                              <Loader2Icon className="animate-spin" aria-hidden="true" />
-                            ) : (
-                              <PhoneOffIcon aria-hidden="true" />
-                            )}
-                            Hang up
-                          </Button>
-                        )}
                         <Button
                           variant="ghost"
                           size="icon-sm"

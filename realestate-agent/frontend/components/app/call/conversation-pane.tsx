@@ -2,18 +2,19 @@
 
 import type { ReactNode } from 'react';
 import { XIcon } from 'lucide-react';
-import type { AgentState, ReceivedMessage } from '@livekit/components-react';
-import { AgentChatTranscript } from '@/components/agents-ui/agent-chat-transcript';
 import { cn } from '@/lib/shadcn/utils';
+import type { AgentState } from '@/lib/voice-client/protocol';
+import type { TranscriptItem } from '@/lib/voice-client/state';
 import { ChatComposer } from './call-chat';
+import { CallTranscript } from './call-transcript';
 
 interface ConversationPaneProps {
   id: string;
   open: boolean;
   onClose: () => void;
   agentState: AgentState;
-  messages: ReceivedMessage[];
-  renderAfterMessage: (message: ReceivedMessage) => ReactNode;
+  items: TranscriptItem[];
+  renderAfterItem: (item: TranscriptItem) => ReactNode;
   trailingContent?: ReactNode;
   className?: string;
 }
@@ -28,8 +29,8 @@ export function ConversationPane({
   open,
   onClose,
   agentState,
-  messages,
-  renderAfterMessage,
+  items,
+  renderAfterItem,
   trailingContent,
   className,
 }: ConversationPaneProps) {
@@ -62,10 +63,10 @@ export function ConversationPane({
             <XIcon aria-hidden="true" className="size-4" />
           </button>
         </header>
-        <AgentChatTranscript
+        <CallTranscript
           agentState={agentState}
-          messages={messages}
-          renderAfterMessage={renderAfterMessage}
+          items={items}
+          renderAfterItem={renderAfterItem}
           trailingContent={trailingContent}
           className="min-h-0 flex-1 **:data-[slot=message-scroller-content]:p-4"
         />

@@ -184,12 +184,15 @@ const schedule = {
   update: (id: UUID, payload: CallScheduleUpdate) =>
     patch<CallScheduleOut>(`/api/schedule/${id}`, payload),
   delete: (id: UUID) => del(`/api/schedule/${id}`),
-  /** Ends a ringing or live call (browser or phone). */
+  /** Ends a ringing or live call. */
   hangUp: (id: UUID) => post<CallScheduleOut>(`/api/schedule/${id}/hangup`),
-  /** Browser calls only; 409 for phone calls. */
+  /** What the incoming-call screen shows for a ringing call. */
   incoming: (id: UUID) => get<IncomingCall>(`/api/schedule/${id}/incoming`),
   decline: (id: UUID, reason: CallDeclineReason) =>
     post<CallScheduleOut>(`/api/schedule/${id}/decline`, { reason }),
+  /** Gives up on a dispatched call the dashboard could not connect (e.g. "no free voice slot"). */
+  missed: (id: UUID, reason: string) =>
+    post<CallScheduleOut>(`/api/schedule/${id}/missed`, { reason }),
 };
 
 const bookings = {
@@ -329,5 +332,6 @@ export const api = {
   hangUpCall: schedule.hangUp,
   incomingCall: schedule.incoming,
   declineCall: schedule.decline,
+  markCallMissed: schedule.missed,
   importClients: leads.import,
 };

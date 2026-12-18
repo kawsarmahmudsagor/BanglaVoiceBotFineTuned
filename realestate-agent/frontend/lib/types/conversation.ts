@@ -1,7 +1,7 @@
 import type { DateTimeString, UUID } from './common';
 
 /** Serialized as a plain string by the backend; these are the values it writes. */
-export type ConversationChannel = 'inbound_chat' | 'outbound_coldcall';
+export type ConversationChannel = 'inbound_chat' | 'outbound_coldcall' | 'outbound_followup';
 
 export type ConversationStatus = 'active' | 'ended';
 

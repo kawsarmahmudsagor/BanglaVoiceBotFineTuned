@@ -1,13 +1,13 @@
 'use client';
 
-import { useMemo, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 /**
  * This browser's anonymous visitor id: a random UUID made once and kept in localStorage. The
- * token route passes it to the agent, which stores it on the conversation row, and the chat
+ * voice ticket carries it to the agent, which stores it on the conversation row, and the chat
  * bubble's history lists conversations by it. It's a bearer-like secret -- whoever has it can
- * read those transcripts -- so it's only ever sent to our own API (X-Visitor-Id header) and the
- * token route.
+ * read those transcripts -- so it's only ever sent to our own API (X-Visitor-Id header and the
+ * voice ticket request).
  */
 const STORAGE_KEY = 'realestate.visitor-id';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,20 +55,4 @@ const serverSnapshot = () => null;
 /** The visitor id in the browser (null during SSR and hydration). */
 export function useVisitorId(): string | null {
   return useSyncExternalStore(subscribe, getOrCreateVisitorId, serverSnapshot);
-}
-
-/**
- * useSession's token fetch options for a new inbound chat: the agent name, plus the visitor id
- * as a participant attribute -- the token route moves it into the agent's dispatch metadata, so
- * the conversation row records it. Memoized: useSession compares the attributes by reference
- * and refetches the token when they change.
- */
-export function useVisitorSessionOptions(agentName: string | undefined, visitorId: string | null) {
-  return useMemo(
-    () => ({
-      ...(agentName ? { agentName } : {}),
-      ...(visitorId ? { participantAttributes: { visitor_id: visitorId } } : {}),
-    }),
-    [agentName, visitorId]
-  );
 }

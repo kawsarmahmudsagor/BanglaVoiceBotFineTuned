@@ -1,12 +1,13 @@
 import { ReactNode, useEffect } from 'react';
 import { toast as sonnerToast } from 'sonner';
-import { useAgent, useSessionContext } from '@livekit/components-react';
 import { WarningIcon } from '@phosphor-icons/react';
+import { HICCUP_CODES, HICCUP_TEXT, callNotice } from '@/components/app/call/status';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { useVoiceSession } from '@/components/voice/voice-session-provider';
 
 interface ToastProps {
   title: ReactNode;
-  description: ReactNode;
+  description?: ReactNode;
 }
 
 function toastAlert(toast: ToastProps) {
@@ -24,41 +25,38 @@ function toastAlert(toast: ToastProps) {
   );
 }
 
+/**
+ * Tells the visitor when something goes wrong: a call that could not start (busy line, voice service
+ * down), a reply the agent could not produce (the call stays up) and a refused microphone. Needs a
+ * VoiceSessionProvider above it.
+ */
 export function useAgentErrors() {
-  const agent = useAgent();
-  const { isConnected, end } = useSessionContext();
+  const { subscribe, connection, error } = useVoiceSession();
+
+  // A failed tts/llm turn is only a hiccup; any other server error shows its own message. A busy
+  // line is reported through the connection below.
+  useEffect(
+    () =>
+      subscribe('error', (ev: { code: string; message: string }) => {
+        if (ev.code === 'busy') return;
+        if (HICCUP_CODES.has(ev.code)) toastAlert({ title: HICCUP_TEXT });
+        else toastAlert({ title: ev.message });
+      }),
+    [subscribe]
+  );
+
   useEffect(() => {
-    if (isConnected && agent.state === 'failed') {
-      const reasons = agent.failureReasons;
+    const notice = callNotice(connection);
+    if (notice) toastAlert({ title: notice });
+  }, [connection]);
 
-      toastAlert({
-        title: 'Session ended',
-        description: (
-          <>
-            {reasons.length > 1 && (
-              <ul className="list-inside list-disc">
-                {reasons.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            )}
-            {reasons.length === 1 && <p className="w-full">{reasons[0]}</p>}
-            <p className="w-full">
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://docs.livekit.io/agents/start/voice-ai/"
-                className="whitespace-nowrap underline"
-              >
-                See quickstart guide
-              </a>
-              .
-            </p>
-          </>
-        ),
+  // The session's own notice for a refused or missing mic (its text starts with "Microphone"):
+  // typing still works.
+  useEffect(() => {
+    if (connection === 'connected' && error?.startsWith('Microphone')) {
+      sonnerToast.warning('Microphone is off', {
+        description: `${error} You can keep chatting by text.`,
       });
-
-      end();
     }
-  }, [agent, isConnected, end]);
+  }, [connection, error]);
 }

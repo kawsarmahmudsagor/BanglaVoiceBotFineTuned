@@ -4,9 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { XIcon } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ApartmentShortlist } from '@/components/app/apartment-shortlist';
-import { BookingFormCard } from '@/components/app/booking-form-card';
-import type { BookingFormEntry, ShortlistResult } from '@/lib/livekit-text-streams';
+import { type BookingActions, BookingFormCard } from '@/components/app/booking-form-card';
 import { cn } from '@/lib/shadcn/utils';
+import type { BookingFormEntry, ShortlistResult } from '@/lib/voice-events';
 import { orderOverlayItems } from './overlay-order';
 
 // A booked form has nothing left to do; it steps aside after a moment.
@@ -18,6 +18,8 @@ const ITEM_SHELL =
 interface CallOverlayProps {
   results: ShortlistResult[];
   forms: BookingFormEntry[];
+  /** What the booking form's buttons send (the call view's one useBookingForm). */
+  bookingActions: BookingActions;
   /** Whether anything is on screen, e.g. so the stage can make room for the side column. */
   onVisibleChange?: (visible: boolean) => void;
   className?: string;
@@ -26,11 +28,16 @@ interface CallOverlayProps {
 /**
  * The latest search result and any booking form, over the call: a column on the left of a wide
  * screen, a sheet along the bottom of a narrow one. A new search fades the previous one out. The
- * text-stream hooks live in the call view (one handler per topic), so this only renders what it's
- * given. Dismissing here only hides a result from the call; the conversation keeps it. A
+ * event hooks live in the call view, so this only renders what it's given. Dismissing here only hides a result from the call; the conversation keeps it. A
  * dismissed booking form is only hidden, so a half-typed name or number isn't lost.
  */
-export function CallOverlay({ results, forms, onVisibleChange, className }: CallOverlayProps) {
+export function CallOverlay({
+  results,
+  forms,
+  bookingActions,
+  onVisibleChange,
+  className,
+}: CallOverlayProps) {
   const [formDismissals, setFormDismissals] = useState<ReadonlyMap<string, number>>(
     () => new Map()
   );
@@ -118,7 +125,7 @@ export function CallOverlay({ results, forms, onVisibleChange, className }: Call
                   <XIcon aria-hidden="true" className="size-3.5" />
                 </button>
               )}
-              <BookingFormCard form={item.entry.form} />
+              <BookingFormCard form={item.entry.form} actions={bookingActions} />
             </div>
           )
         )}

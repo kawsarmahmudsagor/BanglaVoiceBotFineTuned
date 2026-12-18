@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { BUSY_TEXT, VOICE_DOWN_TEXT, callNotice, statusLabel } from './status';
+
+describe('statusLabel', () => {
+  it('names what the agent is doing while connected', () => {
+    expect(statusLabel('connected', 'speaking')).toBe('Speaking…');
+    expect(statusLabel('connected', 'thinking')).toBe('Thinking…');
+    expect(statusLabel('connected', 'listening')).toBe('Listening…');
+    expect(statusLabel('connected', 'idle')).toBe('Connecting…');
+  });
+
+  it('says so while the call is being set up or after it ended', () => {
+    expect(statusLabel('connecting', 'idle')).toBe('Connecting…');
+    expect(statusLabel('ended', 'idle')).toBe('Call ended');
+    expect(statusLabel('error', 'idle')).toBe('Call ended');
+    expect(statusLabel('busy', 'idle')).toBe('Call ended');
+  });
+});
+
+describe('callNotice', () => {
+  it('explains a busy line and a voice service that is down, in Bangla', () => {
+    expect(callNotice('busy')).toBe(BUSY_TEXT);
+    expect(BUSY_TEXT).toBe('আমাদের এজেন্ট এখন অন্য কলে আছেন, একটু পরে আবার চেষ্টা করুন।');
+    expect(callNotice('error')).toBe(VOICE_DOWN_TEXT);
+    expect(VOICE_DOWN_TEXT).toBe('ভয়েস সার্ভিস চালু নেই');
+  });
+
+  it('has nothing to say otherwise', () => {
+    for (const connection of ['idle', 'connecting', 'connected', 'ended'] as const) {
+      expect(callNotice(connection)).toBeNull();
+    }
+  });
+});

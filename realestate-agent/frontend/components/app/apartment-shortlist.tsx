@@ -2,52 +2,16 @@
 
 import { Building2Icon, XIcon } from 'lucide-react';
 import { motion } from 'motion/react';
-import type { ReceivedMessage } from '@livekit/components-react';
 import { ApartmentCard } from '@/components/app/apartment-card';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent } from '@/components/ui/message';
-import type { ShortlistResult } from '@/lib/livekit-text-streams';
 import { cn } from '@/lib/shadcn/utils';
+import type { ShortlistResult } from '@/lib/voice-events';
 
 // Rows are a fixed height (size-20 thumbnail + padding), so 5 of them is a
 // known pixel height -- beyond that the list scrolls instead of pushing the
 // rest of the chat transcript down.
 const VISIBLE_COUNT = 5;
-
-/**
- * Pins each search result (or booking form) to the turn it arrived in: after
- * the last message of that turn (the agent's reply), i.e. just before the
- * user's next message. The turn is the latest user message sent before the
- * result was revealed.
- *
- * Returns the results to show after each message id, plus any that have no
- * message to sit under yet (an empty transcript).
- */
-export function placeShortlistResults<T extends { revealedAt: number }>(
-  messages: ReceivedMessage[],
-  results: T[]
-): { byMessageId: Map<string, T[]>; unplaced: T[] } {
-  const byMessageId = new Map<string, T[]>();
-  const unplaced: T[] = [];
-
-  for (const result of results) {
-    let turnStart = -1;
-    messages.forEach((m, i) => {
-      if (m.from?.isLocal && m.timestamp <= result.revealedAt) turnStart = i;
-    });
-    const nextUser = messages.findIndex((m, i) => i > turnStart && m.from?.isLocal);
-    const turnEnd = nextUser === -1 ? messages.length - 1 : nextUser - 1;
-
-    if (turnEnd < 0) {
-      unplaced.push(result);
-      continue;
-    }
-    const anchorId = messages[turnEnd].id;
-    byMessageId.set(anchorId, [...(byMessageId.get(anchorId) ?? []), result]);
-  }
-
-  return { byMessageId, unplaced };
-}
 
 interface ApartmentShortlistProps {
   result: ShortlistResult;

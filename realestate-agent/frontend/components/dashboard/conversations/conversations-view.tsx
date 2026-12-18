@@ -168,6 +168,7 @@ export function ConversationsView() {
             <SelectItem value="all">All channels</SelectItem>
             <SelectItem value="inbound_chat">Inbound chat</SelectItem>
             <SelectItem value="outbound_coldcall">Outbound call</SelectItem>
+            <SelectItem value="outbound_followup">Follow-up call</SelectItem>
           </SelectContent>
         </Select>
         <Select

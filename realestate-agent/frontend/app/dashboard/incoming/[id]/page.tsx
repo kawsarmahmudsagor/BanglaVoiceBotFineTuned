@@ -5,10 +5,17 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { PhoneIcon, PhoneOffIcon } from 'lucide-react';
 import { motion } from 'motion/react';
+import { CallView } from '@/components/app/call/call-view';
+import { VOICE_DOWN_TEXT } from '@/components/app/call/status';
+import { VoiceSessionProvider, useVoiceSession } from '@/components/voice/voice-session-provider';
 import { useRingtone } from '@/hooks/useRingtone';
 import { type CallDeclineReason, type Client, type IncomingCall, api } from '@/lib/api-client';
+import { type SlotAttempt, retryUntilSlot } from '@/lib/incoming-retry';
 
 const RING_TIMEOUT_MS = 60_000;
+// Answering while every voice slot is busy: try again this often, for this long, then miss the call.
+const SLOT_RETRY = { everyMs: 5000, maxMs: 60_000 };
+const NO_SLOT_REASON = 'no free voice slot';
 const STATUS_POLL_MS = 3000;
 const RINGING_STATUSES = new Set(['dispatched', 'in_progress']);
 const SCHEDULE_PATH = '/dashboard/schedule';
@@ -18,7 +25,7 @@ function isRinging(call: IncomingCall): boolean {
   return RINGING_STATUSES.has(call.status) && !call.answered_at;
 }
 
-type Phase = 'loading' | 'ringing' | 'unavailable' | 'ending';
+type Phase = 'loading' | 'ringing' | 'unavailable' | 'ending' | 'connecting' | 'live' | 'failed';
 
 /** e.g. "Re: buying a 3-bed apartment in Gulshan" */
 function describeTopic(client: Client): string {
@@ -45,13 +52,31 @@ function initials(name: string): string {
 
 /**
  * Incoming-call screen for a scheduled cold call that just went live (the
- * ScheduledCallWatcher redirects here). Rings until the user answers (joins
- * the existing conversation UI for the call's room), declines (call becomes
- * cancelled), or lets it ring out (call becomes missed).
+ * ScheduledCallWatcher redirects here). Rings until the user answers (the call
+ * view takes over this page), declines (call becomes cancelled), or lets it
+ * ring out (call becomes missed).
  */
 export default function IncomingCallPage() {
+  return (
+    <VoiceSessionProvider>
+      <IncomingCallScreen />
+    </VoiceSessionProvider>
+  );
+}
+
+function IncomingCallScreen() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const session = useVoiceSession();
+  // The latest session value, for the answer flow that outlives the render it started in.
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  // Settles an attempt to start the call once the connection says how it went.
+  const attemptRef = useRef<{
+    resolve: (outcome: SlotAttempt) => void;
+    reject: (error: Error) => void;
+  } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const [call, setCall] = useState<IncomingCall | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
   // Guards against a double action, e.g. Decline clicked as the timeout fires.
@@ -82,14 +107,69 @@ export default function IncomingCallPage() {
     [id, router, stopRingtone]
   );
 
-  function accept() {
+  // One try at starting the call: resolves once the voice service took it or said it is busy.
+  const attemptStart = useCallback(
+    (channel: 'coldcall' | 'followup') =>
+      new Promise<SlotAttempt>((resolve, reject) => {
+        attemptRef.current = { resolve, reject };
+        sessionRef.current
+          .start({ channel, callScheduleId: id })
+          .catch((error: unknown) =>
+            reject(error instanceof Error ? error : new Error(String(error)))
+          );
+      }),
+    [id]
+  );
+
+  async function accept() {
     if (settledRef.current || !call) return;
     settledRef.current = true;
     stopRingtone();
-    setPhase('ending');
-    const roomName = call.livekit_room_name ?? `coldcall-${call.id}`;
-    router.push(`/chat?room=${encodeURIComponent(roomName)}`);
+    setPhase('connecting');
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const channel = call.viewing ? 'followup' : 'coldcall';
+    try {
+      const outcome = await retryUntilSlot(() => attemptStart(channel), {
+        ...SLOT_RETRY,
+        signal: abort.signal,
+      });
+      if (outcome === 'connected') {
+        setPhase('live');
+        return;
+      }
+      // Nobody could take the call: it is missed, and the schedule page says so.
+      await api.markCallMissed(id, NO_SLOT_REASON).catch(() => {});
+      router.replace(SCHEDULE_PATH);
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      console.error('Could not start the call:', error);
+      setPhase('failed');
+    }
   }
+
+  // The connection's verdict on the current attempt.
+  useEffect(() => {
+    const attempt = attemptRef.current;
+    if (!attempt) return;
+    if (session.connection === 'connected') attempt.resolve('connected');
+    else if (session.connection === 'busy') attempt.resolve('busy');
+    else if (session.connection === 'error') attempt.reject(new Error(session.error ?? 'failed'));
+    else return;
+    attemptRef.current = null;
+  }, [session.connection, session.error]);
+
+  // Leaving the page stops trying to connect (the provider hangs up a call in progress).
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  // A call that was up and has ended (End call, or the agent hung up) has nothing left to show.
+  const wasConnectedRef = useRef(false);
+  useEffect(() => {
+    if (session.connection === 'connected') wasConnectedRef.current = true;
+    else if (wasConnectedRef.current && session.connection !== 'connecting') {
+      router.replace(SCHEDULE_PATH);
+    }
+  }, [session.connection, router]);
 
   useEffect(() => {
     if (phase !== 'ringing') return;
@@ -134,7 +214,20 @@ export default function IncomingCallPage() {
         </div>
       )}
 
-      {(phase === 'ringing' || phase === 'ending') && call && (
+      {phase === 'live' && (
+        <CallView companyName={call?.agency_name} className="fixed inset-0 z-50" />
+      )}
+
+      {phase === 'failed' && (
+        <div className="flex flex-col items-center gap-3 text-center">
+          <p className="text-sm">{VOICE_DOWN_TEXT}</p>
+          <Link href={SCHEDULE_PATH} className="text-primary text-sm underline">
+            Back to call schedule
+          </Link>
+        </div>
+      )}
+
+      {(phase === 'ringing' || phase === 'ending' || phase === 'connecting') && call && (
         <div className="flex w-full max-w-sm flex-col items-center gap-10 text-center">
           <p className="text-muted-foreground font-mono text-xs tracking-widest uppercase">
             {phase === 'ringing' ? 'Incoming call…' : 'Connecting…'}
@@ -179,7 +272,7 @@ export default function IncomingCallPage() {
             <div className="flex flex-col items-center gap-2">
               <button
                 type="button"
-                onClick={accept}
+                onClick={() => void accept()}
                 disabled={phase !== 'ringing'}
                 aria-label="Accept call"
                 className="flex size-16 items-center justify-center rounded-full bg-green-600 text-white shadow-lg transition hover:bg-green-700 disabled:opacity-50"

@@ -5,14 +5,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { api } from '@/lib/api-client';
 
 const POLL_INTERVAL_MS = 5000;
-// in_progress (not dispatched) because the scheduler only sets it once the
-// LiveKit room actually exists -- so we never ring for a room that isn't there yet.
-const LIVE_STATUSES = new Set(['in_progress']);
+// The scheduler marks a due call dispatched: that is the whole dispatch, the call rings in the
+// browser from then on (the voice service sets in_progress once someone answers).
+const LIVE_STATUSES = new Set(['dispatched']);
 const INCOMING_PATH_PREFIX = '/dashboard/incoming/';
 
 /**
  * Polls the cold-call schedule and, the moment a call goes live
- * (pending -> in_progress), navigates the admin browser to the incoming-call
+ * (pending -> dispatched), navigates the admin browser to the incoming-call
  * screen for it, where it rings until answered (joins the conversation UI),
  * declined, or missed -- so testing a scheduled call feels like actually
  * receiving one.
@@ -50,8 +50,6 @@ export function ScheduledCallWatcher() {
 
       if (previousStatus !== null && !alreadyRinging) {
         for (const entry of entries) {
-          // Phone calls ring a real phone, not this browser.
-          if (entry.dial_number) continue;
           const wasLive = LIVE_STATUSES.has(previousStatus.get(entry.id) ?? '');
           const isLive = LIVE_STATUSES.has(entry.status);
           // Already picked up (e.g. in another tab) -- nothing left to ring for.

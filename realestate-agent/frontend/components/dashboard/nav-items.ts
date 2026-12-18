@@ -24,7 +24,7 @@ export interface NavGroup {
 }
 
 // Every href has a page under app/dashboard/**, and each page's <h1> is its label here.
-// The incoming-call and listen routes are reachable but deliberately not listed.
+// The incoming-call route is reachable but deliberately not listed.
 export const NAV_GROUPS: NavGroup[] = [
   {
     label: null,
@@ -53,7 +53,6 @@ export const NAV_GROUPS: NavGroup[] = [
 /** Labels for routes that are reachable but not in the nav, for the topbar breadcrumb. */
 const HIDDEN_ROUTES: { prefix: string; label: string }[] = [
   { prefix: '/dashboard/incoming', label: 'Incoming call' },
-  { prefix: '/dashboard/listen', label: 'Listen in' },
 ];
 
 /** Overview is matched exactly; every other route is a prefix of it. */

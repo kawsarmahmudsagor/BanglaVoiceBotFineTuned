@@ -1,4 +1,4 @@
-import type { BookingFormEntry, ShortlistResult } from '@/lib/livekit-text-streams';
+import type { BookingFormEntry, ShortlistResult } from '@/lib/voice-events';
 
 export type OverlayItem =
   | { kind: 'shortlist'; key: string; result: ShortlistResult }

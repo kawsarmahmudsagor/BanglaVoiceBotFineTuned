@@ -36,6 +36,8 @@ export type ClientCommand =
   | { type: 'send_text'; text: string }
   | { type: 'playback_started'; turn_id: number }
   | { type: 'playback_cut'; turn_id: number; heard: string }
+  // The website page the caller has open: a listing id, '' once they leave it (voice/revoice/call.py).
+  | { type: 'viewing'; property_id: string }
   // The booking commands carry their fields under `values` (form_id included), as voice/revoice/call.py reads them.
   | { type: 'booking_form_submit'; values: Record<string, unknown> }
   | { type: 'booking_form_confirm'; values: { form_id: string } }

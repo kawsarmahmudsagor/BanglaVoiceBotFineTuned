@@ -1,12 +1,16 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { ConnectionState, type Room } from 'livekit-client';
-import { toast } from 'sonner';
-import { type UseSessionReturn, useSession } from '@livekit/components-react';
-import type { AppConfig } from '@/app-config';
-import { useAppTokenSource } from '@/components/app/app';
-import { useVisitorId, useVisitorSessionOptions } from '@/lib/visitor-id';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useVoiceSession } from '@/components/voice/voice-session-provider';
+import { useVisitorId } from '@/lib/visitor-id';
 
 /** The panel's element id, for `aria-controls`. */
 export const CHAT_PANEL_ID = 'chat-bubble-panel';
@@ -38,11 +42,7 @@ interface ChatBubbleContextValue {
   exitFullscreen: () => void;
   /** This browser's anonymous visitor id (null until mounted), for the chat history. */
   visitorId: string | null;
-  /** The session's room, e.g. for setting participant attributes from a page. */
-  room: Room;
   isConnected: boolean;
-  /** For ChatBubble only: the session it provides to the agent UI. */
-  session: UseSessionReturn;
 }
 
 const ChatBubbleContext = createContext<ChatBubbleContextValue | null>(null);
@@ -52,50 +52,38 @@ const ChatBubbleContext = createContext<ChatBubbleContextValue | null>(null);
  * children and the ChatBubble as a plain context provider, so pages never remount and the call
  * survives client navigation between public pages.
  */
-export function ChatBubbleProvider({
-  appConfig,
-  children,
-}: {
-  appConfig: AppConfig;
-  children: React.ReactNode;
-}) {
-  const tokenSource = useAppTokenSource(appConfig);
+export function ChatBubbleProvider({ children }: { children: React.ReactNode }) {
+  const { connection, start } = useVoiceSession();
   const visitorId = useVisitorId();
-  const sessionOptions = useVisitorSessionOptions(appConfig.agentName, visitorId);
-  const session = useSession(tokenSource, sessionOptions);
   const [isOpen, setIsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const open = useCallback(() => setIsOpen(true), []);
   const close = useCallback(() => setIsOpen(false), []);
-  const isConnected = session.isConnected;
-  const [autoConnecting, setAutoConnecting] = useState(false);
+  const isConnected = connection === 'connected';
+  const autoConnecting = connection === 'connecting';
   const startCall = useCallback(() => {
-    if (session.connectionState !== ConnectionState.Disconnected) {
+    if (connection === 'connecting' || connection === 'connected') {
       setIsOpen(true);
       return;
     }
     // The panel opens once connected (effect below), so the docked Start call screen never
-    // shows in between; meanwhile the launcher shows a spinner.
-    setAutoConnecting(true);
-    // Connect with the mic off; AppSetup (useMicOnConnect) turns it on once connected.
-    session.start({ tracks: { microphone: { enabled: false } } }).catch((error: unknown) => {
-      console.error('Failed to start the call:', error);
-      toast.error('Couldn’t start the call', { description: 'Please try again.' });
-      setAutoConnecting(false);
-    });
-  }, [session]);
+    // shows in between; meanwhile the launcher shows a spinner. A call that cannot start is
+    // toasted (hooks/useAgentErrors).
+    void start({ channel: 'inbound', visitorId: visitorId ?? undefined });
+  }, [connection, start, visitorId]);
 
   // Connected: show the call. Disconnected (the call ended): close the panel, so the launcher
   // goes back to the phone icon instead of leaving the Start call screen up.
+  const wasConnected = useRef(false);
   useEffect(() => {
     if (!isConnected) {
       setIsOpen(false);
       setIsFullscreen(false);
-    } else if (autoConnecting) {
+    } else if (!wasConnected.current) {
       setIsOpen(true);
-      setAutoConnecting(false);
     }
-  }, [isConnected, autoConnecting]);
+    wasConnected.current = isConnected;
+  }, [isConnected]);
   const toggleFullscreen = useCallback(() => setIsFullscreen((fullscreen) => !fullscreen), []);
   const exitFullscreen = useCallback(() => {
     if (isConnected) setIsOpen(false);
@@ -114,9 +102,7 @@ export function ChatBubbleProvider({
       toggleFullscreen,
       exitFullscreen,
       visitorId,
-      room: session.room,
       isConnected,
-      session,
     }),
     [
       isOpen,
@@ -129,7 +115,6 @@ export function ChatBubbleProvider({
       exitFullscreen,
       visitorId,
       isConnected,
-      session,
     ]
   );
 

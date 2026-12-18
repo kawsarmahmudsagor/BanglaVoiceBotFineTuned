@@ -39,7 +39,7 @@ import type { PublicListing, PublicOffer } from '@/lib/types';
 const unsplash = (id: string, w = 1200) =>
   `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=80`;
 
-// Same verified photo IDs as backend/app/data/listing_images.py.
+// Same verified photo IDs as backend/reapp/data/listing_images.py.
 const HERO_PHOTO = unsplash('1600607687939-ce8a6c25118c', 1600);
 
 const DESCRIPTION =

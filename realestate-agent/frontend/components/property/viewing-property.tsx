@@ -1,33 +1,23 @@
 'use client';
 
 import { useEffect } from 'react';
-import { ConnectionState } from 'livekit-client';
 import { useChatBubble } from '@/components/chat-bubble/chat-bubble-context';
-
-/** Read by the agent (backend/app/agent/viewing_context.py). */
-const VIEWING_ATTRIBUTE = 'viewing_property_id';
+import { useVoiceSession } from '@/components/voice/voice-session-provider';
 
 /**
- * Tells the agent which listing this page shows, by setting an attribute on the customer's own
- * participant while a call is connected, and clearing it when the page goes away. An attribute
- * stays readable, so it doesn't matter whether the page or the agent was there first.
+ * Tells the agent which listing this page shows: sends the `viewing` command while a call is
+ * connected, and an empty id when the page goes away. The agent keeps the last one, so it doesn't
+ * matter whether the page or the call came first.
  */
 export function ViewingProperty({ id }: { id: string }) {
-  const { room, isConnected } = useChatBubble();
+  const { isConnected } = useChatBubble();
+  const { send } = useVoiceSession();
 
   useEffect(() => {
     if (!isConnected) return;
-    const set = (value: string) => {
-      if (room.state !== ConnectionState.Connected) return;
-      room.localParticipant
-        .setAttributes({ [VIEWING_ATTRIBUTE]: value })
-        .catch((error: unknown) => {
-          console.warn('Could not share the viewed listing with the agent:', error);
-        });
-    };
-    set(id);
-    return () => set('');
-  }, [room, isConnected, id]);
+    send({ type: 'viewing', property_id: id });
+    return () => send({ type: 'viewing', property_id: '' });
+  }, [send, isConnected, id]);
 
   return null;
 }

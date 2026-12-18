@@ -1,16 +1,16 @@
 'use client';
 
-import { ConnectionState } from 'livekit-client';
 import { Loader2Icon } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useSessionContext } from '@livekit/components-react';
 import type { AppConfig } from '@/app-config';
-import { AgentSessionView_01 } from '@/components/agents-ui/blocks/agent-session-view-01';
+import { CallView } from '@/components/app/call/call-view';
 import { WelcomeView } from '@/components/app/welcome-view';
+import { useVoiceSession } from '@/components/voice/voice-session-provider';
 import { cn } from '@/lib/shadcn/utils';
+import { useVisitorId } from '@/lib/visitor-id';
 
 const MotionWelcomeView = motion.create(WelcomeView);
-const MotionSessionView = motion.create(AgentSessionView_01);
+const MotionCallView = motion.create(CallView);
 
 const VIEW_MOTION_PROPS = {
   variants: {
@@ -55,10 +55,8 @@ interface ViewControllerProps {
   /** `fullscreen` covers the viewport; `panel` fills its (positioned) container, e.g. the chat
    * bubble's panel. */
   variant?: 'fullscreen' | 'panel';
-  /** A connect started on the user's behalf (the chat bubble opening, or joining `?room=`) is
-   * under way or about to begin: show a neutral connecting state, not the Start call screen.
-   * Set it before calling start(), since the connection state is still Disconnected until the
-   * session gets going. */
+  /** A connect started on the user's behalf (the chat bubble opening) is under way: show a
+   * neutral connecting state, not the Start call screen. */
   autoConnecting?: boolean;
 }
 
@@ -67,7 +65,9 @@ export function ViewController({
   variant = 'fullscreen',
   autoConnecting = false,
 }: ViewControllerProps) {
-  const { isConnected, connectionState, start } = useSessionContext();
+  const { connection, start } = useVoiceSession();
+  const visitorId = useVisitorId();
+  const isConnected = connection === 'connected';
   const isPanel = variant === 'panel';
   const showConnecting = !isConnected && autoConnecting;
 
@@ -89,16 +89,18 @@ export function ViewController({
           key="welcome"
           {...VIEW_MOTION_PROPS}
           startButtonText={appConfig.startButtonText}
-          connecting={connectionState === ConnectionState.Connecting}
-          // Connect with the mic off; AppSetup (useMicOnConnect) turns it on once connected.
-          onStartCall={() => start({ tracks: { microphone: { enabled: false } } })}
+          connecting={connection === 'connecting'}
+          // The mic turns on once the call is up (the voice session does it); a refused mic only
+          // shows a notice and text chat keeps working. A failed or busy start is toasted
+          // (hooks/useAgentErrors).
+          onStartCall={() => void start({ channel: 'inbound', visitorId: visitorId ?? undefined })}
           className={cn(isPanel && 'grid h-full place-content-center px-4')}
         />
       )}
-      {/* Session view */}
+      {/* Call view */}
       {isConnected && (
-        <MotionSessionView
-          key="session-view"
+        <MotionCallView
+          key="call-view"
           {...VIEW_MOTION_PROPS}
           supportsChatInput={appConfig.supportsChatInput}
           companyName={appConfig.companyName}

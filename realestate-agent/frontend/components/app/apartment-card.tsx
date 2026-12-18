@@ -5,8 +5,8 @@ import { BedDoubleIcon, MapPinIcon, ShowerHeadIcon, SquareIcon } from 'lucide-re
 import { motion } from 'motion/react';
 import { useOptionalChatBubble } from '@/components/chat-bubble/chat-bubble-context';
 import { OfferBadge } from '@/components/offers/offer-badge';
-import type { ApartmentCardData } from '@/lib/livekit-text-streams';
 import { cn } from '@/lib/shadcn/utils';
+import type { ApartmentCardData } from '@/lib/voice-events';
 
 const MotionLink = motion.create(Link);
 // Below Tailwind's `sm`, where the open chat panel is a full-screen sheet over the page.

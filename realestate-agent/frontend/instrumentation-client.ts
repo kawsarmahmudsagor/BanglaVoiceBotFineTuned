@@ -1,7 +1,7 @@
 // Runs before any app code (Next.js client instrumentation).
 //
-// crypto.randomUUID only exists in secure contexts (https / localhost). LiveKit's chat send()
-// calls it, so over plain http on a LAN IP sending a text message would throw.
+// crypto.randomUUID only exists in secure contexts (https / localhost). Libraries call it, so over
+// plain http on a LAN IP they would throw.
 if (typeof crypto !== 'undefined' && typeof crypto.randomUUID !== 'function') {
   crypto.randomUUID = function randomUUID() {
     const b = crypto.getRandomValues(new Uint8Array(16));
