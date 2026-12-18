@@ -14,6 +14,10 @@ mlruns/
 
 # frontend pages named models/runs/data are source, not artifacts
 !frontend/src/**
+
+# RealEstateAgent copy: backend source packages named data/ and models/
+!realestate-agent/backend/app/data/
+!realestate-agent/backend/app/models/
 var/
 
 .upstream/
