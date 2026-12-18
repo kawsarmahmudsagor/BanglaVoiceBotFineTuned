@@ -1,0 +1,56 @@
+import asyncio
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import text
+
+from app.db.session import SessionLocal
+from app.models.call_schedule import CallStatus
+from app.repositories import call_schedule_repo, client_repo
+from app.scheduler import jobs
+
+TEST_EMAIL = "pytest.scheduler.dispatch@example.invalid"
+
+
+@pytest.fixture(autouse=True)
+def _cleanup():
+    yield
+    db = SessionLocal()
+    try:
+        db.execute(
+            text("delete from call_schedule where client_id in (select id from clients where email = :e)"),
+            {"e": TEST_EMAIL},
+        )
+        db.execute(text("delete from clients where email = :e"), {"e": TEST_EMAIL})
+        db.commit()
+    finally:
+        db.close()
+
+
+def _due_entry() -> uuid.UUID:
+    db = SessionLocal()
+    try:
+        client = client_repo.get_or_create_by_email(
+            db, full_name="Pytest Dispatch", email=TEST_EMAIL, phone=None
+        )
+        entry = call_schedule_repo.create(
+            db, client_id=client.id, scheduled_at=datetime.now(timezone.utc) - timedelta(minutes=1)
+        )
+        return entry.id
+    finally:
+        db.close()
+
+
+def test_due_call_marked_dispatched_without_room():
+    entry_id = _due_entry()
+    asyncio.run(jobs.poll_due_calls())
+
+    db = SessionLocal()
+    try:
+        entry = call_schedule_repo.get(db, entry_id)
+        assert entry.status == CallStatus.dispatched
+        assert entry.dispatched_at is not None
+        assert entry.livekit_room_name is None
+    finally:
+        db.close()

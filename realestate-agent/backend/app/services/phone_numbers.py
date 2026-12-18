@@ -2,7 +2,6 @@ import re
 
 import phonenumbers
 
-from app.config import Settings
 
 # Numbers typed without a country code ("01711-234567") are read as Bangladeshi,
 # matching the agency's market.
@@ -146,21 +145,3 @@ def normalize_bd_mobile(raw: str | None) -> str:
 def bd_mobile_local(e164: str) -> str:
     """"+8801711234567" -> "01711234567", the way people say and type it."""
     return "0" + e164.removeprefix("+880")
-
-
-def dial_allowlist(settings: Settings) -> set[str]:
-    """SIP_DIAL_ALLOWLIST, normalized so "01711..." and "+8801711..." match.
-    Invalid entries are dropped rather than crashing the caller."""
-    allowed = set()
-    for entry in settings.sip_dial_allowlist.split(","):
-        if entry.strip():
-            try:
-                allowed.add(normalize_e164(entry.strip()))
-            except ValueError:
-                continue
-    return allowed
-
-
-def is_dial_allowed(e164: str, settings: Settings) -> bool:
-    """Empty allowlist means nothing may be dialed."""
-    return e164 in dial_allowlist(settings)

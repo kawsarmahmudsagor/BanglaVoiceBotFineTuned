@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 class SttTtsProvider(str, enum.Enum):
     elevenlabs = "elevenlabs"
-    # ElevenLabs models served through OpenRouter (app.agent.openrouter_audio).
+    # ElevenLabs models served through OpenRouter (retired).
     openrouter = "openrouter"
     deepgram = "deepgram"
 

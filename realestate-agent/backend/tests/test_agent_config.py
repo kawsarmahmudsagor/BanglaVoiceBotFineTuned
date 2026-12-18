@@ -3,7 +3,6 @@ from cryptography.fernet import Fernet
 from sqlalchemy import text
 
 from app.agent.persona import build_system_prompt, knowledge_scope_text
-from app.agent.quick_models import QUICK_REPLY_MODELS
 from app.agent.prompt_defaults import (
     DEFAULT_GREETING_INBOUND,
     DEFAULT_IDENTITY_AND_RULES,
@@ -66,8 +65,7 @@ def _reset_all(api):
             "assistant_name", "agency_name", "agency_phone", "agency_address",
             "prompt_identity_rules", "greeting_inbound", "greeting_coldcall", "llm_provider",
             "llm_model", "temperature",
-            "max_output_tokens", "reasoning_effort", "stt_tts_provider", "deepgram_tts_model",
-            "elevenlabs_voice_id", "elevenlabs_tts_model", "elevenlabs_stt_model", "elevenlabs_stt_language", "quick_reply_model", "greeting_followup",
+            "max_output_tokens", "reasoning_effort", "greeting_followup",
         )
     }  # fmt: skip
     body["api_key"] = ""
@@ -93,8 +91,6 @@ def test_null_config_falls_back_to_env(api):
         settings.openrouter_model if settings.llm_provider == "openrouter" else settings.gemini_model
     )
     assert body["llm_model"] == expected_model
-    assert body["stt_tts_provider"] == agent_config_service.default_stt_tts_provider()
-    assert body["deepgram_tts_model"] == settings.deepgram_tts_model
     assert body["prompt_is_default"] is True
     assert body["prompt_identity_rules"] == DEFAULT_IDENTITY_AND_RULES
     assert body["greeting_inbound"] == DEFAULT_GREETING_INBOUND
@@ -153,67 +149,6 @@ def test_switching_llm_provider_resets_reasoning_effort(api):
     api.patch("/api/agent-config", json={"llm_provider": "openrouter", "reasoning_effort": "low"})
     body = api.patch("/api/agent-config", json={"llm_provider": "gemini"}).json()
     assert body["reasoning_effort"] is None
-
-
-# --- quick replies -------------------------------------------------------------------
-
-
-def test_quick_replies_round_trip(api):
-    settings = get_settings()
-    body = api.patch(
-        "/api/agent-config",
-        json={"quick_reply_enabled": False, "quick_fast_answer": True, "quick_filler": True,
-              "quick_reply_model": None},
-    ).json()  # fmt: skip
-    assert (body["quick_reply_enabled"], body["quick_fast_answer"], body["quick_filler"]) == (
-        False, True, True,
-    )  # fmt: skip
-    assert body["quick_reply_model"] is None
-    assert body["quick_reply_model_default"] == settings.quick_reply_model
-    assert agent_config_service.load().quick_reply_model == settings.quick_reply_model
-
-    body = api.patch(
-        "/api/agent-config",
-        json={"quick_reply_enabled": True, "quick_filler": False,
-              "quick_reply_model": "openai/gpt-5.4-nano"},
-    ).json()  # fmt: skip
-    assert body["quick_reply_enabled"] is True
-    assert body["quick_fast_answer"] is True
-    assert body["quick_filler"] is False
-    assert body["quick_reply_model"] == "openai/gpt-5.4-nano"
-    resolved = agent_config_service.load()
-    assert resolved.quick_reply_enabled is True
-    assert resolved.quick_filler is False
-    assert resolved.quick_reply_model == "openai/gpt-5.4-nano"
-
-
-def test_quick_reply_switches_ignore_null(api):
-    api.patch("/api/agent-config", json={"quick_reply_enabled": True})
-    body = api.patch("/api/agent-config", json={"quick_reply_enabled": None}).json()
-    assert body["quick_reply_enabled"] is True
-
-
-def test_quick_reply_model_must_be_listed(api):
-    response = api.patch("/api/agent-config", json={"quick_reply_model": "openai/gpt-6-luna"})
-    assert response.status_code == 422
-
-
-def test_unlisted_saved_quick_reply_model_falls_back():
-    db = SessionLocal()
-    try:
-        row = agent_config_repo.get_or_create(db)
-        agent_config_repo.update(db, row, {"quick_reply_model": "retired/model"})
-        resolved = agent_config_service.resolve(agent_config_repo.get(db))
-    finally:
-        db.close()
-    assert resolved.quick_reply_model == get_settings().quick_reply_model
-
-
-def test_quick_replies_default_off_without_a_row():
-    resolved = agent_config_service.resolve(None)
-    assert resolved.quick_reply_enabled is False
-    assert resolved.quick_fast_answer is True
-    assert resolved.quick_filler is True
 
 
 def test_incoming_call_identity_follows_config():
@@ -392,122 +327,7 @@ def test_invalid_stored_template_falls_back_to_default():
     )
 
 
-# --- voice + options ---------------------------------------------------------------------
-
-
-def test_voice_provider_round_trips_through_agent_config(api):
-    assert api.patch("/api/agent-config", json={"stt_tts_provider": "deepgram"}).status_code == 200
-    assert api.get("/api/agent-config").json()["stt_tts_provider"] == "deepgram"
-    api.patch("/api/agent-config", json={"stt_tts_provider": "elevenlabs"})
-    assert api.get("/api/agent-config").json()["stt_tts_provider"] == "elevenlabs"
-
-
-def test_openrouter_voice_provider_round_trips(api):
-    body = api.patch("/api/agent-config", json={"stt_tts_provider": "openrouter"}).json()
-    assert body["stt_tts_provider"] == "openrouter"
-    assert body["elevenlabs_tts_model"] == get_settings().elevenlabs_openrouter_tts_model
-
-
-def test_switching_voice_provider_resets_the_model(api):
-    api.patch(
-        "/api/agent-config",
-        json={"stt_tts_provider": "elevenlabs", "elevenlabs_tts_model": "eleven_v3"},
-    )
-    assert api.get("/api/agent-config").json()["elevenlabs_tts_model"] == "eleven_v3"
-    # Same provider again keeps it.
-    body = api.patch("/api/agent-config", json={"stt_tts_provider": "elevenlabs"}).json()
-    assert body["elevenlabs_tts_model"] == "eleven_v3"
-    body = api.patch("/api/agent-config", json={"stt_tts_provider": "openrouter"}).json()
-    assert body["elevenlabs_tts_model"] == get_settings().elevenlabs_openrouter_tts_model
-    # A model sent with the switch is kept.
-    body = api.patch(
-        "/api/agent-config",
-        json={"stt_tts_provider": "elevenlabs", "elevenlabs_tts_model": "eleven_v4"},
-    ).json()
-    assert body["elevenlabs_tts_model"] == "eleven_v4"
-
-
-def test_env_elevenlabs_provider_is_the_default(api, monkeypatch):
-    _reset_all(api)
-    monkeypatch.setattr(get_settings(), "stt_tts_provider", "elevenlabs")
-    monkeypatch.setattr(get_settings(), "elevenlabs_provider", "openrouter")
-    assert api.get("/api/agent-config").json()["stt_tts_provider"] == "openrouter"
-    monkeypatch.setattr(get_settings(), "elevenlabs_provider", "free")
-    assert api.get("/api/agent-config").json()["stt_tts_provider"] == "elevenlabs"
-
-
-def test_resolved_config_carries_the_tts_model(api):
-    api.patch(
-        "/api/agent-config",
-        json={"stt_tts_provider": "openrouter", "elevenlabs_tts_model": "elevenlabs/eleven-v3"},
-    )
-    db = SessionLocal()
-    try:
-        config = agent_config_service.resolve(agent_config_repo.get_or_create(db))
-    finally:
-        db.close()
-    assert config.stt_tts_provider == "openrouter"
-    assert config.elevenlabs_tts_model == "elevenlabs/eleven-v3"
-
-
-def test_elevenlabs_stt_model_round_trips(api):
-    initial_model = api.get("/api/agent-config").json()["elevenlabs_stt_model"]
-    try:
-        # Switch to scribe_v2
-        res = api.patch("/api/agent-config", json={"elevenlabs_stt_model": "scribe_v2"})
-        assert res.status_code == 200
-        assert res.json()["elevenlabs_stt_model"] == "scribe_v2"
-        assert api.get("/api/agent-config").json()["elevenlabs_stt_model"] == "scribe_v2"
-
-        # Switch to scribe_v2_realtime
-        res = api.patch("/api/agent-config", json={"elevenlabs_stt_model": "scribe_v2_realtime"})
-        assert res.status_code == 200
-        assert res.json()["elevenlabs_stt_model"] == "scribe_v2_realtime"
-        assert api.get("/api/agent-config").json()["elevenlabs_stt_model"] == "scribe_v2_realtime"
-
-        # Invalid model is 422
-        bad_res = api.patch("/api/agent-config", json={"elevenlabs_stt_model": "invalid_model"})
-        assert bad_res.status_code == 422
-
-        # Reset to default by passing null or empty string
-        api.patch("/api/agent-config", json={"elevenlabs_stt_model": None})
-        assert api.get("/api/agent-config").json()["elevenlabs_stt_model"] == "scribe_v2"
-    finally:
-        api.patch("/api/agent-config", json={"elevenlabs_stt_model": initial_model})
-
-
-def test_resolved_config_carries_the_stt_model(api):
-    initial_model = api.get("/api/agent-config").json()["elevenlabs_stt_model"]
-    try:
-        api.patch("/api/agent-config", json={"elevenlabs_stt_model": "scribe_v2_realtime"})
-        db = SessionLocal()
-        try:
-            config = agent_config_service.resolve(agent_config_repo.get_or_create(db))
-        finally:
-            db.close()
-        assert config.elevenlabs_stt_model == "scribe_v2_realtime"
-    finally:
-        api.patch("/api/agent-config", json={"elevenlabs_stt_model": initial_model})
-
-
-def test_elevenlabs_stt_language_round_trips(api):
-    initial_lang = api.get("/api/agent-config").json()["elevenlabs_stt_language"]
-    try:
-        # Switch to en and auto
-        for lang in ("en", "auto", "bn"):
-            res = api.patch("/api/agent-config", json={"elevenlabs_stt_language": lang})
-            assert res.status_code == 200
-            assert res.json()["elevenlabs_stt_language"] == lang
-            assert api.get("/api/agent-config").json()["elevenlabs_stt_language"] == lang
-
-        # Invalid language is 422
-        assert api.patch("/api/agent-config", json={"elevenlabs_stt_language": "invalid"}).status_code == 422
-
-        # Reset to default
-        api.patch("/api/agent-config", json={"elevenlabs_stt_language": None})
-        assert api.get("/api/agent-config").json()["elevenlabs_stt_language"] == "bn"
-    finally:
-        api.patch("/api/agent-config", json={"elevenlabs_stt_language": initial_lang})
+# --- options -----------------------------------------------------------------------------
 
 
 def test_settings_shim_is_gone(api):
@@ -523,18 +343,11 @@ def test_options_list_defaults(api):
         "google/gemini-embedding-2",
         "openai/text-embedding-3-large",
     }
-    assert body["stt_tts_providers"] == ["elevenlabs", "openrouter", "deepgram"]
-    assert len(body["elevenlabs_voices"]) >= 21
-    assert "eleven_v4_turbo" in {m["id"] for m in body["elevenlabs_tts_models"]["elevenlabs"]}
-    assert "elevenlabs/eleven-v4-turbo" in {
-        m["id"] for m in body["elevenlabs_tts_models"]["openrouter"]
-    }
-    assert {m["id"] for m in body["elevenlabs_stt_models"]} == {"scribe_v2", "scribe_v2_realtime"}
-    assert {m["id"] for m in body["elevenlabs_stt_languages"]} == {"bn", "en", "auto"}
     assert "client_name" in body["placeholders"]["greeting_coldcall"]
     assert {"property", "viewing_time"} <= set(body["placeholders"]["greeting_followup"])
     assert "knowledge_scope" in body["placeholders"]["prompt_identity_rules"]
-    assert [m["id"] for m in body["quick_reply_models"]] == list(QUICK_REPLY_MODELS)
+    for gone in ("stt_tts_providers", "elevenlabs_voices", "deepgram_tts_voices", "quick_reply_models"):
+        assert gone not in body
 
 
 # --- auth -------------------------------------------------------------------------------
@@ -547,7 +360,6 @@ def test_options_list_defaults(api):
         ("patch", "/api/agent-config"),
         ("get", "/api/agent-config/options"),
         ("post", "/api/agent-config/reset-prompt"),
-        ("post", "/api/agent-config/voice-preview"),
     ],
 )
 def test_agent_config_routes_need_auth(anon_api, method, path):

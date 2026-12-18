@@ -64,8 +64,8 @@ Write percentages with the % sign ("10%", "১০%") in every language -- never 
 spelled out; the voice reads the sign as "percent".
 """
 
-# The turn router (app.agent.prefetch) may already have run the search a turn
-# needs, as a tool call in the conversation; without this the LLM searches again.
+# A search a turn needs may already be in the conversation as a tool result;
+# without this the LLM searches again.
 _SEARCH_RESULTS_RULE = """\
 SEARCH RESULTS — if a lookup's result for the customer's latest request is already in the
 conversation, answer from it; run the lookup again only if their criteria have changed since,

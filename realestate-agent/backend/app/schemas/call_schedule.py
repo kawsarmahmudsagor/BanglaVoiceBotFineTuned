@@ -11,9 +11,6 @@ from app.schemas.client import ClientOut
 class CallScheduleCreate(BaseModel):
     client_id: uuid.UUID
     scheduled_at: datetime
-    # Phone number to ring; blank/None keeps the browser incoming-call flow.
-    # Validated and normalized in the route so errors come back as plain 400s.
-    dial_number: str | None = None
 
 
 class CallScheduleUpdate(BaseModel):
@@ -28,7 +25,6 @@ class CallScheduleOut(BaseModel):
     client_id: uuid.UUID
     scheduled_at: datetime
     status: CallStatus
-    dial_number: str | None
     livekit_room_name: str | None
     dispatched_at: datetime | None
     answered_at: datetime | None

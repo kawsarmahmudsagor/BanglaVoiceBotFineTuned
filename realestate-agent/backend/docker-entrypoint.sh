@@ -6,9 +6,6 @@ case "$1" in
     alembic upgrade head
     exec uvicorn app.main:app --host 0.0.0.0 --port 8000
     ;;
-  agent-worker)
-    exec python -m app.agent.worker start
-    ;;
   scheduler)
     exec python -m app.scheduler.worker
     ;;

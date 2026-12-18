@@ -2,13 +2,10 @@ import pytest
 from reserved_phone import delete_clients, unused_test_phone
 from sqlalchemy import text
 
-from app.config import get_settings
 from app.db.session import SessionLocal
 from app.repositories import client_repo
 from app.services.phone_numbers import (
     bd_mobile_local,
-    dial_allowlist,
-    is_dial_allowed,
     normalize_bd_mobile,
     normalize_e164,
     spoken_digits_in_text,
@@ -95,26 +92,6 @@ def test_spoken_digits_in_text_become_digits(heard, expected):
 )
 def test_text_without_a_spoken_number_is_left_alone(heard):
     assert spoken_digits_in_text(heard) == heard
-
-
-def _settings(allowlist: str):
-    return get_settings().model_copy(update={"sip_dial_allowlist": allowlist})
-
-
-def test_allowlist_entries_normalized_before_matching():
-    settings = _settings("01711234567, +1 415 555 2671")
-    assert dial_allowlist(settings) == {"+8801711234567", "+14155552671"}
-    assert is_dial_allowed("+8801711234567", settings)
-
-
-def test_empty_allowlist_allows_nothing():
-    assert not is_dial_allowed("+8801711234567", _settings(""))
-
-
-def test_invalid_allowlist_entry_ignored():
-    settings = _settings("not-a-number,01711234567")
-    assert dial_allowlist(settings) == {"+8801711234567"}
-    assert not is_dial_allowed("+8801922345678", settings)
 
 
 # ---- normalize_bd_mobile / client lookup by phone ----

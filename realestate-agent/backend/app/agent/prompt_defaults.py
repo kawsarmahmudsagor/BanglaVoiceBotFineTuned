@@ -251,17 +251,6 @@ SPOKEN_GREETINGS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
-# Spoken by app.agent.idle_checkin, in the language of the agent's last reply:
-# the question after a long quiet spell, and the goodbye when it goes unanswered.
-IDLE_CHECKIN_LINES: dict[str, str] = {
-    "bn": "আপনি কি, লাইনে আছেন? আর কিছু জানতে চাচ্ছেন কি?",
-    "en": "Is there anything else you'd like to know or need help with?",
-}
-IDLE_GOODBYE_LINES: dict[str, str] = {
-    "bn": "দুঃখিত, আমরা আপনার কাছ থেকে রেসপন্স পাইনি, তাই আমরা কলটি এখানেই শেষ করছি।",
-    "en": "Sorry, we haven't received a response from you, so we are ending the call here.",
-}
-
 PLACEHOLDERS: dict[str, frozenset[str]] = {
     "prompt_identity_rules": frozenset(
         {"agent_name", "agency_name", "current_date", "timezone", "knowledge_scope", "default_language"}

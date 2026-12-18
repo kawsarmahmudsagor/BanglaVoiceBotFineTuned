@@ -5,7 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app.api import routes_schedule
 from app.api.deps import get_current_admin
 from app.db.session import SessionLocal
 from app.main import app
@@ -13,17 +12,6 @@ from app.models.call_schedule import CallStatus
 from app.repositories import call_schedule_repo, client_repo
 
 TEST_EMAIL = "pytest.decline@example.invalid"
-
-
-@pytest.fixture
-def deleted_rooms(monkeypatch):
-    rooms: list[str] = []
-
-    async def _fake_delete_room(name: str) -> None:
-        rooms.append(name)
-
-    monkeypatch.setattr(routes_schedule, "delete_room", _fake_delete_room)
-    return rooms
 
 
 @pytest.fixture
@@ -61,7 +49,6 @@ def _entry(status: CallStatus, *, answered: bool = False) -> uuid.UUID:
             entry,
             {
                 "status": status,
-                "livekit_room_name": f"coldcall-{entry.id}",
                 "answered_at": datetime.now(timezone.utc) if answered else None,
             },
         )
@@ -78,17 +65,16 @@ def _status(entry_id: uuid.UUID) -> CallStatus:
         db.close()
 
 
-def test_decline_cancels_ringing_call_and_deletes_room(api, deleted_rooms):
+def test_decline_cancels_ringing_call(api):
     entry_id = _entry(CallStatus.in_progress)
     res = api.post(f"/api/schedule/{entry_id}/decline", json={"reason": "cancelled"})
     assert res.status_code == 200
     assert res.json()["status"] == "cancelled"
     assert res.json()["outcome"] == "declined by callee"
     assert _status(entry_id) == CallStatus.cancelled
-    assert deleted_rooms == [f"coldcall-{entry_id}"]
 
 
-def test_unanswered_call_marked_missed(api, deleted_rooms):
+def test_unanswered_call_marked_missed(api):
     entry_id = _entry(CallStatus.dispatched)
     res = api.post(f"/api/schedule/{entry_id}/decline", json={"reason": "missed"})
     assert res.status_code == 200
@@ -96,16 +82,15 @@ def test_unanswered_call_marked_missed(api, deleted_rooms):
 
 
 @pytest.mark.parametrize("status", [CallStatus.pending, CallStatus.completed, CallStatus.cancelled])
-def test_decline_rejected_when_not_ringing(api, deleted_rooms, status):
+def test_decline_rejected_when_not_ringing(api, status):
     entry_id = _entry(status)
     res = api.post(f"/api/schedule/{entry_id}/decline", json={"reason": "cancelled"})
     assert res.status_code == 409
     assert _status(entry_id) == status
-    assert deleted_rooms == []
 
 
 @pytest.mark.parametrize("reason", ["cancelled", "missed"])
-def test_decline_rejected_when_answered(api, deleted_rooms, reason):
+def test_decline_rejected_when_answered(api, reason):
     # e.g. a second dashboard tab still ringing/timing out after the call was
     # picked up elsewhere -- must not end the live conversation.
     entry_id = _entry(CallStatus.in_progress, answered=True)
@@ -113,10 +98,9 @@ def test_decline_rejected_when_answered(api, deleted_rooms, reason):
     assert res.status_code == 409
     assert res.json()["detail"] == "Call was already answered"
     assert _status(entry_id) == CallStatus.in_progress
-    assert deleted_rooms == []
 
 
-def test_decline_unknown_call(api, deleted_rooms):
+def test_decline_unknown_call(api):
     res = api.post(f"/api/schedule/{uuid.uuid4()}/decline", json={"reason": "cancelled"})
     assert res.status_code == 404
 

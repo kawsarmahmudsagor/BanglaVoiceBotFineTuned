@@ -7,14 +7,12 @@ import asyncio
 import ipaddress
 import json
 import uuid
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from llama_index.core.utils import get_tokenizer
 from openpyxl import Workbook
 
-from app.agent.entrypoint import _rag_enabled, _session_tools
 from app.agent.persona import build_system_prompt
 from app.agent.tools.search_knowledge_base import TOOL_NAME
 from app.agent.userdata import Channel, SessionUserdata
@@ -227,32 +225,9 @@ def _inbound_userdata() -> SessionUserdata:
     return SessionUserdata(channel=Channel.inbound_chat, room=MagicMock())
 
 
-def _tool_names(tools) -> set[str]:
-    return {getattr(getattr(tool, "info", None), "name", None) for tool in tools}
-
-
-def test_search_knowledge_base_only_when_rag_enabled():
-    config = agent_config_service.resolve(None)
-    assert TOOL_NAME not in _tool_names(_session_tools(_inbound_userdata(), config))
-    assert TOOL_NAME not in _tool_names(_session_tools(_inbound_userdata()))
-
-    config.rag_enabled = True
-    assert _rag_enabled(config)
-    assert TOOL_NAME in _tool_names(_session_tools(_inbound_userdata(), config))
-    cold = SessionUserdata(
-        channel=Channel.outbound_coldcall,
-        room=MagicMock(),
-        client=SimpleNamespace(
-            id=uuid.uuid4(), full_name="Rahim", email=None, preferred_property_type=None,
-            preferred_location=None, budget_min=None, budget_max=None, rent_or_buy=None,
-        ),  # fmt: skip
-    )
-    assert TOOL_NAME in _tool_names(_session_tools(cold, config))
-
-
 def test_prompt_mentions_the_tool_only_when_registered():
     config = agent_config_service.resolve(None)
     assert TOOL_NAME not in build_system_prompt(_inbound_userdata(), config)
     config.rag_enabled = True
-    prompt = build_system_prompt(_inbound_userdata(), config, rag_tool_available=_rag_enabled(config))
+    prompt = build_system_prompt(_inbound_userdata(), config, rag_tool_available=config.rag_enabled)
     assert TOOL_NAME in prompt

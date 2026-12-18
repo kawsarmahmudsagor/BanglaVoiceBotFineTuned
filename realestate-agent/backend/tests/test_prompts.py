@@ -13,7 +13,6 @@ from app.agent.tools.search_knowledge_base import (
 from app.agent.tools.book_appointment import book_appointment
 from app.agent.tools.booking_form import update_booking_form
 from app.agent.tools.search_apartments import search_apartments
-from app.agent import entrypoint
 from app.agent.userdata import Channel, SessionUserdata, UpcomingViewing
 from app.services import agent_config_service
 
@@ -100,21 +99,6 @@ def test_a_cold_call_passes_on_file_criteria_as_a_hint():
     prompt = build_system_prompt(userdata, agent_config_service.resolve(None))
     assert "Their file has: apartment, in Gulshan." in prompt
     assert "Nothing on file" not in prompt
-
-
-def test_reschedule_viewing_is_a_tool_only_when_there_is_a_viewing_to_move():
-    def names(userdata):
-        return {getattr(t, "id", None) or getattr(t, "__name__", "") for t in
-                entrypoint._session_tools(userdata)}  # fmt: skip
-
-    inbound = SessionUserdata(channel=Channel.inbound_chat, room=None)
-    cold = SessionUserdata(channel=Channel.outbound_coldcall, room=None, client=_client())
-    followup = SessionUserdata(
-        channel=Channel.outbound_coldcall, room=None, client=_client(), upcoming_viewing=_viewing()
-    )
-    assert "reschedule_viewing" not in names(inbound)
-    assert "reschedule_viewing" not in names(cold)
-    assert "reschedule_viewing" in names(followup)
 
 
 def test_rag_scope_replaces_default_scope():

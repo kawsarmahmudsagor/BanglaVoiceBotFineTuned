@@ -1,68 +1,22 @@
 import asyncio
-import json
 import logging
 from datetime import timedelta
 
-from livekit.api import CreateRoomRequest, LiveKitAPI, RoomAgentDispatch
 from psycopg.errors import UndefinedTable
 from sqlalchemy.exc import ProgrammingError
 
-from app.config import get_settings
 from app.db.session import SessionLocal
-from app.models.call_schedule import CallScheduleEntry, CallStatus
 from app.rag import jobs as rag_jobs
 from app.repositories import call_schedule_repo, conversation_repo
-from app.services.livekit_rooms import delete_room
 
 logger = logging.getLogger("scheduler")
 
 
-async def _dispatch_call(entry: CallScheduleEntry) -> None:
-    settings = get_settings()
-    room_name = f"coldcall-{entry.id}"
-    metadata = json.dumps(
-        {
-            "channel": "outbound_coldcall",
-            "client_id": str(entry.client_id),
-            "call_schedule_id": str(entry.id),
-            # Set -> the agent dials this phone via SIP instead of waiting for
-            # the dashboard's browser to join (see app.agent.phone_dial).
-            "dial_number": entry.dial_number,
-        }
-    )
-
-    lk = LiveKitAPI(
-        url=settings.livekit_url, api_key=settings.livekit_api_key, api_secret=settings.livekit_api_secret
-    )
-    try:
-        await lk.room.create_room(
-            CreateRoomRequest(
-                name=room_name,
-                agents=[RoomAgentDispatch(agent_name=settings.agent_name, metadata=metadata)],
-            )
-        )
-    finally:
-        await lk.aclose()
-
-    db = SessionLocal()
-    try:
-        went_live = call_schedule_repo.transition(
-            db,
-            entry.id,
-            from_statuses={CallStatus.dispatched},
-            values={"livekit_room_name": room_name, "status": CallStatus.in_progress},
-        )
-    finally:
-        db.close()
-    if not went_live:
-        # Declined/cancelled while the room was being created -- don't leave the
-        # agent waiting in a room nobody will join.
-        await delete_room(room_name)
-
-
 async def poll_due_calls() -> None:
-    """Claims due `call_schedule` rows and dispatches a LiveKit room + agent
-    for each. Runs on an interval via APScheduler (see worker.py)."""
+    """Marks due call_schedule rows 'dispatched' (dispatched_at set), which makes
+    the dashboard's incoming-call page ring them in the browser. The claim itself
+    is the whole dispatch: there is no room to create. Runs on an interval via
+    APScheduler (see worker.py)."""
     db = SessionLocal()
     try:
         due_entries = call_schedule_repo.claim_due_entries(db, limit=5)
@@ -70,21 +24,7 @@ async def poll_due_calls() -> None:
         db.close()
 
     for entry in due_entries:
-        try:
-            await _dispatch_call(entry)
-            logger.info("dispatched cold call for call_schedule=%s", entry.id)
-        except Exception:
-            logger.exception("failed to dispatch cold call for call_schedule=%s", entry.id)
-            db = SessionLocal()
-            try:
-                call_schedule_repo.transition(
-                    db,
-                    entry.id,
-                    from_statuses={CallStatus.dispatched, CallStatus.in_progress},
-                    values={"status": CallStatus.failed, "outcome": "dispatch failed"},
-                )
-            finally:
-                db.close()
+        logger.info("dispatched cold call for call_schedule=%s", entry.id)
 
 
 # A conversation still "active" this long after its last message lost its agent
