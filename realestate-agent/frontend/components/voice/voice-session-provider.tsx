@@ -13,16 +13,15 @@ import {
 } from 'react';
 import {
   type Mic,
-  type Player,
   createExclusive,
   createPlayer,
   startCapture,
   startMic,
 } from '@/lib/voice-client/audio';
+import { Playback } from '@/lib/voice-client/playback';
 import type {
   AgentState,
   ClientCommand,
-  OutputFormat,
   ServerEvent,
   VoiceChannel,
 } from '@/lib/voice-client/protocol';
@@ -39,8 +38,6 @@ export type { Connection, TranscriptItem } from '@/lib/voice-client/state';
 
 // Same default as api-client.ts: same-origin /backend, proxied to FastAPI by next.config.ts.
 const FASTAPI_URL = process.env.NEXT_PUBLIC_FASTAPI_URL || '/backend';
-// The voice service sends 24 kHz mono PCM unless a config event says otherwise.
-const DEFAULT_OUTPUT: OutputFormat = { sample_rate: 24000, channels: 1, encoding: 'pcm_s16le' };
 const LEVEL_POLL_MS = 100;
 
 // The event payloads differ per type; subscribers narrow them (see lib/voice-events.ts).
@@ -99,8 +96,7 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const [levels, setLevels] = useState({ mic: 0, agent: 0 });
   const socket = useRef<VoiceSocket | null>(null);
-  const player = useRef<Player | null>(null);
-  const playerRate = useRef<number | null>(null);
+  const player = useRef<Playback | null>(null);
   const mic = useRef<Mic | null>(null);
   const turnId = useRef<number | null>(null);
   const ackedTurn = useRef<number | null>(null);
@@ -111,6 +107,8 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
   const micGen = useRef(0);
   const listeners = useRef(new Map<string, Set<EventListener>>());
   const startingRef = useRef(false);
+  // Bumped by hangUp: a ticket fetch still running then must not open a socket.
+  const startGen = useRef(0);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -135,20 +133,21 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
     stopMic();
     player.current?.close();
     player.current = null;
-    playerRate.current = null;
   }, [stopMic]);
 
-  const ensurePlayer = useCallback((format: OutputFormat) => {
-    if (player.current && playerRate.current === format.sample_rate) return player.current;
-    player.current?.close();
-    playerRate.current = format.sample_rate;
-    player.current = createPlayer(format, () => {
-      // The browser actually started playing this turn (stage timing on the server).
-      const id = turnId.current;
-      if (id == null || ackedTurn.current === id) return;
-      ackedTurn.current = id;
-      socket.current?.send({ type: 'playback_started', turn_id: id });
-    });
+  // The one speaker of the call, created on first use (audio or a config event).
+  const speaker = useCallback((): Playback => {
+    if (!player.current) {
+      player.current = new Playback((format) =>
+        createPlayer(format, () => {
+          // The browser actually started playing this turn (stage timing on the server).
+          const id = turnId.current;
+          if (id == null || ackedTurn.current === id) return;
+          ackedTurn.current = id;
+          socket.current?.send({ type: 'playback_started', turn_id: id });
+        })
+      );
+    }
     return player.current;
   }, []);
 
@@ -206,7 +205,7 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
 
   const handleEvent = useCallback(
     (e: ServerEvent) => {
-      if (e.type === 'config' && e.output_format) ensurePlayer(e.output_format);
+      if (e.type === 'config' && e.output_format) speaker().announce(e.output_format);
       const newTurn =
         e.type === 'user_transcript' && !e.ignored && e.turn_id != null
           ? e.turn_id
@@ -231,7 +230,7 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
       dispatch({ kind: 'server', event: e });
       listeners.current.get(e.type)?.forEach((fn) => fn(e));
     },
-    [ensurePlayer]
+    [speaker]
   );
 
   const start = useCallback(
@@ -240,10 +239,12 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
       const phase = stateRef.current.connection;
       if (phase === 'connecting' || phase === 'connected') return;
       startingRef.current = true;
+      const gen = startGen.current;
       teardown();
       dispatch({ kind: 'connecting' });
       try {
         const ticket = await fetchTicket(opts);
+        if (startGen.current !== gen) return; // hung up while the ticket was on its way
         const s = new VoiceSocket(socketUrl(ticket), {
           onOpen: () => {
             dispatch({ kind: 'opened' });
@@ -256,19 +257,23 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
             dispatch({ kind: 'closed', code });
           },
           onEvent: handleEvent,
-          onAudio: (buf) => ensurePlayer(DEFAULT_OUTPUT).push(buf),
+          onAudio: (buf) => speaker().push(buf),
         });
         socket.current = s;
       } catch (err) {
-        dispatch({ kind: 'failed', message: err instanceof Error ? err.message : String(err) });
+        if (startGen.current === gen) {
+          dispatch({ kind: 'failed', message: err instanceof Error ? err.message : String(err) });
+        }
       } finally {
-        startingRef.current = false;
+        if (startGen.current === gen) startingRef.current = false;
       }
     },
-    [teardown, closeAudio, handleEvent, ensurePlayer, micExclusive, startCaptureNow]
+    [teardown, closeAudio, handleEvent, speaker, micExclusive, startCaptureNow]
   );
 
   const hangUp = useCallback(() => {
+    startGen.current++;
+    startingRef.current = false;
     teardown();
     dispatch({ kind: 'hung_up' });
   }, [teardown]);

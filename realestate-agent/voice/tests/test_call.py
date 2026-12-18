@@ -104,6 +104,15 @@ def test_inbound_start_uses_clip_with_text_fallback():
     assert conversation_row(c.controller.userdata.conversation_id).channel == "inbound_chat"
 
 
+def test_config_with_the_output_format_is_emitted_before_the_greeting():
+    c = Call()
+    c.controller.start()
+    configs = c.events("config")
+    assert configs == [{"type": "config", "output_format": c.session.audio.output_format}]
+    assert configs[0]["output_format"]["sample_rate"] == 32000
+    assert "defaults" not in configs[0]   # no prompts to a visitor
+
+
 def test_coldcall_start_synthesizes_personal_greeting():
     c = lead_call("রহিম")
     c.controller.start()

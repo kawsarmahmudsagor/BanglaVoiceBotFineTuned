@@ -298,12 +298,17 @@ export function useBookingForm(): UseBookingFormReturn {
 export function useEndCall(onEnd: (reason?: string) => void): void {
   const { subscribe, agentState } = useVoiceSession();
   const [requested, setRequested] = useState<string | null>(null);
+  // The goodbye is still being generated when end_call arrives mid-"thinking": wait until it has played.
+  const [awaitingSpeech, setAwaitingSpeech] = useState(false);
   const onEndRef = useRef(onEnd);
   onEndRef.current = onEnd;
   const reasonRef = useRef<string | undefined>(undefined);
+  const agentStateRef = useRef(agentState);
+  agentStateRef.current = agentState;
 
   const finish = useCallback(() => {
     setRequested(null);
+    setAwaitingSpeech(false);
     onEndRef.current(reasonRef.current);
   }, []);
 
@@ -311,10 +316,15 @@ export function useEndCall(onEnd: (reason?: string) => void): void {
     () =>
       subscribe('end_call', (ev: { reason?: string }) => {
         reasonRef.current = ev.reason;
+        setAwaitingSpeech(agentStateRef.current === 'thinking');
         setRequested(ev.reason ?? 'end_call');
       }),
     [subscribe]
   );
+
+  useEffect(() => {
+    if (requested !== null && awaitingSpeech && agentState === 'speaking') setAwaitingSpeech(false);
+  }, [requested, awaitingSpeech, agentState]);
 
   useEffect(() => {
     if (requested === null) return;
@@ -323,8 +333,8 @@ export function useEndCall(onEnd: (reason?: string) => void): void {
   }, [requested, finish]);
 
   useEffect(() => {
-    if (requested === null || agentState === 'speaking') return;
+    if (requested === null || awaitingSpeech || agentState === 'speaking') return;
     const timer = setTimeout(finish, AFTER_SPEECH_MS);
     return () => clearTimeout(timer);
-  }, [requested, agentState, finish]);
+  }, [requested, awaitingSpeech, agentState, finish]);
 }

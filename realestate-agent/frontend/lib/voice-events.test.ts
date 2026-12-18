@@ -196,6 +196,20 @@ describe('useEndCall', () => {
     expect(onEnd).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for the goodbye to play when end_call arrives while thinking', () => {
+    const onEnd = vi.fn();
+    const t = setup(() => useEndCall(onEnd), 'thinking');
+    t.emit({ type: 'end_call' });
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(onEnd).not.toHaveBeenCalled();
+    t.setAgent('speaking');
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(onEnd).not.toHaveBeenCalled();
+    t.setAgent('listening');
+    act(() => vi.advanceTimersByTime(600));
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
   it('ends anyway after 15 s if the agent still shows as speaking', () => {
     const onEnd = vi.fn();
     const t = setup(() => useEndCall(onEnd), 'speaking');

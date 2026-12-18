@@ -168,6 +168,9 @@ class CallController:
             self._metrics.set_target(persister)
         with self._event_lock:
             self._greeting_pending = True
+        # The browser plays raw PCM: tell it the TTS output format before the greeting's audio (the playground sends
+        # the whole config here; only the format is for a visitor's eyes, the config also carries the prompts).
+        self._emit({"type": "config", "output_format": getattr(session.audio, "output_format", None)})
         # Inbound: the voice's greeting clip, the rendered template if it has none (D7); outbound: the personal line.
         mode = "text" if userdata.channel.is_outbound else "clip"
         session.handle({"type": "start_call", "greeting_mode": mode, "greeting_text": greeting})
