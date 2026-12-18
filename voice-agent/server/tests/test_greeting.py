@@ -99,3 +99,24 @@ def test_tts_text_hook_applies_to_replies(make, stream, events, backend, conv):
     assert stream.text() == "নম্বর শূন্য এক সাত ঠিক।"
     assert next(e for e in events if e["type"] == "assistant_done")["text"] == "নম্বর ০১৭ ঠিক।"
     assert conv.turns[-1][1] == "নম্বর ০১৭ ঠিক।"
+
+
+def test_tts_text_hook_sees_a_number_split_across_chunks(make, stream, events, backend, conv):
+    backend.chunks = ["নম্বর ০১", "৭১১", " ঠিক।", " ২৫,০", "০০ টাকা"]
+    s = make(tts_text_hook=lambda t: t.replace("০১৭১১", "শূন্য এক সাত এক এক").replace("২৫,০০০", "পঁচিশ হাজার"))
+    s.handle({"type": "send_text", "text": "x"})
+    _done(events)
+    assert stream.text() == "নম্বর শূন্য এক সাত এক এক ঠিক। পঁচিশ হাজার টাকা"
+    assert conv.turns[-1][1] == "নম্বর ০১৭১১ ঠিক। ২৫,০০০ টাকা"
+
+
+def test_tts_text_hook_failure_speaks_the_original(make, stream, events, backend, conv):
+    def boom(t): raise ValueError("bad")
+    backend.chunks = ["নম্বর ০১৭।", " ঠিক"]
+    s = make(tts_text_hook=boom)
+    s.handle({"type": "send_text", "text": "x"})
+    _done(events)
+    assert stream.text() == "নম্বর ০১৭। ঠিক" and "error" not in types(events)
+    s.handle({"type": "start_call", "greeting_mode": "text", "greeting_text": PERSONAL})
+    wait_for(lambda: conv.greeting == PERSONAL)
+    assert stream.text() == PERSONAL

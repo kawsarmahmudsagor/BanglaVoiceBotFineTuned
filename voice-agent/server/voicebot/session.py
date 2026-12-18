@@ -88,6 +88,29 @@ def _is_number(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+class _HookUnits:
+    """Splits the reply stream into units for tts_text_hook: a unit ends at । ! ? or a newline, or at a comma followed
+    by whitespace (so "২৫,০০০" is never split). feed() returns the hooked text of the completed units, finish() the
+    hooked remainder."""
+    def __init__(self, hook: Callable[[str], str]) -> None:
+        self.hook, self.buf = hook, ""
+
+    def feed(self, chunk: str) -> str:
+        self.buf += chunk
+        cut = -1
+        for i, c in enumerate(self.buf):
+            if c in "।!?\n" or (c == "," and i + 1 < len(self.buf) and self.buf[i + 1].isspace()):
+                cut = i
+        if cut < 0:
+            return ""
+        unit, self.buf = self.buf[:cut + 1], self.buf[cut + 1:]
+        return self.hook(unit)
+
+    def finish(self) -> str:
+        rest, self.buf = self.buf, ""
+        return self.hook(rest) if rest else ""
+
+
 class VoiceSession:
     def __init__(self, *, backend, audio, stream, conversation: Conversation, params: GenerationParams,
                  voice: str, voices: list[str], info: dict, timer: TurnTimer | None = None,
@@ -556,8 +579,19 @@ class VoiceSession:
             self._set_status("listening" if self._listening else "idle")
 
     def _speakable(self, chunk: str) -> str:
-        """The text the TTS gets for a chunk: tts_text_hook applied (identity without one)."""
-        return self.tts_text_hook(chunk) if self.tts_text_hook is not None else chunk
+        """The text the TTS gets for a unit: tts_text_hook applied (identity without one); a failing hook is logged
+        and the unhooked text is spoken."""
+        if self.tts_text_hook is None:
+            return chunk
+        try:
+            return self.tts_text_hook(chunk)
+        except Exception:
+            log.exception("tts_text_hook failed; speaking the text unchanged")
+            return chunk
+
+    def _hook_units(self) -> "_HookUnits | None":
+        """Buffer for the reply path: the hook sees whole units, not token-sized chunks. None without a hook."""
+        return _HookUnits(self._speakable) if self.tts_text_hook is not None else None
 
     def _run_greeting(self, text: str, wav) -> None:
         """Plays the greeting clip as a turn of its own: shown word by word, Stop and barge-in cut it, and the history
@@ -1684,16 +1718,22 @@ class VoiceSession:
                 source = (tool_turn.stream(messages, params, stop_event) if tool_turn is not None
                           else backend.stream(messages, params, stop_event))
                 speak = self.translit.streamer() if self.translit is not None else None
+                units = self._hook_units()
                 for chunk in filter_stream(self._marked(source)):
                     if stop_event.is_set():
                         break
                     self.timer.mark("first_text")
                     parts.append(chunk)
                     self._emit({"type": "assistant_delta", "text": chunk})
-                    heard_text = self._speakable(chunk)
+                    heard_text = units.feed(chunk) if units is not None else chunk
                     spoken = speak.feed(heard_text) if speak is not None else heard_text
                     if spoken:
                         yield spoken
+                if units is not None and not stop_event.is_set():
+                    rest = units.finish()
+                    rest = speak.feed(rest) if speak is not None and rest else rest
+                    if rest:
+                        yield rest
                 if speak is not None and not stop_event.is_set():
                     tail = speak.finish()
                     if tail:
