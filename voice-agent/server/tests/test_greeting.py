@@ -4,6 +4,8 @@ import soundfile as sf
 
 from voicebot.audio_io import BrowserAudio
 from voicebot.greeting import clip_pcm
+from test_session import (audio, backend, conv, events, make, recorder, sink, stream, timer,  # noqa: F401
+                          greeting_wav, types, wait_for, GREETING)
 
 
 def test_clip_pcm_is_mono_s16_at_the_output_rate(tmp_path):
@@ -42,3 +44,58 @@ def test_browser_audio_play_pcm_stops_after_a_cut():
 def test_browser_audio_play_pcm_without_a_sink_sends_nothing():
     audio = BrowserAudio(None, {"sample_rate": 24000})
     assert audio.play_pcm(b"\x00\x00" * 2400, lambda: None) == 0.0
+
+
+# ---------- synthesized greeting (greeting_mode "text") and the TTS text hook ----------
+
+PERSONAL = "আসসালামু আলাইকুম রহিম সাহেব"
+
+def _done(events):
+    wait_for(lambda: "assistant_done" in types(events) and events[-1].get("state") == "idle")
+
+
+def test_start_call_text_mode_speaks_given_text(make, stream, audio, events, conv, backend):
+    s = make()
+    conv.add_exchange("old", "old reply")
+    s.handle({"type": "start_call", "greeting_mode": "text", "greeting_text": PERSONAL})
+    _done(events)
+    assert stream.text() == PERSONAL and "pcm" not in audio.log and backend.calls == []
+    order = [t for t in types(events) if t != "status"]
+    assert order[0] == "assistant_start" and order[-1] == "assistant_done"
+    assert next(e for e in events if e["type"] == "assistant_done")["text"] == PERSONAL
+    assert conv.messages("x")[1] == {"role": "assistant", "content": PERSONAL}
+    assert conv.turns == []
+
+
+def test_clip_mode_falls_back_to_text_without_clip(make, stream, audio, events):
+    s = make()
+    s.handle({"type": "start_call", "greeting_mode": "clip", "greeting_text": PERSONAL})
+    _done(events)
+    assert stream.text() == PERSONAL and "pcm" not in audio.log
+
+
+def test_clip_mode_default_unchanged(make, stream, audio, events, tmp_path):
+    s = make()
+    stream.greeting = lambda: (GREETING, greeting_wav(tmp_path))
+    s.handle({"type": "start_call"})
+    _done(events)
+    assert "pcm" in audio.log and stream.it is None and stream.consumed == []
+
+
+def test_tts_text_hook_changes_spoken_text_only(make, stream, events, conv):
+    s = make(tts_text_hook=lambda t: t.replace("০১৭", "শূন্য এক সাত"))
+    s.handle({"type": "start_call", "greeting_mode": "text", "greeting_text": "ফোন ০১৭ নম্বর"})
+    _done(events)
+    assert stream.text() == "ফোন শূন্য এক সাত নম্বর"
+    assert next(e for e in events if e["type"] == "assistant_done")["text"] == "ফোন ০১৭ নম্বর"
+    assert conv.messages("x")[1]["content"] == "ফোন ০১৭ নম্বর"
+
+
+def test_tts_text_hook_applies_to_replies(make, stream, events, backend, conv):
+    backend.chunks = ["নম্বর ০১৭", " ঠিক।"]
+    s = make(tts_text_hook=lambda t: t.replace("০১৭", "শূন্য এক সাত"))
+    s.handle({"type": "send_text", "text": "x"})
+    _done(events)
+    assert stream.text() == "নম্বর শূন্য এক সাত ঠিক।"
+    assert next(e for e in events if e["type"] == "assistant_done")["text"] == "নম্বর ০১৭ ঠিক।"
+    assert conv.turns[-1][1] == "নম্বর ০১৭ ঠিক।"

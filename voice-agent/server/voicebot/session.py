@@ -98,7 +98,8 @@ class VoiceSession:
                  barge_in_min_ms: int = 200,
                  diarizer_factory: Callable[[Callable[[str, str], None]], Diarizer] | None = None,
                  stt_stream=None, unsupported: dict[str, str] | None = None,
-                 shop=None, tools_enabled: bool = False, translit=None) -> None:
+                 shop=None, tools_enabled: bool = False, translit=None,
+                 tts_text_hook: Callable[[str], str] | None = None) -> None:
         self.backend, self.audio, self.stream, self.conversation = backend, audio, stream, conversation
         self.params, self.voice, self.voices, self.info = params, voice, list(voices), dict(info)
         self._rec_wall: float | None = None   # wall clock of the latest on_recording_start (bounds the turn's STT windows)
@@ -111,6 +112,9 @@ class VoiceSession:
         self.shop = shop
         # Latin words respelled in Bangla script for the TTS only (voicebot.bn.latin); the chat text and history keep them
         self.translit = translit
+        # Rewrites each text chunk handed to the TTS (before the translit streamer), e.g. digits to Bangla words; the
+        # chat text, assistant_delta/segment events and the history keep the original text.
+        self.tts_text_hook = tts_text_hook
         self.tools_enabled = bool(tools_enabled and shop is not None)
         self.metrics_sink = metrics_sink
         self.ack_timeout = ack_timeout
@@ -437,9 +441,12 @@ class VoiceSession:
                 self._turn_lock.release()
         self._spawn(run, "typed-turn")
 
-    def _start_call(self, _cmd: dict) -> None:
-        """Start call: a fresh conversation, then the voice's reference clip played as the greeting (voicebot.greeting).
-        No greeting for a voice without a clip (a built-in voice, a non-worker TTS) or with the PC's speakers."""
+    def _start_call(self, cmd: dict) -> None:
+        """Start call: a fresh conversation, then the greeting. greeting_mode "clip" (default): the voice's reference
+        clip (voicebot.greeting), none for a voice without a clip (a built-in voice, a non-worker TTS) or with the PC's
+        speakers; without a clip, a given greeting_text is spoken instead. "text": greeting_text synthesized by the TTS."""
+        text_greeting = cmd.get("greeting_text") or None
+        text_mode = cmd.get("greeting_mode", "clip") == "text" and text_greeting is not None
         if not self._turn_lock.acquire(blocking=False):
             self._error("busy", "A reply is already in progress. Press Stop first.")
             return
@@ -447,21 +454,110 @@ class VoiceSession:
         try:
             self._clear({})
             greeting = getattr(self.stream, "greeting", None)
-            if callable(greeting) and self.audio.output_format is not None:
+            if not text_mode and callable(greeting) and self.audio.output_format is not None:
                 clip = greeting()
         except Exception:
             log.exception("start_call: could not find the greeting clip")
-        if clip is None:
+        if clip is None and text_greeting is None:
             self._turn_lock.release()
             return
         self.timer.reset()
 
         def run() -> None:
             try:
-                self._run_greeting(*clip)
+                if clip is not None:
+                    self._run_greeting(*clip)
+                else:
+                    self._run_greeting_text(text_greeting)
             finally:
                 self._turn_lock.release()
         self._spawn(run, "greeting")
+
+    def _run_greeting_text(self, text: str) -> None:
+        """Speaks the greeting text through the TTS as a turn of its own, the way a reply is spoken: segments as it is
+        synthesized, Stop and barge-in cut it, and the history keeps what was heard."""
+        stop_event = threading.Event()
+        browser = self.audio.output_format is not None
+        with self._state_lock:
+            self._turn_id += 1
+            turn_id = self._turn_id
+            self._current_turn = turn_id
+            self._stop_event = stop_event
+            self._ack.clear()
+            self._cut.clear()
+            self._cut_heard = None
+            voice, self._pending_voice = self._pending_voice, None
+        armed, _min_ms, fire_now = self._arm_barge(turn_id, "greeting", stop_event)
+        if not armed:
+            self.audio.mute_input(True)
+
+        def tokens():
+            if stop_event.is_set():
+                return
+            spoken = self._speakable(text)
+            speak = self.translit.streamer() if self.translit is not None else None
+            out = speak.feed(spoken) if speak is not None else spoken
+            if out:
+                yield out
+            if speak is not None and not stop_event.is_set():
+                tail = speak.finish()
+                if tail:
+                    yield tail
+
+        def on_first_audio() -> None:
+            self.timer.mark("tts_first_audio")
+            self._set_status("speaking")
+
+        def on_sentence(sentence: str, at_s: float | None) -> None:
+            if not stop_event.is_set():
+                self._emit({"type": "assistant_segment", "turn_id": turn_id, "text": sentence, "at_s": at_s})
+
+        def on_words(sentence: str, word_s: list[float] | None, end_s: float) -> None:
+            if not stop_event.is_set():
+                self._emit({"type": "assistant_words", "turn_id": turn_id, "word_s": word_s, "end_s": end_s})
+
+        try:
+            if fire_now:
+                self._confirm_barge(turn_id)
+            self._emit({"type": "assistant_start", "turn_id": turn_id})
+            drain_audio_queue(self.stream)
+            if voice:
+                set_voice(self.stream, voice)
+            self.stream.feed(tokens())
+            seconds = self.audio.play(self.stream, on_first_audio, on_sentence, on_words)
+            take_crash = getattr(getattr(self.stream, "engine", None), "take_crash", None)
+            crash = take_crash() if callable(take_crash) else None
+            if crash:
+                self._error("tts_error", f"Text-to-speech worker failed: {crash}")
+            self._wait_for_browser_playback(seconds, stop_event)
+            interrupted = stop_event.is_set()
+            heard = self._await_cut() if interrupted and browser else None
+            stored = text if heard is None else heard
+            if stored:
+                self.conversation.set_greeting(stored)
+            self._emit({"type": "assistant_done", "text": text, "interrupted": interrupted, "heard": heard})
+        except Exception as e:
+            log.exception("greeting turn %d failed", turn_id)
+            self._error("tts_error", str(e))
+        finally:
+            self._disarm()
+            discard = getattr(self.record_extras, "discard", None)
+            if callable(discard):
+                try:
+                    discard()
+                except Exception:
+                    log.exception("record_extras.discard failed")
+            with self._state_lock:
+                self._stop_event = None
+                self._current_turn = None
+            self.timer.reset()
+            if not armed:
+                self.audio.mute_input(False)
+            self._set_status("listening" if self._listening else "idle")
+
+    def _speakable(self, chunk: str) -> str:
+        """The text the TTS gets for a chunk: tts_text_hook applied (identity without one)."""
+        return self.tts_text_hook(chunk) if self.tts_text_hook is not None else chunk
 
     def _run_greeting(self, text: str, wav) -> None:
         """Plays the greeting clip as a turn of its own: shown word by word, Stop and barge-in cut it, and the history
@@ -1594,7 +1690,8 @@ class VoiceSession:
                     self.timer.mark("first_text")
                     parts.append(chunk)
                     self._emit({"type": "assistant_delta", "text": chunk})
-                    spoken = speak.feed(chunk) if speak is not None else chunk
+                    heard_text = self._speakable(chunk)
+                    spoken = speak.feed(heard_text) if speak is not None else heard_text
                     if spoken:
                         yield spoken
                 if speak is not None and not stop_event.is_set():
