@@ -213,5 +213,15 @@ def test_prompt_is_bangla_only():
         assert "দুঃখিত, বুঝতে পারিনি। আরেকবার বলবেন?" in prompt, name
         assert "Banglish" not in prompt, name
         assert "reply in English" not in prompt, name
+        assert "in English:" not in prompt, name
+        assert "in English" not in prompt.replace("in English letters and digits", ""), name
         assert "{default_language}" not in prompt, name
         assert "SPOKEN OUTPUT" in prompt, name
+
+
+def test_spoken_output_rules_are_in_every_prompt():
+    for name, prompt in _prompts().items():
+        assert "No lists, bullet points, markdown or\nsymbols" in prompt, name
+        assert "short spoken sentences" in prompt, name
+        assert "কোনো" in prompt and "কোনটা" in prompt, name
+        assert "no dashes" in prompt, name

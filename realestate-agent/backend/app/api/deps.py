@@ -2,7 +2,7 @@ from fastapi import HTTPException, Request, status
 
 from app.db.session import get_db
 from app.services.auth_service import decode_access_token
-from app.services.voice_internal import VoiceInternal
+from app.services.voice_internal import VoiceInternal, shared_voice_internal
 
 __all__ = ["get_db", "get_current_admin", "get_optional_admin", "get_voice_internal"]
 
@@ -27,4 +27,4 @@ def get_optional_admin(request: Request) -> str | None:
 
 
 def get_voice_internal() -> VoiceInternal:
-    return VoiceInternal()
+    return shared_voice_internal()

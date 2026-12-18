@@ -1,5 +1,7 @@
 """Client for the voice service's /internal/* API (127.0.0.1 only, shared token)."""
 
+from functools import lru_cache
+
 import httpx
 
 from app.config import get_settings
@@ -49,6 +51,9 @@ class VoiceInternal:
             transport=transport,
         )
 
+    def close(self) -> None:
+        self._client.close()
+
     def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
         try:
             response = self._client.request(method, path, **kwargs)
@@ -80,3 +85,16 @@ class VoiceInternal:
         sentence) in the saved voice settings with `draft` laid over them."""
         body = {"text": text, "draft": draft}
         return self._request("POST", "/internal/preview", json=body, timeout=_PREVIEW_TIMEOUT_S).content
+
+
+@lru_cache
+def shared_voice_internal() -> VoiceInternal:
+    """The one client the app reuses across requests (one connection pool)."""
+    return VoiceInternal()
+
+
+def close_shared_voice_internal() -> None:
+    """Closes the shared client if one was made; the next use makes a new one."""
+    if shared_voice_internal.cache_info().currsize:
+        shared_voice_internal().close()
+        shared_voice_internal.cache_clear()

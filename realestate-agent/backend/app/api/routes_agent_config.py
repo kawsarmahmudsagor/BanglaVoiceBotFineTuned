@@ -109,7 +109,7 @@ def _check_model_slugs(values: dict, voice: VoiceInternal) -> str | None:
         return "Voice service is not running: the model choices were not checked."
     for field, slug in wanted.items():
         kind = _MODEL_KINDS[field]
-        known = {entry.get("slug") for entry in catalog if entry.get("kind") in (None, kind)}
+        known = {entry.get("slug") for entry in catalog if entry.get("kind") == kind}
         if slug not in known:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"{field}: unknown model '{slug}'"

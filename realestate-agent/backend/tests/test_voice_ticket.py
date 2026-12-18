@@ -121,3 +121,12 @@ def test_outbound_ticket_without_a_session_is_401(anon_api):
     for channel in ("coldcall", "followup"):
         body = {"channel": channel, "call_schedule_id": str(live)}
         assert anon_api.post("/api/voice/ticket", json=body).status_code == 401
+
+
+def test_followup_ticket_rejected_for_a_non_live_row(api):
+    for status in (CallStatus.pending, CallStatus.completed, CallStatus.missed):
+        entry = _entry(status)
+        response = api.post(
+            "/api/voice/ticket", json={"channel": "followup", "call_schedule_id": str(entry)}
+        )
+        assert response.status_code == 409, status

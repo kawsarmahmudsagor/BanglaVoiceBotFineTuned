@@ -122,6 +122,12 @@ def test_save_calls_apply(api, voice):
     assert voice.applied == 1
 
 
+def test_catalog_entry_without_kind_does_not_match(api, voice, monkeypatch):
+    monkeypatch.setattr(voice, "catalog", lambda: [{"slug": "r-kindless"}])
+    response = api.patch("/api/agent-config", json={"tts_model": "r-kindless"})
+    assert response.status_code == 422
+
+
 def test_changing_the_tts_model_resets_its_reference(api, voice):
     api.patch("/api/agent-config", json={"tts_model": "r-30a9e238", "tts_ref": "greeting.wav"})
     body = api.patch("/api/agent-config", json={"tts_model": None}).json()
@@ -237,3 +243,30 @@ def test_voice_internal_409_and_connect_errors():
 
     with pytest.raises(VoiceUnavailable):
         _client(refuse).catalog()
+
+
+def test_the_app_reuses_one_voice_client_and_closes_it():
+    from app.services.voice_internal import close_shared_voice_internal
+
+    close_shared_voice_internal()
+    first = get_voice_internal()
+    assert get_voice_internal() is first
+    assert not first._client.is_closed
+    close_shared_voice_internal()
+    assert first._client.is_closed
+    # A later request gets a fresh, open client.
+    second = get_voice_internal()
+    assert second is not first and not second._client.is_closed
+    close_shared_voice_internal()
+
+
+def test_app_shutdown_closes_the_shared_voice_client():
+    from fastapi.testclient import TestClient
+
+    from app.services.voice_internal import close_shared_voice_internal
+
+    close_shared_voice_internal()
+    client = get_voice_internal()
+    with TestClient(app):
+        pass  # lifespan startup, then shutdown
+    assert client._client.is_closed

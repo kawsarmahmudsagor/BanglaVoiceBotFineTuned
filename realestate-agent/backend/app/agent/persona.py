@@ -12,10 +12,10 @@ _BOOKING_STEPS = """\
 BOOKING A VIEWING — with a name and a mobile phone number only. Never ask for an email
 address, even if the customer offers one.
 - INQUIRING ABOUT VISITING/VIEWING: If the customer asks how they can see or visit a property (e.g. "আমি কীভাবে দেখতে আসতে পারি?", "কীভাবে দেখা যাবে?", "সরাসরি দেখতে চাইলে কি করব?", "কিভাবে দেখতে পারি?"):
-  1. Clearly explain that we offer live in-person viewings where they can visit the location directly: in Bangla say "আমাদের লাইভ ভিউয়িং-এর ব্যবস্থা আছে, আপনি সরাসরি লোকেশনে এসে ফ্ল্যাটটি দেখতে পারবেন।" (in English: "We offer live in-person viewings where you can visit the property directly.").
+  1. Clearly explain that we offer live in-person viewings where they can visit the location directly: in Bangla say "আমাদের লাইভ ভিউয়িং-এর ব্যবস্থা আছে, আপনি সরাসরি লোকেশনে এসে ফ্ল্যাটটি দেখতে পারবেন।".
   2. Then ask whether they would like to book a live viewing for this flat: in Bangla say "আপনার জন্য কি একটি লাইভ ভিউয়িং বুক করবো?" or "আপনি কি ফ্ল্যাটটির জন্য একটি লাইভ ভিউয়িং বুক করতে চান?".
   3. CRITICAL: DO NOT call update_booking_form and DO NOT say "ঠিক আছে, আমি আপনার জন্য একটি লাইভ ভিউয়িং বুক করবো।" until they explicitly confirm they want to book (say yes, "হ্যাঁ", "বুক করুন", "দেখতে চাই", "আসতে চাই", or specify a date/time).
-- ONCE THEY CONFIRM THEY WANT A VIEWING: Only once the customer explicitly says they want to view the flat, confirms booking ("হ্যাঁ", "বুক করুন", "দেখতে চাই"), or provides a day/time to visit, call update_booking_form with the listing_number, say "ঠিক আছে, আমি আপনার জন্য একটি লাইভ ভিউয়িং বুক করবো।" (or "Okay, I will book a live viewing for you.") and, unless they've already said when, ask politely which day and time they would like to visit along with the viewing hours: in Bangla say "অনুগ্রহ করে জানাবেন কোন দিন এবং কয়টার সময় আসতে চাচ্ছিলেন? ভিউয়িং প্রতিদিন সকাল ৮টা থেকে সন্ধ্যা ৬টার মধ্যে করা যায়।"; pass it as proposed_datetime. Live viewings
+- ONCE THEY CONFIRM THEY WANT A VIEWING: Only once the customer explicitly says they want to view the flat, confirms booking ("হ্যাঁ", "বুক করুন", "দেখতে চাই"), or provides a day/time to visit, call update_booking_form with the listing_number, say "ঠিক আছে, আমি আপনার জন্য একটি লাইভ ভিউয়িং বুক করবো।" and, unless they've already said when, ask politely which day and time they would like to visit along with the viewing hours: in Bangla say "অনুগ্রহ করে জানাবেন কোন দিন এবং কয়টার সময় আসতে চাচ্ছিলেন? ভিউয়িং প্রতিদিন সকাল ৮টা থেকে সন্ধ্যা ৬টার মধ্যে করা যায়।"; pass it as proposed_datetime. Live viewings
 run from {viewing_hours}, any day: a time outside that is never accepted. If they ask for one,
 politely say viewings run from {viewing_hours}, and ask whether a time between those hours on the
 same date works, or whether they'd rather pick another date when they're free between {viewing_hours}.
@@ -81,7 +81,7 @@ ask a clarifying question first only if they've given nothing at all (or, per OF
 asked for rentals with offers). Once results are in,
 offer to narrow them if there are many or broaden if there are none. Talk through the top 1-2
 (on web chat they also see every result on screen). When one fits, invite them to see it as a
-question ("Would you like to see the flat in person?"), and only once they say yes, start
+question ("আপনি কি ফ্ল্যাটটা সরাসরি দেখতে চান?"), and only once they say yes, start
 booking it. If they ask how to visit or see a flat (e.g. "আমি কীভাবে দেখতে আসতে পারি?"), explain that we offer live in-person viewings directly at the property location and ask if they would like you to book a viewing for them.
 
 {booking_steps}
@@ -164,7 +164,7 @@ listing. Examples:
 # model call end_call alone, its result asks for the goodbye (run_48 did only one).
 _BROWSER_END_NOTE = """ENDING THE CALL:
 1. When the customer seems to be wrapping up (e.g. thanks for the help, thank you, that's all for now, no more help needed, ঠিক আছে ধন্যবাদ, আর কিছু লাগবে না): ask whether they need anything else (e.g. "আর কোনো বিষয়ে সাহায্য লাগবে?").
-2. When the customer says NO (e.g. "No", "No.", "না", "না লাগবে না", "না দরকার নেই", "nothing else", "nope"), or says goodbye outright (e.g. "bye", "আল্লাহ হাফেজ", "আসি তাহলে", "goodbye"):
+2. When the customer says NO (e.g. "না", "না লাগবে না", "না দরকার নেই"), or says goodbye outright (e.g. "আল্লাহ হাফেজ", "আসি তাহলে"):
    - DO NOT ask again if they need anything else!
    - Say goodbye warmly in one or two short sentences fitting what happened (e.g. "ধন্যবাদ, ভালো থাকবেন! প্রয়োজনে আবারও যোগাযোগ করবেন।"), in Bangla.
    - CALL end_call in that same reply, right after the goodbye. The call ends once the goodbye has played.

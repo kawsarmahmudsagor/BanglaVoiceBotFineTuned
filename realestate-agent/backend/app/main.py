@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -18,11 +20,18 @@ from app.api import (
     routes_voice,
 )
 from app.config import get_settings
+from app.services.voice_internal import close_shared_voice_internal
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    close_shared_voice_internal()
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Real Estate Agent Backend")
+    app = FastAPI(title="Real Estate Agent Backend", lifespan=lifespan)
 
     app.add_middleware(
         CORSMiddleware,
