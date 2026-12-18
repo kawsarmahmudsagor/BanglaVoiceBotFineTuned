@@ -9,6 +9,7 @@ from reapp.models.call_schedule import CallStatus
 from reapp.repositories import agent_config_repo, booking_repo, call_schedule_repo, client_repo
 from reapp.schemas.call_schedule import (
     CallDecline,
+    CallMissed,
     CallScheduleCreate,
     CallScheduleOut,
     CallScheduleUpdate,
@@ -162,6 +163,31 @@ def decline_call(entry_id: uuid.UUID, payload: CallDecline, db: Session = Depend
         if entry.answered_at is not None and entry.status in _RINGING_STATUSES:
             raise HTTPException(status.HTTP_409_CONFLICT, "Call was already answered")
         raise HTTPException(status.HTTP_409_CONFLICT, f"Call is no longer ringing ({entry.status.value})")
+    return entry
+
+
+@router.post("/{entry_id}/missed", response_model=CallScheduleOut)
+def mark_call_missed(entry_id: uuid.UUID, payload: CallMissed, db: Session = Depends(get_db)):
+    """Marks a dispatched call missed when the incoming-call page gives up
+    (e.g. no voice slot freed up). Only from dispatched: a call already live
+    or finished is left alone."""
+    entry = call_schedule_repo.get(db, entry_id)
+    if not entry:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Schedule entry not found")
+    changed = call_schedule_repo.transition(
+        db,
+        entry_id,
+        from_statuses={CallStatus.dispatched},
+        values={
+            "status": CallStatus.missed,
+            "outcome": payload.reason,
+            "completed_at": datetime.now(timezone.utc),
+        },
+        unanswered_only=True,
+    )
+    db.refresh(entry)
+    if not changed:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Call is not ringing ({entry.status.value})")
     return entry
 
 

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from reapp.models.call_schedule import CallStatus
 from reapp.schemas.client import ClientOut
@@ -58,6 +58,11 @@ class CallScheduleWithClientOut(CallScheduleOut):
 class IncomingCallOut(CallScheduleWithClientOut):
     agent_display_name: str
     agency_name: str
+
+
+class CallMissed(BaseModel):
+    # Why the dashboard gave up ringing, e.g. "no free voice slot".
+    reason: str = Field(min_length=1, max_length=200)
 
 
 class CallDecline(BaseModel):
