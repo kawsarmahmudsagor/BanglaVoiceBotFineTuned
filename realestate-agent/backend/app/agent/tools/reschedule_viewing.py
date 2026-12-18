@@ -1,10 +1,7 @@
-import asyncio
 from datetime import datetime
 
-from livekit.agents import RunContext, function_tool
-from livekit.agents.llm import ToolError
-
 from app.agent.tools._datetime import check_viewing_hours, parse_future_local, spoken_local
+from app.agent.tools.errors import ToolFailure
 from app.agent.userdata import SessionUserdata
 from app.config import get_settings
 from app.db.session import SessionLocal
@@ -13,15 +10,15 @@ from app.services import mock_email_service
 
 
 def _move(userdata: SessionUserdata, when: datetime) -> None:
-    """The database part (runs in a worker thread)."""
+    """The database part."""
     viewing = userdata.upcoming_viewing
     db = SessionLocal()
     try:
         moved = booking_repo.update_time(db, viewing.booking_id, when)
         if moved is None:
-            raise ToolError(
-                "That viewing was cancelled, so it can't be moved. Tell the customer and offer "
-                "to book a new one."
+            raise ToolFailure(
+                "ওই ভিউয়িং বাতিল হয়ে গেছে, তাই সরানো যাবে না। গ্রাহককে জানান এবং নতুন একটি "
+                "ভিউয়িং বুক করার প্রস্তাব দিন।"
             )
         booking, old_when = moved
         client = client_repo.get(db, booking.client_id)
@@ -48,20 +45,13 @@ def _move(userdata: SessionUserdata, when: datetime) -> None:
         db.close()
 
 
-@function_tool()
-async def reschedule_viewing(ctx: RunContext[SessionUserdata], new_datetime: str) -> str:
-    """(Viewing follow-up calls only) Move the customer's booked viewing to a new
-    day and time they asked for. Their name and number are already on file.
-
-    Args:
-        new_datetime: Local ISO 8601 date/time of the viewing, e.g. "2026-09-01T10:00:00".
-    """
-    userdata = ctx.userdata
+def reschedule_viewing(userdata: SessionUserdata, new_datetime: str) -> str:
+    """Moves the lead's booked viewing to `new_datetime` (viewing follow-up calls only)."""
     if userdata.upcoming_viewing is None or userdata.call_schedule_id is None:
-        raise ToolError("reschedule_viewing is only usable on a call following up a viewing")
+        raise ToolFailure("reschedule_viewing শুধু ভিউয়িং ফলো-আপ কলে ব্যবহার করা যায়।")
     when = parse_future_local(new_datetime, "new_datetime")
     check_viewing_hours(when, "new_datetime")
-    await asyncio.to_thread(_move, userdata, when)
+    _move(userdata, when)
     userdata.upcoming_viewing.when = when
     return (
         f"Viewing moved to {spoken_local(when)}. Tell the customer the new day and time, "

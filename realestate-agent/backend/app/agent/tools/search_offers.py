@@ -1,8 +1,6 @@
 import uuid
 
-from livekit.agents import RunContext, function_tool
-from livekit.agents.llm import ToolError
-
+from app.agent.tools.errors import ToolFailure
 from app.agent.tools.search_apartments import _BANGLA_SCRIPT
 from app.agent.userdata import SessionUserdata
 from app.db.session import SessionLocal
@@ -49,8 +47,8 @@ def _parse_offer_type(raw: str) -> OfferType | None:
         return OfferType(key)
     except ValueError:
         valid = ", ".join(t.value for t in OfferType)
-        raise ToolError(
-            f"Unknown offer_type {raw!r}. Use one of: {valid}, or leave it out."
+        raise ToolFailure(
+            f"offer_type {raw!r} অজানা। এগুলোর একটি দিন: {valid}, অথবা বাদ দিন।"
         ) from None
 
 
@@ -61,43 +59,19 @@ def _listing_ref(shown: dict[int, dict], property_id: uuid.UUID, title: str, are
     return f"{title} ({area})"
 
 
-@function_tool()
-async def search_offers(
-    ctx: RunContext[SessionUserdata],
-    listing_number: int | None = None,
-    location: str | None = None,
-    offer_type: str | None = None,
-) -> str:
-    """Find the current offers on sale listings: price discounts and payment or fee perks
-    (installment plans, reduced booking money, fee waivers, free parking). Call it whenever the
-    customer asks about offers, discounts, deals or whether a price is negotiable. Offers apply
-    to listings for sale only, never to rentals.
-
-    Args:
-        listing_number: A listing's #number from search_apartments (or the one being viewed),
-            to get only the offers on that listing.
-        location: City or area, in English spelling, to get offers on listings there.
-        offer_type: Only this kind: percent_discount, flat_discount, single_payment_discount,
-            installment_plan, reduced_booking_money, fee_waiver or free_parking.
-    """
-    return await run_offers(
-        ctx.userdata, listing_number=listing_number, location=location, offer_type=offer_type
-    )
-
-
-async def run_offers(
+def search_offers(
     userdata: SessionUserdata,
     *,
     listing_number: int | None = None,
     location: str | None = None,
     offer_type: str | None = None,
 ) -> str:
-    """search_offers without the tool wrapper, for the turn router. Raises
-    ToolError on arguments the tool would refuse."""
+    """The current offers on sale listings. Raises ToolFailure on arguments the
+    tool would refuse."""
     if location and _BANGLA_SCRIPT.search(location):
-        raise ToolError(
-            "location must be in English spelling, e.g. 'Mohammadpur' for মোহাম্মদপুর. "
-            "Call search_offers again with the English spelling."
+        raise ToolFailure(
+            "location অবশ্যই ইংরেজি বানানে হতে হবে (English spelling), যেমন মোহাম্মদপুরের জন্য "
+            "'Mohammadpur'। ইংরেজি বানানে search_offers আবার কল করুন।"
         )
     parsed_type = _parse_offer_type(offer_type) if offer_type else None
 
@@ -107,9 +81,9 @@ async def run_offers(
     if listing_number is not None:
         card = shown.get(listing_number)
         if card is None:
-            raise ToolError(
-                f"No listing #{listing_number} has been shown in this conversation. "
-                "Use a #number from search_apartments, or leave listing_number out."
+            raise ToolFailure(
+                f"এই কথোপকথনে #{listing_number} নম্বরের কোনো লিস্টিং দেখানো হয়নি। "
+                "search_apartments-এর দেওয়া একটি #নম্বর দিন, অথবা listing_number বাদ দিন।"
             )
         if card.get("listing_type") != "sale":
             return (

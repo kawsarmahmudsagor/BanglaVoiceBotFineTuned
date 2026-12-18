@@ -1,16 +1,14 @@
 """Logs which provider APIs a session called and what they used.
 
-Every usage update from the session (LLM tokens, STT audio seconds, TTS
-characters) is logged as the increase since the previous update, so each line
-is roughly one API call; tool calls are logged with their arguments, and the
-session's totals per model when it closes. All lines use the "agent.usage"
-logger, so they can be filtered out of the agent worker's console.
+Every usage update (LLM tokens, STT audio seconds, TTS characters) is logged as
+the increase since the previous update, so each line is roughly one API call;
+tool calls are logged with their arguments, and the session's totals per model
+when it ends. All lines use the "agent.usage" logger, so they can be filtered
+out of the console.
 """
 
 import json
 import logging
-
-from livekit.agents import AgentSession
 
 logger = logging.getLogger("agent.usage")
 
@@ -51,13 +49,11 @@ class UsageLogger:
         self._prefix = f"[{session_label}] " if session_label else ""
         self._last: dict[tuple[str, str, str], dict[str, float]] = {}
 
-    def attach(self, session: AgentSession) -> None:
-        session.on("session_usage_updated", self._on_usage)
-        session.on("function_tools_executed", self._on_tools)
-        session.on("close", self._on_close)
-
-    def _on_usage(self, ev) -> None:
-        for usage in ev.usage.model_usage:
+    def log_usage(self, usages) -> None:
+        """Logs the increase of each usage record: objects with `type` ("llm_usage",
+        "stt_usage" or "tts_usage"), `provider`, `model` and the numeric fields of
+        that type (running totals for the session)."""
+        for usage in usages:
             kind = usage.type
             fields = _FIELDS.get(kind)
             if fields is None:
@@ -79,18 +75,18 @@ class UsageLogger:
                 _fmt(kind, current),
             )
 
-    def _on_tools(self, ev) -> None:
-        for call in ev.function_calls:
-            args = call.arguments or ""
+    def log_tool(self, name: str, arguments: dict | str | None) -> None:
+        args = arguments if isinstance(arguments, str) else json.dumps(arguments or {}, ensure_ascii=False)
+        if isinstance(arguments, str):
             try:
-                args = json.dumps(json.loads(args), ensure_ascii=False)
+                args = json.dumps(json.loads(arguments), ensure_ascii=False)
             except (TypeError, ValueError):
                 pass
-            if len(args) > _MAX_ARGS_CHARS:
-                args = args[:_MAX_ARGS_CHARS] + "..."
-            logger.info("%stool %s(%s)", self._prefix, call.name, args)
+        if len(args) > _MAX_ARGS_CHARS:
+            args = args[:_MAX_ARGS_CHARS] + "..."
+        logger.info("%stool %s(%s)", self._prefix, name, args)
 
-    def _on_close(self, _ev) -> None:
+    def log_totals(self) -> None:
         if not self._last:
             return
         logger.info("%ssession usage totals:", self._prefix)

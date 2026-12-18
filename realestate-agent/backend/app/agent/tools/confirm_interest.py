@@ -1,34 +1,24 @@
-from livekit.agents import RunContext, function_tool
-from livekit.agents.llm import ToolError
-
+from app.agent.tools.errors import ToolFailure
 from app.agent.userdata import SessionUserdata
 from app.db.session import SessionLocal
 from app.models.call_schedule import CallStatus
 from app.repositories import call_schedule_repo
 
 
-@function_tool()
-async def confirm_interest(
-    ctx: RunContext[SessionUserdata],
+def confirm_interest(
+    userdata: SessionUserdata,
     still_interested: bool,
     reason_if_not: str | None = None,
 ) -> str:
-    """(Outbound cold-call only) Record whether the client is still interested
-    in hearing about listings after being contacted proactively. Call this as
-    soon as you know the answer, early in the call.
-
-    Args:
-        still_interested: True if the client wants to keep talking about listings.
-        reason_if_not: Brief reason given, if they're not interested.
-    """
-    if ctx.userdata.call_schedule_id is None:
-        raise ToolError("confirm_interest is only usable during an outbound cold-call session")
+    """Records whether the called lead still wants to hear about listings."""
+    if userdata.call_schedule_id is None:
+        raise ToolFailure("confirm_interest শুধু আউটবাউন্ড কোল্ড-কল সেশনে ব্যবহার করা যায়।")
 
     db = SessionLocal()
     try:
-        entry = call_schedule_repo.get(db, ctx.userdata.call_schedule_id)
+        entry = call_schedule_repo.get(db, userdata.call_schedule_id)
         if entry is None:
-            raise ToolError("Could not find the call schedule entry for this session")
+            raise ToolFailure("এই সেশনের কল শিডিউল এন্ট্রি খুঁজে পাওয়া যায়নি।")
         outcome = "interested" if still_interested else f"not interested: {reason_if_not or 'no reason given'}"
         call_schedule_repo.update_fields(
             db,

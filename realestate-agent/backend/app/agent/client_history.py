@@ -167,7 +167,7 @@ def describe_search(args: dict) -> str:
 def _heading(past: PastConversation) -> str:
     when = past.started_at.astimezone(agency_tz()).strftime("%A %Y-%m-%d")
     medium = "phone call" if past.is_phone_call else "web chat"
-    who = "we contacted them" if past.channel == Channel.outbound_coldcall.value else "they contacted us"
+    who = "we contacted them" if past.channel in (Channel.outbound_coldcall.value, Channel.outbound_followup.value) else "they contacted us"
     return f"- {when}, {medium}, {who}"
 
 

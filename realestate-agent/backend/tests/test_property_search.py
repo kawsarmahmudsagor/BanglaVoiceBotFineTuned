@@ -1,4 +1,3 @@
-import asyncio
 import re
 from types import SimpleNamespace
 
@@ -10,17 +9,12 @@ from app.db.session import SessionLocal
 from app.repositories import property_repo
 
 
-async def _no_op_send_text(*args, **kwargs):
-    return None
-
-
 def _ctx() -> SimpleNamespace:
-    room = SimpleNamespace(local_participant=SimpleNamespace(send_text=_no_op_send_text))
-    return SimpleNamespace(userdata=SessionUserdata(channel=Channel.inbound_chat, room=room))
+    return SimpleNamespace(userdata=SessionUserdata(channel=Channel.inbound_chat))
 
 
 def _search(ctx=None, **criteria) -> str:
-    return asyncio.run(search_apartments(ctx or _ctx(), **criteria))
+    return search_apartments((ctx or _ctx()).userdata, **criteria)
 
 
 @pytest.mark.parametrize("location", ["Mirpur 10", "Baridhara DOHS"])
@@ -149,12 +143,10 @@ def test_bengali_digits_in_location_are_accepted():
     assert "Mirpur 12" in result
 
 
-def test_phone_header_also_splits_sector_and_nearby():
-    ctx = _ctx()
-    ctx.userdata.is_phone_call = True
-    result = _search(ctx, location="Mirpur 10", listing_type="rent", budget_max=15000)
+def test_header_also_splits_sector_and_nearby():
+    result = _search(location="Mirpur 10", listing_type="rent", budget_max=15000)
     assert "in Mirpur 10 itself" in result
-    assert "This is a phone call" in result
+    assert "shown on the customer's screen" in result
 
 
 # --- budget band, house/flat, rent/sale and several areas ---------------------------

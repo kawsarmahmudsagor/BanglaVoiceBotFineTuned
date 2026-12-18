@@ -27,7 +27,7 @@ class OfferValidationError(ValueError):
 
 def agency_tz() -> ZoneInfo:
     # Same as app.agent.tools._datetime.agency_tz, without importing the agent's
-    # tools package (and livekit) into the API process.
+    # tools package into the API process.
     return ZoneInfo(get_settings().agency_timezone)
 
 

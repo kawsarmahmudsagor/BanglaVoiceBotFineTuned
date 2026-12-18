@@ -1,5 +1,3 @@
-import asyncio
-import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -160,35 +158,26 @@ def test_limit_is_capped(anon_api):
 
 def test_session_context_takes_a_valid_visitor_id_for_browser_chats_only():
     visitor = uuid.uuid4()
-    chat = session_context.resolve(
-        json.dumps({"channel": "inbound_chat", "visitor_id": str(visitor)}), None
-    )
+    chat = session_context.resolve_call("inbound", visitor_id=str(visitor))
     assert chat.visitor_id == visitor
-    for meta in (
-        {"channel": "inbound_chat", "visitor_id": "not-a-uuid"},
-        {"channel": "inbound_chat", "visitor_id": 42},
-        {"channel": "inbound_chat"},
-        {"channel": "inbound_chat", "visitor_id": str(visitor), "dial_number": "+8801700000000"},
-        {"channel": "outbound_coldcall", "visitor_id": str(visitor)},
+    assert session_context.resolve_call("inbound", visitor_id=visitor).visitor_id == visitor
+    for channel, raw in (
+        ("inbound", "not-a-uuid"),
+        ("inbound", 42),
+        ("inbound", None),
+        ("coldcall", str(visitor)),
+        ("followup", str(visitor)),
     ):
-        assert session_context.resolve(json.dumps(meta), None).visitor_id is None, meta
+        assert session_context.resolve_call(channel, visitor_id=raw).visitor_id is None, (channel, raw)
 
 
 def test_transcript_recorder_stores_the_visitor_id():
-    class _Session:
-        def on(self, *_args) -> None:
-            pass
-
     visitor = uuid.uuid4()
-    userdata = SessionUserdata(channel=Channel.inbound_chat, room=None, visitor_id=visitor)
-
-    async def run() -> uuid.UUID:
-        recorder = await TranscriptRecorder.start(_Session(), userdata, _room())
-        assert recorder is not None
-        await recorder.close()
-        return recorder.conversation_id
-
-    conversation_id = asyncio.run(run())
+    userdata = SessionUserdata(channel=Channel.inbound_chat, visitor_id=visitor)
+    recorder = TranscriptRecorder.start(userdata, _room())
+    assert recorder is not None
+    recorder.finish()
+    conversation_id = recorder.conversation_id
     db = SessionLocal()
     try:
         assert conversation_repo.get(db, conversation_id).visitor_id == visitor

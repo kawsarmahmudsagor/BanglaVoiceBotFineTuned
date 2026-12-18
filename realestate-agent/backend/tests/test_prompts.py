@@ -1,18 +1,11 @@
-import inspect
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from app.agent.persona import build_system_prompt, knowledge_scope_text
 from app.agent.prompt_defaults import DEFAULT_IDENTITY_AND_RULES
-from app.agent.tools.search_knowledge_base import (
-    NOTHING_FOUND,
-    UNAVAILABLE,
-    build_search_knowledge_base,
-)
-from app.agent.tools.book_appointment import book_appointment
-from app.agent.tools.booking_form import update_booking_form
-from app.agent.tools.search_apartments import search_apartments
+from app.agent.tools.registry import tools_for
+from app.agent.tools.search_knowledge_base import NOTHING_FOUND, UNAVAILABLE
 from app.agent.userdata import Channel, SessionUserdata, UpcomingViewing
 from app.services import agent_config_service
 
@@ -36,23 +29,10 @@ def _viewing() -> UpcomingViewing:
 def _prompts(*, rag: bool = False) -> dict[str, str]:
     config = agent_config_service.resolve(None)
     variants = {
-        "inbound_web": SessionUserdata(channel=Channel.inbound_chat, room=None),
-        "inbound_phone": SessionUserdata(
-            channel=Channel.inbound_chat, room=None, is_phone_call=True
-        ),
-        "outbound_web": SessionUserdata(
-            channel=Channel.outbound_coldcall, room=None, client=_client()
-        ),
-        "outbound_phone": SessionUserdata(
-            channel=Channel.outbound_coldcall, room=None, client=_client(), is_phone_call=True
-        ),
+        "inbound_web": SessionUserdata(channel=Channel.inbound_chat),
+        "outbound_web": SessionUserdata(channel=Channel.outbound_coldcall, client=_client()),
         "outbound_viewing_web": SessionUserdata(
-            channel=Channel.outbound_coldcall, room=None, client=_client(),
-            upcoming_viewing=_viewing(),
-        ),
-        "outbound_viewing_phone": SessionUserdata(
-            channel=Channel.outbound_coldcall, room=None, client=_client(), is_phone_call=True,
-            upcoming_viewing=_viewing(),
+            channel=Channel.outbound_followup, client=_client(), upcoming_viewing=_viewing(),
         ),
     }  # fmt: skip
     return {
@@ -95,7 +75,7 @@ def test_a_cold_call_passes_on_file_criteria_as_a_hint():
     client = _client()
     client.preferred_property_type = "apartment"
     client.preferred_location = "Gulshan"
-    userdata = SessionUserdata(channel=Channel.outbound_coldcall, room=None, client=client)
+    userdata = SessionUserdata(channel=Channel.outbound_coldcall, client=client)
     prompt = build_system_prompt(userdata, agent_config_service.resolve(None))
     assert "Their file has: apartment, in Gulshan." in prompt
     assert "Nothing on file" not in prompt
@@ -130,8 +110,9 @@ def test_unknown_details_point_to_the_agency_contact():
 
 
 def test_knowledge_base_tool_points_to_the_team_not_a_shrug():
-    tool = build_search_knowledge_base(agent_config_service.resolve(None))
-    description = _description(tool)
+    config = agent_config_service.resolve(None)
+    config.rag_enabled = True
+    description = _description(_tool("search_knowledge_base", config=config))
     assert "don't have that detail" not in description
     assert "head office" in description
     assert "head office" in NOTHING_FOUND
@@ -150,10 +131,8 @@ def test_bangla_asks_with_chacchen():
         assert 'use "চাচ্ছেন", never "চাইবেন"' in prompt, name
 
 
-def test_screen_is_only_mentioned_for_web_chat():
-    prompts = _prompts()
-    assert "on web chat they also see every result on screen" in prompts["inbound_web"]
-    assert "the customer has no screen" in prompts["inbound_phone"]
+def test_screen_is_mentioned():
+    assert "on web chat they also see every result on screen" in _prompts()["inbound_web"]
 
 
 def test_boundaries_and_currency_rules_present():
@@ -164,43 +143,41 @@ def test_boundaries_and_currency_rules_present():
         assert '"taka" (টাকা in Bangla script), never "৳"' in prompt, name
 
 
-def test_phone_end_reasons_match_the_channel():
-    prompts = _prompts()
-    assert "asked to be called later" in prompts["outbound_phone"]
-    assert "said they'll call back later" in prompts["inbound_phone"]
-    assert "asked to be called later" not in prompts["inbound_phone"]
-    for name in ("inbound_phone", "outbound_phone"):
-        assert "abusive after a warning" in prompts[name]
+def _tool(name: str, config=None, channel: Channel = Channel.inbound_chat) -> dict:
+    """The function schema the LLM gets for tool `name`."""
+    specs = tools_for(channel, config or agent_config_service.resolve(None))
+    return next(spec.schema["function"] for spec in specs if spec.name == name)
 
 
-def _description(tool) -> str:
-    return " ".join(tool.info.description.split())
+def _description(function: dict) -> str:
+    return " ".join(function["description"].split())
 
 
 def test_search_description_keeps_partial_criteria_rules():
-    description = _description(search_apartments)
+    description = _description(_tool("search_apartments"))
     for phrase in ("a location alone", "a budget alone", "a property type alone"):
         assert phrase in description
-    assert "budget_max to None" in description
+    assert "reset budget_min and budget_max" in description
 
 
-def _params(tool) -> list[str]:
-    return list(inspect.signature(tool._func).parameters)
+def _params(function: dict) -> list[str]:
+    return list(function["parameters"]["properties"])
 
 
 def test_booking_takes_a_name_and_phone_never_an_email():
+    update_booking_form = _tool("update_booking_form")
     assert "Never ask for an email address" in _description(update_booking_form)
     assert _params(update_booking_form) == [
-        "ctx",
         "listing_number",
         "proposed_datetime",
         "full_name",
         "phone",
     ]
+    book_appointment = _tool("book_appointment")
     booking = _description(book_appointment)
     assert "It takes no arguments" in booking
     assert "clearly said yes" in booking
-    assert _params(book_appointment) == ["ctx"]
+    assert _params(book_appointment) == []
 
 
 def _flat(prompt: str) -> str:
@@ -220,10 +197,10 @@ def test_prompts_ask_for_name_and_phone_never_email():
 
 
 def test_offers_guardrail_in_every_prompt():
-    from app.agent.tools import ALL_TOOLS, INBOUND_TOOLS
-    from app.agent.tools.search_offers import search_offers
-
-    assert search_offers in ALL_TOOLS and search_offers in INBOUND_TOOLS
+    for channel in Channel:
+        assert "search_offers" in {
+            spec.name for spec in tools_for(channel, agent_config_service.resolve(None))
+        }
     for name, prompt in _prompts().items():
         flat = _flat(prompt)
         assert "call search_offers and quote only the offers it returns" in flat, name

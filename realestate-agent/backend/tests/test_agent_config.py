@@ -75,7 +75,7 @@ def _reset_all(api):
 
 
 def _inbound():
-    return SessionUserdata(channel=Channel.inbound_chat, room=None)
+    return SessionUserdata(channel=Channel.inbound_chat)
 
 
 # --- env fallback ------------------------------------------------------------------

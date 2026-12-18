@@ -1,39 +1,42 @@
-import json
 import logging
 from datetime import datetime, timezone
 from uuid import UUID
 
-from livekit import rtc
-
 from app.agent import client_history
 from app.agent.userdata import Channel, SessionUserdata, UpcomingViewing
 from app.db.session import SessionLocal
-from app.repositories import booking_repo, client_repo
+from app.repositories import booking_repo, call_schedule_repo, client_repo
 
 logger = logging.getLogger("agent.session_context")
 
+# The ticket's channel names (what the browser asks for) -> the agent's Channel.
+_TICKET_CHANNELS = {
+    "inbound": Channel.inbound_chat,
+    "coldcall": Channel.outbound_coldcall,
+    "followup": Channel.outbound_followup,
+}
 
-def resolve(raw_metadata: str | None, room: rtc.Room) -> SessionUserdata:
-    """Parses LiveKit job/room metadata (set by the token/dispatch caller) into
-    a SessionUserdata. Falls back to an anonymous inbound chat session if
-    metadata is missing/malformed, so a customer connecting without any
-    special setup still gets a working session."""
-    try:
-        meta = json.loads(raw_metadata) if raw_metadata else {}
-    except json.JSONDecodeError:
-        meta = {}
 
-    channel = Channel(meta.get("channel", Channel.inbound_chat.value))
-    client_id = meta.get("client_id")
-    call_schedule_id = meta.get("call_schedule_id")
+def resolve_call(
+    ticket_channel: str | None,
+    visitor_id: str | UUID | None = None,
+    call_schedule_id: str | UUID | None = None,
+) -> SessionUserdata:
+    """Builds the SessionUserdata of a call from its ticket. A cold call or
+    follow-up names a call_schedule row, which names the lead; an unknown or
+    missing channel is an anonymous inbound chat, so a customer connecting
+    without any special setup still gets a working session."""
+    channel = _TICKET_CHANNELS.get(ticket_channel or "", Channel.inbound_chat)
+    schedule_id = parse_uuid(call_schedule_id) if channel.is_outbound else None
 
     client = None
     history: client_history.ClientHistory | None = None
     upcoming: UpcomingViewing | None = None
-    if client_id:
+    if schedule_id is not None:
         db = SessionLocal()
         try:
-            client = client_repo.get(db, UUID(client_id))
+            entry = call_schedule_repo.get(db, schedule_id)
+            client = client_repo.get(db, entry.client_id) if entry is not None else None
             if client is not None:
                 db.expunge(client)  # detach so it's usable after the session closes
                 try:
@@ -41,27 +44,18 @@ def resolve(raw_metadata: str | None, room: rtc.Room) -> SessionUserdata:
                 except Exception:
                     # The call goes ahead without memory rather than not at all.
                     logger.exception("could not load conversation history of client %s", client.id)
-                if channel == Channel.outbound_coldcall:
+                if channel == Channel.outbound_followup:
                     upcoming = _upcoming_viewing(db, client.id)
         finally:
             db.close()
 
-    is_phone_call = bool(meta.get("dial_number"))
-    visitor_id = (
-        parse_visitor_id(meta.get("visitor_id"))
-        if channel == Channel.inbound_chat and not is_phone_call
-        else None
-    )
-
     return SessionUserdata(
         channel=channel,
-        room=room,
         client=client,
         client_id=client.id if client is not None else None,
-        call_schedule_id=UUID(call_schedule_id) if call_schedule_id else None,
-        is_phone_call=is_phone_call,
+        call_schedule_id=schedule_id,
         history=history,
-        visitor_id=visitor_id,
+        visitor_id=parse_uuid(visitor_id) if channel == Channel.inbound_chat else None,
         upcoming_viewing=upcoming,
     )
 
@@ -84,9 +78,11 @@ def _upcoming_viewing(db, client_id: UUID) -> UpcomingViewing | None:
     )
 
 
-def parse_visitor_id(raw: object) -> UUID | None:
-    """The browser's visitor id if it is a well-formed UUID string, else None
-    (a bad value just means the conversation isn't listed in its history)."""
+def parse_uuid(raw: object) -> UUID | None:
+    """A UUID from a UUID or a well-formed UUID string, else None (a bad
+    visitor id just means the conversation isn't listed in the browser's history)."""
+    if isinstance(raw, UUID):
+        return raw
     if not isinstance(raw, str) or len(raw) > 64:
         return None
     try:

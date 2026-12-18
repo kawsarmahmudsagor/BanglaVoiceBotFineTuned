@@ -2,12 +2,11 @@
 been read back (state review). Bookings find or create the client by phone,
 with test numbers from reserved_phone; cleanup is by the client ids created."""
 
-import asyncio
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-from livekit.agents.llm import ToolError
+from app.agent.tools.errors import ToolFailure
 from reserved_phone import delete_clients, unused_test_phone
 from sqlalchemy import text
 
@@ -31,7 +30,7 @@ def _cleanup():
 
 def _ctx(**userdata) -> SimpleNamespace:
     return SimpleNamespace(
-        userdata=SessionUserdata(channel=Channel.inbound_chat, room=None, **userdata)
+        userdata=SessionUserdata(channel=Channel.inbound_chat, **userdata)
     )
 
 
@@ -53,12 +52,12 @@ def _first_property() -> dict:
 
 
 def _fill(ctx, **fields) -> str:
-    return asyncio.run(update_booking_form(ctx, **fields))
+    return update_booking_form(ctx.userdata, **fields)
 
 
 def _book(ctx) -> str:
     try:
-        return asyncio.run(book_appointment(ctx))
+        return book_appointment(ctx.userdata)
     finally:
         _created.append(ctx.userdata.client_id)
 
@@ -93,8 +92,8 @@ def _invites(booking_id) -> list:
 
 
 def test_refuses_without_a_form():
-    with pytest.raises(BookingNotReady, match="no booking form"):
-        asyncio.run(book_appointment(_ctx()))
+    with pytest.raises(BookingNotReady, match="বুকিং ফর্ম নেই"):
+        book_appointment(_ctx().userdata)
 
 
 def test_refuses_until_the_form_is_complete():
@@ -102,7 +101,7 @@ def test_refuses_until_the_form_is_complete():
     _fill(ctx, full_name="Pytest User", phone=unused_test_phone())
     assert ctx.userdata.pending_booking.state == BookingState.collecting
     with pytest.raises(BookingNotReady, match="the date and time"):
-        asyncio.run(book_appointment(ctx))
+        book_appointment(ctx.userdata)
     assert ctx.userdata.client_id is None
 
 
@@ -136,8 +135,8 @@ def test_books_from_the_form():
     assert normalize_bd_mobile(phone) in invite.body
 
     # Booked once: a second yes doesn't book again.
-    with pytest.raises(BookingNotReady, match="Already booked"):
-        asyncio.run(book_appointment(ctx))
+    with pytest.raises(BookingNotReady, match="ইতিমধ্যে বুক করা হয়েছে"):
+        book_appointment(ctx.userdata)
     assert len(_bookings(ctx.userdata.client_id)) == 1
 
 
@@ -172,7 +171,7 @@ def test_cold_call_books_for_the_lead_and_fills_its_empty_phone():
         db.close()
     ctx = SimpleNamespace(
         userdata=SessionUserdata(
-            channel=Channel.outbound_coldcall, room=None, client=lead, client_id=lead.id
+            channel=Channel.outbound_coldcall, client=lead, client_id=lead.id
         )
     )
     ctx.userdata.shown_listings[1] = _first_property()
@@ -202,7 +201,7 @@ def test_cold_call_keeps_the_leads_phone_on_file():
     finally:
         db.close()
     ctx = SimpleNamespace(
-        userdata=SessionUserdata(channel=Channel.outbound_coldcall, room=None, client=lead)
+        userdata=SessionUserdata(channel=Channel.outbound_coldcall, client=lead)
     )
     ctx.userdata.shown_listings[1] = _first_property()
     out = _fill(ctx, listing_number=1, proposed_datetime=_future())
@@ -224,7 +223,7 @@ def test_cold_call_keeps_the_leads_phone_on_file():
 )
 def test_invalid_fields_are_named(fields, field):
     ctx = _ctx()
-    with pytest.raises(ToolError, match=field):
+    with pytest.raises(ToolFailure, match=field):
         _fill(ctx, **fields)
 
 
@@ -234,8 +233,8 @@ def test_a_time_that_passed_while_waiting_is_asked_for_again():
     _fill(ctx, listing_number=1, proposed_datetime=_future(), full_name="Pytest User", phone=unused_test_phone())
     pending = ctx.userdata.pending_booking
     pending.proposed_datetime = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
-    with pytest.raises(ToolError, match="in the past"):
-        asyncio.run(book_appointment(ctx))
+    with pytest.raises(ToolFailure, match="অতীতের"):
+        book_appointment(ctx.userdata)
     assert pending.state == BookingState.collecting
     assert pending.proposed_datetime is None
     assert ctx.userdata.client_id is None

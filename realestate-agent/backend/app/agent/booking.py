@@ -3,34 +3,27 @@
 `userdata.pending_booking` is the form. The LLM fills it with
 update_booking_form (tools/booking_form.py); in the browser the customer can
 also type their name and phone into the form card, which reaches the agent
-over RPC (`BookingRpc`). Once the form is complete it moves to `review`: the
+through `submit_form`. Once the form is complete it moves to `review`: the
 agent reads it back, and the booking is made only on a yes -- the customer's
-Confirm click (RPC `booking.confirm`) or the LLM's no-argument
-book_appointment. Both end in `confirm_booking`, which books from the stored
-values, so the LLM never re-types a phone number.
+Confirm click or the LLM's no-argument book_appointment. Both end in
+`confirm_booking`, which books from the stored values, so the LLM never
+re-types a phone number.
 
-States: collecting -> review -> booking -> booked. An edit in the browser
-after review goes back to collecting (RPC `booking.edit`), so a spoken "yes"
-can't book values the customer is changing.
+States: collecting -> review -> booking -> booked.
 
-Browser sessions get the form's state on the `booking-form` text stream after
-every change; a phone call has no screen and gets none.
+The browser gets the form's state as a `booking_form` UI event
+(`userdata.emit`) after every change.
 """
 
-import asyncio
-import json
 import logging
 import re
 import uuid
-from collections.abc import Callable
 from datetime import datetime
-
-from livekit import rtc
-from livekit.agents.llm import ToolError
 
 from app.agent import client_history
 from app.agent.tools._datetime import check_viewing_hours, parse_future_local
-from app.agent.userdata import BookingState, Channel, PendingBooking, SessionUserdata
+from app.agent.tools.errors import ToolFailure
+from app.agent.userdata import BookingState, PendingBooking, SessionUserdata
 from app.config import get_settings
 from app.db.session import SessionLocal
 from app.models.booking import BookingChannel
@@ -40,15 +33,10 @@ from app.services.phone_numbers import bd_mobile_local, normalize_bd_mobile
 
 logger = logging.getLogger("agent.booking")
 
-# Must match BOOKING_FORM_TOPIC in frontend/lib/livekit-text-streams.ts.
-BOOKING_FORM_TOPIC = "booking-form"
-RPC_SUBMIT = "booking.submit"
-RPC_EDIT = "booking.edit"
-RPC_CONFIRM = "booking.confirm"
-
 # Shown to the customer under the form's fields.
-NAME_ERROR = "Please enter your name."
-PHONE_ERROR = "Please enter your 11-digit mobile number, e.g. 01711234567. Never mention 'Bangladeshi' or any country name."
+NAME_ERROR = "অনুগ্রহ করে আপনার নাম লিখুন।"
+PHONE_ERROR = "অনুগ্রহ করে আপনার ১১ ডিজিটের মোবাইল নম্বর লিখুন, যেমন ০১৭১১২৩৪৫৬৭৮।"
+ALREADY_BOOKED = "এই ভিউয়িং ইতিমধ্যে বুক করা হয়েছে।"
 
 
 _NAME_RE = re.compile(
@@ -82,7 +70,7 @@ def extract_customer_name(text: str) -> str | None:
     return cleaned
 
 
-class BookingNotReady(ToolError):
+class BookingNotReady(ToolFailure):
     """confirm_booking was called when the form isn't awaiting a yes."""
 
 
@@ -107,9 +95,9 @@ def open_form(userdata: SessionUserdata) -> PendingBooking:
     phone) once the last one was booked."""
     pending = userdata.pending_booking
     if pending is not None and pending.state == BookingState.booking:
-        raise ToolError(
-            "The booking is being confirmed right now (the customer pressed Confirm). Don't "
-            "change it; tell them it's being booked."
+        raise ToolFailure(
+            "বুকিংটি এখনই নিশ্চিত করা হচ্ছে (গ্রাহক Confirm চেপেছেন)। এটি বদলাবেন না; "
+            "গ্রাহককে জানান যে বুক করা হচ্ছে।"
         )
     if pending is None or pending.state == BookingState.booked:
         fresh = _new_form(userdata)
@@ -170,8 +158,8 @@ def merge(
         card = userdata.shown_listings.get(listing_number)
         if card is None:
             errors["listing_number"] = (
-                f"No listing #{listing_number} has been shown in this conversation. Use a "
-                "#number from a search_apartments result, or search again."
+                f"এই কথোপকথনে #{listing_number} নম্বরের কোনো লিস্টিং দেখানো হয়নি। "
+                "search_apartments-এর ফলাফল থেকে একটি #নম্বর দিন, অথবা আবার সার্চ করুন।"
             )
         else:
             pending.property_id = uuid.UUID(card["id"])
@@ -180,7 +168,7 @@ def merge(
         try:
             when = parse_future_local(proposed_datetime.strip(), "proposed_datetime")
             check_viewing_hours(when, "proposed_datetime")
-        except ToolError as exc:
+        except ToolFailure as exc:
             errors["proposed_datetime"] = exc.message
         else:
             pending.proposed_datetime = when.isoformat()
@@ -221,21 +209,18 @@ def form_payload(pending: PendingBooking, errors: dict[str, str] | None = None) 
     }
 
 
-async def push_state(
+def push_state(
     userdata: SessionUserdata,
-    room: rtc.Room | None,
     pending: PendingBooking,
     errors: dict[str, str] | None = None,
 ) -> None:
-    """Shows the form's current state in the browser. Not on a phone call, and
-    not before the customer has chosen a day and time: the form is for their name
-    and number, and appears once the viewing time is settled."""
-    if room is None or userdata.is_phone_call or not pending.proposed_datetime:
+    """Shows the form's current state in the browser, but not before the
+    customer has chosen a day and time: the form is for their name and number,
+    and appears once the viewing time is settled."""
+    if not pending.proposed_datetime:
         return
     try:
-        await room.local_participant.send_text(
-            json.dumps(form_payload(pending, errors)), topic=BOOKING_FORM_TOPIC
-        )
+        userdata.emit({"type": "booking_form", "form": form_payload(pending, errors)})
     except Exception:
         logger.exception("could not send booking form %s", pending.form_id)
 
@@ -245,11 +230,9 @@ def _spoken_time(iso: str) -> str:
     return when.strftime("%A %d %B %Y, %H:%M")
 
 
-def read_back_instruction(pending: PendingBooking, *, is_phone_call: bool) -> str:
+def read_back_instruction(pending: PendingBooking) -> str:
     confirm = (
-        "Only after a clear yes, call book_appointment."
-        if is_phone_call
-        else "They can say yes or press Confirm on the form; only after a spoken yes, call "
+        "They can say yes or press Confirm on the form; only after a spoken yes, call "
         "book_appointment."
     )
     return (
@@ -261,13 +244,13 @@ def read_back_instruction(pending: PendingBooking, *, is_phone_call: bool) -> st
     )
 
 
-def next_step(pending: PendingBooking, *, is_phone_call: bool) -> str:
+def next_step(pending: PendingBooking) -> str:
     """update_booking_form's output: what the LLM should do now."""
     if pending.state == BookingState.review:
-        return read_back_instruction(pending, is_phone_call=is_phone_call)
+        return read_back_instruction(pending)
     if not pending.proposed_datetime:
         which = "" if pending.property_title else " and which property"
-        shown = "" if is_phone_call else " The booking form appears on screen once they have."
+        shown = " The booking form appears on screen once they have."
         return (
             'Saved. Say "Okay, I will book a live viewing for you." (unless you already have), '
             'then politely ask which day and time they would like to visit, informing them of viewing hours (8 AM to 6 PM); '
@@ -277,13 +260,11 @@ def next_step(pending: PendingBooking, *, is_phone_call: bool) -> str:
         )
     missing = ", ".join(missing_fields(pending))
     where = (
-        ""
-        if is_phone_call
-        else " (the booking form is now on screen: they can also type their name and number "
+        " (the booking form is now on screen: they can also type their name and number "
         'into it; in Bangla say "চাইলে স্ক্রিনে দেয়া ফর্মেও এই তথ্যগুলো দিতে পারেন")'
     )
     if not pending.full_name and not pending.phone:
-        screen_note = " চাইলে স্ক্রিনে দেয়া ফর্মেও এই তথ্যগুলো দিতে পারেন।" if not is_phone_call else ""
+        screen_note = " চাইলে স্ক্রিনে দেয়া ফর্মেও এই তথ্যগুলো দিতে পারেন।"
         ask_instruction = (
             f'Ask politely for both their name and mobile number in ONE single natural sentence; '
             f'in Bangla say "অনুগ্রহ করে আপনার নাম এবং মোবাইল নম্বরটি বলবেন?{screen_note}". '
@@ -291,12 +272,12 @@ def next_step(pending: PendingBooking, *, is_phone_call: bool) -> str:
             '(do NOT say "আপনার নামটা বলবেন? আপনার পুরো ১১ ডিজিটের মোবাইল নম্বরটিও বলবেন?").'
         )
     elif not pending.full_name:
-        screen_note = " চাইলে স্ক্রিনে দেয়া ফর্মেও নাম দিতে পারেন।" if not is_phone_call else ""
+        screen_note = " চাইলে স্ক্রিনে দেয়া ফর্মেও নাম দিতে পারেন।"
         ask_instruction = (
             f'Ask politely for their name; in Bangla say "অনুগ্রহ করে আপনার নামটা বলবেন?{screen_note}".'
         )
     else:
-        screen_note = " চাইলে স্ক্রিনে দেয়া ফর্মেও নম্বরটি দিতে পারেন।" if not is_phone_call else ""
+        screen_note = " চাইলে স্ক্রিনে দেয়া ফর্মেও নম্বরটি দিতে পারেন।"
         ask_instruction = (
             f'The customer\'s name is ALREADY collected and saved as "{pending.full_name}". '
             'DO NOT ask for their name again under any circumstances! '
@@ -314,29 +295,29 @@ def next_step(pending: PendingBooking, *, is_phone_call: bool) -> str:
 def _not_ready(pending: PendingBooking | None) -> BookingNotReady:
     if pending is None:
         return BookingNotReady(
-            "There is no booking form yet. Fill it with update_booking_form, read it back "
-            "and wait for the customer's yes."
+            "এখনো কোনো বুকিং ফর্ম নেই। update_booking_form দিয়ে ফর্ম পূরণ করুন, গ্রাহককে পড়ে "
+            "শোনান এবং তাঁর হ্যাঁ-র জন্য অপেক্ষা করুন।"
         )
     if pending.state == BookingState.booking:
         return BookingNotReady(
-            "This booking is already being confirmed (the customer pressed Confirm). Don't "
-            "call book_appointment again; tell them it's being booked."
+            "এই বুকিং ইতিমধ্যে নিশ্চিত করা হচ্ছে (গ্রাহক Confirm চেপেছেন)। book_appointment আবার "
+            "কল করবেন না; গ্রাহককে জানান যে বুক করা হচ্ছে।"
         )
     if pending.state == BookingState.booked:
-        return BookingNotReady(f"Already booked: {pending.summary} Don't book it again.")
+        return BookingNotReady(f"ইতিমধ্যে বুক করা হয়েছে: {pending.summary} আবার বুক করবেন না।")
     if missing := missing_fields(pending):
         return BookingNotReady(
-            f"The booking form isn't complete; still missing: {', '.join(missing)}. Ask for "
-            "it, fill it in with update_booking_form, read it back and wait for their yes."
+            f"বুকিং ফর্ম এখনো সম্পূর্ণ নয়; বাকি আছে: {', '.join(missing)}। এটি জেনে নিন, "
+            "update_booking_form দিয়ে ফর্মে বসান, পড়ে শোনান এবং গ্রাহকের হ্যাঁ-র জন্য অপেক্ষা করুন।"
         )
     return BookingNotReady(
-        "The customer is changing the details on the form on screen. Wait for them to "
-        "submit it, then read it back and ask them to confirm."
+        "গ্রাহক স্ক্রিনের ফর্মে তথ্য বদলাচ্ছেন। তিনি জমা দেওয়া পর্যন্ত অপেক্ষা করুন, "
+        "তারপর পড়ে শোনান এবং নিশ্চিত করতে বলুন।"
     )
 
 
 def _book(userdata: SessionUserdata, pending: PendingBooking, when: datetime) -> uuid.UUID:
-    """The database part of confirm_booking (runs in a worker thread)."""
+    """The database part of confirm_booking ."""
     settings = get_settings()
     db = SessionLocal()
     try:
@@ -361,7 +342,7 @@ def _book(userdata: SessionUserdata, pending: PendingBooking, when: datetime) ->
             property_id=pending.property_id,
             channel=(
                 BookingChannel.outbound_coldcall
-                if userdata.channel == Channel.outbound_coldcall
+                if userdata.channel.is_outbound
                 else BookingChannel.inbound_chat
             ),
             proposed_datetime=when,
@@ -385,14 +366,10 @@ def _book(userdata: SessionUserdata, pending: PendingBooking, when: datetime) ->
         db.close()
 
 
-async def confirm_booking(userdata: SessionUserdata, room: rtc.Room | None, recorder=None) -> str:
+def confirm_booking(userdata: SessionUserdata) -> str:
     """Books the viewing on the form. Raises BookingNotReady unless the form is
-    in review; ToolError if it can no longer be booked (a time now past).
-    `recorder` (a TranscriptRecorder) is given when the booking didn't come from
-    the book_appointment tool, so the transcript still gets its tool row."""
+    in review; ToolFailure if it can no longer be booked (a time now past)."""
     pending = userdata.pending_booking
-    # Checked and claimed with no await in between: a Confirm click and a
-    # spoken yes arriving together book once.
     if pending is None or pending.state != BookingState.review:
         raise _not_ready(pending)
     pending.state = BookingState.booking
@@ -400,25 +377,25 @@ async def confirm_booking(userdata: SessionUserdata, room: rtc.Room | None, reco
     try:
         try:
             when = parse_future_local(pending.proposed_datetime, "proposed_datetime")
-        except ToolError:
+        except ToolFailure:
             # The time passed while the form waited: ask for a new one.
             pending.proposed_datetime = None
             pending.state = BookingState.collecting
             raise
-        client_id = await asyncio.to_thread(_book, userdata, pending, when)
+        client_id = _book(userdata, pending, when)
     except BaseException as exc:
         if pending.state == BookingState.booking:
             pending.state = BookingState.review
         pending.revision += 1
         if isinstance(exc, Exception):
-            if not isinstance(exc, ToolError):
+            if not isinstance(exc, ToolFailure):
                 logger.exception("confirm_booking failed unexpectedly")
             error = (
                 exc.message
-                if isinstance(exc, ToolError)
-                else "Couldn't book the viewing. Please try again."
+                if isinstance(exc, ToolFailure)
+                else "বুকিং করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"
             )
-            await push_state(userdata, room, pending, {"form": error})
+            push_state(userdata, pending, {"form": error})
         raise
 
     userdata.client_id = client_id
@@ -438,152 +415,27 @@ async def confirm_booking(userdata: SessionUserdata, room: rtc.Room | None, reco
 
     if userdata.last_search:
         try:
-            await asyncio.to_thread(
-                client_history.save_last_search, client_id, userdata.last_search
-            )
+            client_history.save_last_search(client_id, userdata.last_search)
         except Exception:
             logger.exception("could not save the last search of client %s", client_id)
-    await push_state(userdata, room, pending)
-    if recorder is not None:
-        recorder.record_tool("book_appointment", {}, summary)
+    push_state(userdata, pending)
     return summary
 
 
-def _reply(ok: bool, errors: dict[str, str] | None = None) -> str:
-    return json.dumps({"ok": ok, "errors": errors or {}})
-
-
-class BookingRpc:
-    """The browser form's RPC methods (browser sessions only). Each answers
-    quickly with JSON {ok, errors} -- performRpc gives up after 15 s -- and
-    never raises, so the form can show what went wrong next to the field."""
-
-    def __init__(
-        self,
-        *,
-        session,
-        userdata: SessionUserdata,
-        room: rtc.Room,
-        linked_identity: Callable[[], str | None],
-        recorder=None,
-    ) -> None:
-        self._session = session
-        self._userdata = userdata
-        self._room = room
-        self._linked_identity = linked_identity
-        self._recorder = recorder
-        self._tasks: set[asyncio.Task] = set()
-
-    def register(self) -> None:
-        participant = self._room.local_participant
-        participant.register_rpc_method(RPC_SUBMIT, self.submit)
-        participant.register_rpc_method(RPC_EDIT, self.edit)
-        participant.register_rpc_method(RPC_CONFIRM, self.confirm)
-
-    async def submit(self, data: rtc.RpcInvocationData) -> str:
-        return await self._handle(data, self._submit)
-
-    async def edit(self, data: rtc.RpcInvocationData) -> str:
-        return await self._handle(data, self._edit)
-
-    async def confirm(self, data: rtc.RpcInvocationData) -> str:
-        return await self._handle(data, self._confirm)
-
-    async def settle(self) -> None:
-        """Waits for running confirmations (tests)."""
-        while self._tasks:
-            await asyncio.gather(*list(self._tasks), return_exceptions=True)
-
-    async def _handle(self, data: rtc.RpcInvocationData, handler) -> str:
-        if data.caller_identity != self._linked_identity():
-            return _reply(False, {"form": "Not allowed."})
-        try:
-            payload = json.loads(data.payload)
-        except (TypeError, ValueError):
-            payload = None
-        if not isinstance(payload, dict):
-            return _reply(False, {"form": "Bad request."})
-        pending = self._userdata.pending_booking
-        if pending is None or payload.get("form_id") != pending.form_id:
-            return _reply(False, {"form": "This form is out of date."})
-        try:
-            return await handler(pending, payload)
-        except Exception:
-            logger.exception("booking form RPC failed")
-            return _reply(False, {"form": "Something went wrong. Please try again."})
-
-    def _say(self, instructions: str) -> None:
-        # Not awaited: the reply plays after the RPC has answered.
-        try:
-            self._session.generate_reply(instructions=instructions)
-        except RuntimeError:
-            logger.warning("session closed; booking form reply dropped")
-
-    async def _submit(self, pending: PendingBooking, payload: dict) -> str:
-        if pending.state in (BookingState.booking, BookingState.booked):
-            return _reply(False, {"form": "This viewing is already booked."})
-        errors = merge(
-            self._userdata,
-            pending,
-            full_name=str(payload.get("full_name") or ""),
-            phone=str(payload.get("phone") or ""),
-        )
-        await push_state(self._userdata, self._room, pending, errors)
-        if errors:
-            return _reply(False, errors)
-        if pending.state == BookingState.review:
-            self._say(
-                "The customer filled in their name and phone number on the booking form. "
-                + read_back_instruction(pending, is_phone_call=False)
-            )
-        else:
-            self._say(
-                "The customer filled in their name and phone number on the booking form. Still "
-                f"missing: {', '.join(missing_fields(pending))}. Ask them for it, then call "
-                "update_booking_form."
-            )
-        return _reply(True)
-
-    async def _edit(self, pending: PendingBooking, payload: dict) -> str:
-        if pending.state in (BookingState.booking, BookingState.booked):
-            return _reply(False, {"form": "This viewing is already booked."})
-        if pending.state == BookingState.review:
-            pending.state = BookingState.collecting
-            pending.revision += 1
-            await push_state(self._userdata, self._room, pending)
-        return _reply(True)
-
-    async def _confirm(self, pending: PendingBooking, payload: dict) -> str:
-        if pending.state != BookingState.review:
-            if pending.state in (BookingState.booking, BookingState.booked):
-                return _reply(False, {"form": "This viewing is already booked."})
-            return _reply(False, {"form": "Please submit your details first."})
-        task = asyncio.ensure_future(self._confirm_and_tell())
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-        return _reply(True)
-
-    async def _confirm_and_tell(self) -> None:
-        try:
-            summary = await confirm_booking(self._userdata, self._room, self._recorder)
-        except BookingNotReady as exc:
-            # A spoken yes got there first.
-            logger.info("Confirm click not booked: %s", exc.message)
-        except ToolError as exc:
-            self._say(
-                "The customer pressed Confirm on the booking form, but it couldn't be booked: "
-                f"{exc.message} Tell them briefly and help them fix it."
-            )
-        except Exception:
-            logger.exception("booking from the Confirm click failed")
-            self._say(
-                "The customer pressed Confirm on the booking form, but booking failed because of "
-                "a system problem. Apologise briefly and ask them to press Confirm again."
-            )
-        else:
-            self._say(
-                f"The customer pressed Confirm on the booking form. {summary} Tell them their "
-                "viewing is booked (property, day and time) and that the team will contact them "
-                "on the number they gave (without repeating it), speaking to them as \"you\". "
-                "Don't call book_appointment."
-            )
+def submit_form(userdata: SessionUserdata, values: dict) -> tuple[bool, dict[str, str]]:
+    """The customer typed their name and phone into the form on screen. Returns
+    (ok, errors): errors map a field to what to show next to it. Never raises
+    for bad input; the form is re-sent to the browser either way."""
+    pending = userdata.pending_booking
+    if pending is None:
+        return False, {"form": "ফর্মটি পুরনো হয়ে গেছে। অনুগ্রহ করে আবার চেষ্টা করুন।"}
+    if pending.state in (BookingState.booking, BookingState.booked):
+        return False, {"form": ALREADY_BOOKED}
+    errors = merge(
+        userdata,
+        pending,
+        full_name=str(values.get("full_name") or ""),
+        phone=str(values.get("phone") or ""),
+    )
+    push_state(userdata, pending, errors)
+    return (not errors), errors

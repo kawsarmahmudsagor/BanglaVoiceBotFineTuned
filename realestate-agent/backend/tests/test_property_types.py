@@ -1,10 +1,7 @@
-import asyncio
-from types import SimpleNamespace
-
 import pytest
-from livekit.agents.llm import ToolError
 from sqlalchemy import select, text
 
+from app.agent.tools.errors import ToolFailure
 from app.agent.tools.search_apartments import _parse_property_type, search_apartments
 from app.agent.userdata import Channel, SessionUserdata
 from app.data import seed_properties
@@ -26,14 +23,8 @@ def _cleanup():
         db.close()
 
 
-async def _no_op_send_text(*args, **kwargs):
-    return None
-
-
 def _search(**criteria) -> str:
-    room = SimpleNamespace(local_participant=SimpleNamespace(send_text=_no_op_send_text))
-    ctx = SimpleNamespace(userdata=SessionUserdata(channel=Channel.inbound_chat, room=room))
-    return asyncio.run(search_apartments(ctx, **criteria))
+    return search_apartments(SessionUserdata(channel=Channel.inbound_chat), **criteria)
 
 
 def _payload(property_type: str, **overrides) -> dict:
@@ -194,7 +185,7 @@ def test_seed_upsert_is_idempotent_and_keeps_admin_edits():
 def test_bangla_script_location_asks_for_english_spelling(location):
     # Listings are stored in English; a Bangla-script location matches nothing,
     # so the LLM must retry with the English spelling instead of reporting "none".
-    with pytest.raises(ToolError, match="English"):
+    with pytest.raises(ToolFailure, match="English"):
         _search(location=location)
 
 

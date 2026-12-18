@@ -1,12 +1,10 @@
 """search_offers (the agent tool) and the offers search_apartments puts on its cards."""
 
-import asyncio
-import json
 from types import SimpleNamespace
 
 import pytest
-from livekit.agents.llm import ToolError
 
+from app.agent.tools.errors import ToolFailure
 from app.agent.tools.search_apartments import search_apartments
 from app.agent.tools.search_offers import search_offers
 from app.agent.userdata import Channel, SessionUserdata
@@ -16,23 +14,18 @@ from offer_helpers import AREA, PREFIX, cleanup, make_property
 
 
 def _ctx():
-    sent: list[tuple[str, str]] = []
-
-    async def send_text(text, topic):
-        sent.append((topic, text))
-
-    room = SimpleNamespace(local_participant=SimpleNamespace(send_text=send_text))
-    ctx = SimpleNamespace(userdata=SessionUserdata(channel=Channel.inbound_chat, room=room))
+    sent: list[dict] = []
+    ctx = SimpleNamespace(userdata=SessionUserdata(channel=Channel.inbound_chat, emit=sent.append))
     ctx.sent = sent
     return ctx
 
 
 def _offers(ctx=None, **kwargs) -> str:
-    return asyncio.run(search_offers(ctx or _ctx(), **kwargs))
+    return search_offers((ctx or _ctx()).userdata, **kwargs)
 
 
 def _apartments(ctx, **kwargs) -> str:
-    return asyncio.run(search_apartments(ctx, **kwargs))
+    return search_apartments(ctx.userdata, **kwargs)
 
 
 @pytest.fixture
@@ -68,9 +61,9 @@ def _show(ctx, setup) -> dict[str, int]:
 def test_cards_carry_live_offers(setup):
     ctx = _ctx()
     text = _apartments(ctx, location=AREA)
-    topic, payload = ctx.sent[-1]
-    assert topic == "apartment-shortlist"
-    cards = {c["id"]: c for c in json.loads(payload)}
+    event = ctx.sent[-1]
+    assert event["type"] == "shortlist"
+    cards = {c["id"]: c for c in event["items"]}
     sale_offers = cards[str(setup.sale)]["offers"]
     assert setup.offer_id in {o["id"] for o in sale_offers}
     badge = next(o for o in sale_offers if o["id"] == setup.offer_id)
@@ -124,5 +117,5 @@ def test_no_offers_says_so():
     ],
 )
 def test_bad_arguments_are_tool_errors(kwargs):
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolFailure):
         _offers(**kwargs)

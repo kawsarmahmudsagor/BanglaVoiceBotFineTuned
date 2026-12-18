@@ -2,7 +2,7 @@
 
 agent_config stores NULL for a template that was never customised (or was
 reset), and that NULL resolves to the text here -- so improving a default
-reaches every install still on it. Kept free of livekit/DB imports so the API
+reaches every install still on it. Kept free of DB/voice-service imports so the API
 can serve and validate these too.
 
 Templates use str.format placeholders; the allowed names per field are in

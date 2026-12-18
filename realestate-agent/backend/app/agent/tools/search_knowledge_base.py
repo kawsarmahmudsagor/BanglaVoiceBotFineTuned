@@ -1,18 +1,15 @@
 """search_knowledge_base: the agent's lookup into the knowledge base (FAQ
 documents, crawled pages, text notes, the property listings source).
 
-Built per session from the resolved agent config (top-k, threshold, model,
+Run per session with the resolved agent config (top-k, threshold, model,
 source scope), and only registered when the knowledge base is enabled -- see
-app.agent.entrypoint._session_tools. Listing searches stay with
+app.agent.tools.registry.tools_for. Listing searches stay with
 search_apartments, which queries the database directly.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
-
-from livekit.agents import RunContext, function_tool
 
 from app.agent.userdata import SessionUserdata
 from app.db.session import SessionLocal
@@ -74,25 +71,11 @@ def search_text(query: str, config: ResolvedAgentConfig) -> str:
     return f"{context}\n\nIf these don't answer the question: {_POINT_TO_TEAM}"
 
 
-def build_search_knowledge_base(config: ResolvedAgentConfig):
-    """A search_knowledge_base tool bound to this session's config."""
-
-    @function_tool(name=TOOL_NAME)
-    async def search_knowledge_base(ctx: RunContext[SessionUserdata], query: str) -> str:
-        """Look up facts about the agency in its knowledge base: policies, fees,
-        processes, documents, FAQs and areas covered. Use it before answering any
-        question about the agency itself, not for details of a property. Only the
-        facts it returns may be stated; if it finds nothing, don't say you lack
-        it: point the customer to the team's phone and head office.
-
-        Args:
-            query: The customer's question, rephrased as a short standalone search
-                query (e.g. "service charge for rentals").
-        """
-        try:
-            return await asyncio.to_thread(search_text, query, config)
-        except Exception:
-            logger.exception("knowledge base search failed")
-            return UNAVAILABLE
-
-    return search_knowledge_base
+def search_knowledge_base(userdata: SessionUserdata, query: str, *, config: ResolvedAgentConfig) -> str:
+    """The knowledge-base lookup bound to this session's config; the registry
+    passes the config in."""
+    try:
+        return search_text(query, config)
+    except Exception:
+        logger.exception("knowledge base search failed")
+        return UNAVAILABLE

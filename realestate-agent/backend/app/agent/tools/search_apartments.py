@@ -1,12 +1,9 @@
-import json
 import logging
 import re
 import uuid
 from dataclasses import dataclass, field
 
-from livekit.agents import RunContext, function_tool
-from livekit.agents.llm import ToolError
-
+from app.agent.tools.errors import ToolFailure
 from app.agent.userdata import SessionUserdata
 from app.data import localities
 from app.db.session import SessionLocal
@@ -14,7 +11,6 @@ from app.models.property import ListingType, Property, PropertyType
 from app.repositories import offer_repo, property_repo
 from app.services.taka import format_taka
 
-_SHORTLIST_TOPIC = "apartment-shortlist"
 _NEAREST_MATCH_COUNT = 3
 _log = logging.getLogger(__name__)
 _RESULT_LIMIT = 5
@@ -91,34 +87,12 @@ def listing_card(p: Property) -> dict:
     }
 
 
-async def _send_cards(userdata: SessionUserdata, payload: str, clear_focus: bool) -> None:
-    await userdata.room.local_participant.send_text(payload, topic=_SHORTLIST_TOPIC)
-    if clear_focus:
+def send_shortlist(userdata: SessionUserdata, cards: list[dict]) -> None:
+    """Puts the shortlist cards on the customer's screen (and clears the single
+    listing card that was focused, if there are new cards)."""
+    userdata.emit({"type": "shortlist", "items": cards})
+    if cards:
         userdata.focused_listing = None
-
-
-async def send_shortlist(userdata: SessionUserdata, payload: str, clear_focus: bool) -> None:
-    """Puts the shortlist cards (JSON) on the customer's screen. With
-    userdata.defer_cards the latest search waits for flush_shortlist instead."""
-    if userdata.defer_cards:
-        userdata.pending_cards = payload
-        userdata.pending_cards_clear_focus = clear_focus
-        return
-    await _send_cards(userdata, payload, clear_focus)
-
-
-async def flush_shortlist(userdata: SessionUserdata) -> bool:
-    """Sends the cards send_shortlist held back. False when there were none."""
-    payload = userdata.pending_cards
-    if payload is None:
-        return False
-    userdata.pending_cards = None
-    try:
-        await _send_cards(userdata, payload, userdata.pending_cards_clear_focus)
-    except Exception:
-        _log.exception("could not send the shortlist cards")
-        return False
-    return True
 
 
 def _assign_listing_numbers(shown: dict[int, dict], cards: list[dict]) -> list[int]:
@@ -211,9 +185,8 @@ class _Pool:
     filters: dict = field(default_factory=dict)
 
 
-@function_tool()
-async def search_apartments(
-    ctx: RunContext[SessionUserdata],
+def search_apartments(
+    userdata: SessionUserdata,
     budget_min: float | None = None,
     budget_max: float | None = None,
     budget_min_strict: bool = False,
@@ -228,54 +201,9 @@ async def search_apartments(
     amenities: list[str] | None = None,
     more: bool = False,
 ) -> str:
-    """Search property listings using only the criteria the customer has stated
-    or confirmed *in this conversation* (asking for "the same as last time" confirms
-    the previous conversation's search).
-
-    Leave every other argument as None, including numbers or types from on-file
-    notes or earlier conversations they haven't confirmed in this one. Never hold a
-    search back for missing fields: a location alone searches that whole area at any
-    price, a budget alone searches every location, a property type alone searches
-    that type everywhere. Ask a clarifying question first only if they've given
-    nothing to search on. Rent and sale budgets differ in scale (thousands vs.
-    lakhs/crores): reset budget_min and budget_max to None as soon as the customer
-    switches between renting and buying.
-
-    Args:
-        budget_min: Minimum price/rent the customer will consider, if stated.
-        budget_max: Maximum price/rent the customer will consider, if stated. A budget
-            means "about this much": the search also includes homes slightly past it.
-        budget_min_strict: True only if they made budget_min a hard floor ("minimum",
-            "at least", "কমপক্ষে", "er kom na").
-        budget_max_strict: True only if they made budget_max a hard ceiling ("maximum",
-            "at most", "সর্বোচ্চ", "er beshi na"). "15000 er moddhe" alone is not strict.
-        location: One city or neighborhood the customer wants, if stated, always in
-            English spelling (e.g. "Mohammadpur" for মোহাম্মদপুর) whatever language
-            the customer used. Keep a sector or section number they give ("Mirpur 12",
-            "Uttara Sector 7", "Gulshan 2"; "মিরপুর ১২" -> "Mirpur 12") and drop words
-            like "near" or "area": results start in that sector, then add the ones
-            next to it.
-        locations: Two or more separate areas, each spelled as for location, instead of
-            location ("Dhanmondi ba Mirpur" -> ["Dhanmondi", "Mirpur"]).
-        location_mode: With locations: "all" when they want to see each area ("A ebong
-            B", "A and B", "A o B"); "any" when either will do ("A ba B", "A or B",
-            "ei duitar moddhe", "je kono ekta").
-        property_type: One of apartment (a flat), studio, duplex,
-            commercial (shop/office space) or plot (land), if stated.
-            বাসা, বাড়ি, বাড়ি ভাড়া, পুরো বাড়ি, ঘর, basa, bari, basha, "house" or "a home"
-            all mean a flat: leave it None. We have no separate houses. villa means duplex.
-            Studios, duplexes, commercial space and plots are only returned when asked for.
-        listing_type: "rent" or "sale" (sale covers buying), if stated.
-        bedrooms: Minimum number of bedrooms wanted, if stated.
-        bathrooms: Minimum number of bathrooms wanted, if stated.
-        amenities: Amenities the customer cares about, e.g. ["parking", "lift"]. Listings
-            record: lift, generator_backup, parking, gas_line, gym, security_guard,
-            rooftop_access, furnished.
-        more: True when they ask for more or other options with the same criteria
-            ("aro dekhao", "show me more"): returns homes not shown yet.
-    """
-    return await run_search(
-        ctx.userdata,
+    """Searches property listings with the criteria the customer stated."""
+    return run_search(
+        userdata,
         budget_min=budget_min,
         budget_max=budget_max,
         budget_min_strict=budget_min_strict,
@@ -298,9 +226,9 @@ def _english_location(location: str) -> str:
     # digits are fine: "Mirpur ১২" is Mirpur 12.
     location = location.translate(_TO_ASCII_DIGITS).strip()
     if _BANGLA_SCRIPT.search(location):
-        raise ToolError(
-            "location must be in English spelling, e.g. 'Mohammadpur' for মোহাম্মদপুর. "
-            "Call search_apartments again with the English spelling."
+        raise ToolFailure(
+            "location অবশ্যই ইংরেজি বানানে হতে হবে (English spelling), যেমন মোহাম্মদপুরের জন্য "
+            "'Mohammadpur'। ইংরেজি বানানে search_apartments আবার কল করুন।"
         )
     return location
 
@@ -444,7 +372,7 @@ def _even_shares(sizes: list[int], total: int) -> list[int]:
     return shares
 
 
-async def run_search(
+def run_search(
     userdata: SessionUserdata,
     *,
     budget_min: float | None = None,
@@ -461,10 +389,8 @@ async def run_search(
     amenities: list[str] | None = None,
     more: bool = False,
 ) -> str:
-    """search_apartments without the tool wrapper, so the turn router can run a
-    search before the LLM (see app.agent.turn_router). Same side effects: it
-    records last_search, sends the shortlist cards to the room and numbers the
-    listings. Raises ToolError on arguments the tool would refuse."""
+    """Records last_search, sends the shortlist cards to the browser and numbers the
+    listings. Raises ToolFailure on arguments the tool would refuse."""
     named = [_english_location(loc) for loc in (locations or []) if loc and loc.strip()]
     if not named and location and location.strip():
         named = [_english_location(location)]
@@ -474,7 +400,7 @@ async def run_search(
             ListingType(listing_type.lower().replace("buy", "sale")) if listing_type else None
         )
     except ValueError as exc:
-        raise ToolError(str(exc)) from exc
+        raise ToolFailure(f"property_type বা listing_type ঠিক নেই: {exc}") from exc
     mode = "all" if (location_mode or "").lower() == "all" else "any"
     budget = _Budget(budget_min, budget_max, bool(budget_min_strict), bool(budget_max_strict))
     exclude = (
@@ -664,10 +590,7 @@ async def run_search(
     finally:
         db.close()
 
-    is_phone_call = userdata.is_phone_call
-    if not is_phone_call:
-        # A phone has no screen to show the shortlist on.
-        await send_shortlist(userdata, json.dumps(cards), bool(cards))
+    send_shortlist(userdata, cards)
 
     amenity_note = ""
     if unknown_amenities:
@@ -724,23 +647,14 @@ async def run_search(
         )
     elif multi:
         found += ", naming each one's area when you mention it"
-    if is_phone_call:
-        summary = (
-            f"{found}. This is a phone call: the customer can't "
-            "see them, so describe the best two or three aloud, briefly:\n"
-            + "\n".join(listing_lines)
-            + "\nPass a listing's #number as listing_number to update_booking_form when booking "
-            "it. Refer to listings aloud by title or area, never by #number."
-        )
-    else:
-        summary = (
-            f"{found}. They're shown on the customer's screen in this order:\n"
-            + "\n".join(listing_lines)
-            + "\nPass a listing's #number as listing_number to update_booking_form when booking "
-            "it. Refer to listings aloud by title, area or position, never by #number — the "
-            "customer's cards aren't numbered. When a later reply is about just one of these, "
-            "open it with [show:#number] (see SHOWING ONE LISTING)."
-        )
+    summary = (
+        f"{found}. They're shown on the customer's screen in this order:\n"
+        + "\n".join(listing_lines)
+        + "\nPass a listing's #number as listing_number to update_booking_form when booking "
+        "it. Refer to listings aloud by title, area or position, never by #number — the "
+        "customer's cards aren't numbered. When a later reply is about just one of these, "
+        "open it with [show:#number] (see SHOWING ONE LISTING)."
+    )
     if budget.given and not price_context and any(not budget.within(c["price"]) for c in cards):
         summary += (
             f"\nA listing priced outside {budget.phrase()} is slightly past their budget: "

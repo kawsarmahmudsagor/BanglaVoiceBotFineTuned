@@ -1,4 +1,3 @@
-import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -158,7 +157,7 @@ def test_prompt_includes_history_only_when_there_is_some():
         preferred_location=None, budget_min=None, budget_max=None,
         rent_or_buy=RentOrBuy.undecided,
     )  # fmt: skip
-    userdata = SessionUserdata(channel=Channel.outbound_coldcall, room=None, client=client)
+    userdata = SessionUserdata(channel=Channel.outbound_coldcall, client=client)
     prompt = build_system_prompt(userdata, config)
     assert "EARLIER CONTACT" not in prompt
     # The column default isn't a criterion the lead stated.
@@ -211,16 +210,9 @@ def test_save_last_search_updates_file_and_drops_budget_of_other_scale():
     assert client.bedrooms_wanted == 3
 
 
-async def _no_op_send_text(*args, **kwargs):
-    return None
-
-
 def test_search_records_normalized_criteria_on_the_session():
-    room = SimpleNamespace(local_participant=SimpleNamespace(send_text=_no_op_send_text))
-    ctx = SimpleNamespace(userdata=SessionUserdata(channel=Channel.inbound_chat, room=room))
-    asyncio.run(
-        search_apartments(ctx, location="Gulshan", listing_type="buy", property_type="flat")
-    )
+    ctx = SimpleNamespace(userdata=SessionUserdata(channel=Channel.inbound_chat))
+    search_apartments(ctx.userdata, location="Gulshan", listing_type="buy", property_type="flat")
     assert ctx.userdata.last_search == {
         "location": "Gulshan",
         "listing_type": "sale",
@@ -231,24 +223,21 @@ def test_search_records_normalized_criteria_on_the_session():
 def test_booking_in_an_open_chat_is_remembered_by_the_next_call():
     """The chat that booked is still open (not closed, so not linked on close)
     when the cold call to the same client starts."""
-    room = SimpleNamespace(local_participant=SimpleNamespace(send_text=_no_op_send_text))
-    chat = SessionUserdata(channel=Channel.inbound_chat, room=room)
+    chat = SessionUserdata(channel=Channel.inbound_chat)
     chat.conversation_id = create_conversation(chat, f"{ROOM_PREFIX}{uuid.uuid4().hex[:8]}")
     ctx = SimpleNamespace(userdata=chat)
-    asyncio.run(search_apartments(ctx, location="Uttara", listing_type="rent"))
+    search_apartments(ctx.userdata, location="Uttara", listing_type="rent")
     title = ctx.userdata.shown_listings[1]["title"]
     when = (datetime.now(timezone.utc) + timedelta(days=3)).replace(microsecond=0).isoformat()
-    asyncio.run(
-        update_booking_form(
-            ctx,
-            listing_number=1,
-            proposed_datetime=when,
-            full_name="Pytest History",
-            phone=unused_test_phone(),
-        )
+    update_booking_form(
+        ctx.userdata,
+        listing_number=1,
+        proposed_datetime=when,
+        full_name="Pytest History",
+        phone=unused_test_phone(),
     )
     try:
-        output = asyncio.run(book_appointment(ctx))
+        output = book_appointment(ctx.userdata)
     finally:
         _created_clients.append(chat.client_id)
     assert f"Booked a viewing of {title} for Pytest History" in output

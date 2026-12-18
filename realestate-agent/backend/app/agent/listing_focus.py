@@ -3,32 +3,24 @@
 On web sessions the agent opens a reply about a single shortlisted listing with
 a hidden marker, "[show:N]" (N is the #number search_apartments gave it). The
 marker is stripped from the reply stream before anything else sees it (TTS,
-transcript, chat history), and that listing's card is sent to the browser on
-LISTING_FOCUS_TOPIC, which shows it from the moment the reply is spoken.
+transcript, chat history), and that listing's card is sent to the browser as a
+`listing_focus` UI event, which shows it from the moment the reply is spoken.
 
 When a reply has no marker, a fallback reads the finished reply text: if it
 names exactly one shown listing, by its title or its price, that card is sent
 instead. A reply naming several listings sends nothing.
 
-Nothing is sent on a phone call, in a reply that ran a search or touched the
-booking (the shortlist or the form is what belongs on screen then), or while
-the booking form is on screen.
+Nothing is sent in a reply that ran a search or touched the booking (the
+shortlist or the form is what belongs on screen then), or while the booking
+form is on screen.
 """
 
-import json
 import logging
 import re
-from collections.abc import AsyncIterable
-from typing import Any
-
-from livekit.agents import llm
 
 from app.agent.userdata import BookingState, SessionUserdata
 
 logger = logging.getLogger("agent.listing_focus")
-
-# Must match LISTING_FOCUS_TOPIC in frontend/lib/livekit-text-streams.ts.
-LISTING_FOCUS_TOPIC = "listing-focus"
 
 # "[show:2]", tolerating "[Show: #2]" and Bangla digits ("[show:২]").
 # Its trailing space goes too, so the reply doesn't open with one.
@@ -136,18 +128,7 @@ def _form_on_screen(userdata: SessionUserdata) -> bool:
     )
 
 
-def _reply_used_screen_tool(chat_ctx: llm.ChatContext) -> bool:
-    """Whether this reply (everything after the customer's last message) called a
-    tool that puts the shortlist or the booking form on screen."""
-    for item in reversed(chat_ctx.items):
-        if isinstance(item, llm.ChatMessage) and item.role == "user":
-            return False
-        if isinstance(item, llm.FunctionCall) and item.name in _SCREEN_TOOLS:
-            return True
-    return False
-
-
-async def show_listing(userdata: SessionUserdata, number: int) -> bool:
+def show_listing(userdata: SessionUserdata, number: int) -> bool:
     """Sends listing #number's card to the browser, unless it's already the one
     shown. False when nothing was sent."""
     card = userdata.shown_listings.get(number)
@@ -157,9 +138,7 @@ async def show_listing(userdata: SessionUserdata, number: int) -> bool:
     if userdata.focused_listing == number:
         return False
     try:
-        await userdata.room.local_participant.send_text(
-            json.dumps(card), topic=LISTING_FOCUS_TOPIC
-        )
+        userdata.emit({"type": "listing_focus", "card": card})
     except Exception:
         logger.exception("could not send listing #%s", number)
         return False
@@ -167,61 +146,25 @@ async def show_listing(userdata: SessionUserdata, number: int) -> bool:
     return True
 
 
-async def focus_reply(
-    stream: AsyncIterable[Any],
-    userdata: SessionUserdata | None,
-    chat_ctx: llm.ChatContext,
-) -> AsyncIterable[Any]:
-    """Passes an llm_node stream through with the markers removed, and shows
-    the listing the reply is about (see the module docstring)."""
+def focus_reply(userdata: SessionUserdata | None, reply_text: str, used_screen_tool: bool) -> str:
+    """Returns the finished reply with its "[show:N]" markers removed, and shows
+    the listing the reply is about (see the module docstring).
+
+    `used_screen_tool` is whether this reply (or the tool round before it) ran a
+    tool that puts the shortlist or the booking form on screen."""
     stripper = MarkerStripper()
-    spoken: list[str] = []
-    # The session to show a card in; None when nothing may be shown.
-    screen = userdata if (
-        userdata is not None
-        and not userdata.is_phone_call
-        and userdata.room is not None
-        and bool(userdata.shown_listings)
-        and not _reply_used_screen_tool(chat_ctx)
-        and not _form_on_screen(userdata)
-    ) else None
-    sent = False
-    # A tool call in this stream that brings up the shortlist or the form.
-    screen_tool = False
-
-    async def on_markers() -> None:
-        nonlocal sent
-        if screen is not None and not sent and stripper.numbers:
-            sent = True
-            await show_listing(screen, stripper.numbers[0])
-
-    async for chunk in stream:
-        if isinstance(chunk, str):
-            text = stripper.feed(chunk)
-            spoken.append(text)
-            await on_markers()
-            if text:
-                yield text
-            continue
-        if isinstance(chunk, llm.ChatChunk) and chunk.delta and chunk.delta.tool_calls:
-            screen_tool = screen_tool or any(
-                call.name in _SCREEN_TOOLS for call in chunk.delta.tool_calls
-            )
-        if isinstance(chunk, llm.ChatChunk) and chunk.delta and chunk.delta.content:
-            text = stripper.feed(chunk.delta.content)
-            spoken.append(text)
-            await on_markers()
-            chunk = chunk.model_copy(
-                update={"delta": chunk.delta.model_copy(update={"content": text or None})}
-            )
-        yield chunk
-
-    if rest := stripper.flush():
-        spoken.append(rest)
-        yield rest
-    await on_markers()
-
-    if screen is not None and not stripper.numbers and not screen_tool:
-        named = listings_named("".join(spoken), screen.shown_listings)
+    clean = stripper.feed(reply_text) + stripper.flush()
+    if (
+        userdata is None
+        or not userdata.shown_listings
+        or used_screen_tool
+        or _form_on_screen(userdata)
+    ):
+        return clean
+    if stripper.numbers:
+        show_listing(userdata, stripper.numbers[0])
+    else:
+        named = listings_named(clean, userdata.shown_listings)
         if len(named) == 1:
-            await show_listing(screen, named.pop())
+            show_listing(userdata, named.pop())
+    return clean

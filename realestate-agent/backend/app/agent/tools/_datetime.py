@@ -1,9 +1,9 @@
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from livekit.agents.llm import ToolError
 from num2words import num2words
 
+from app.agent.tools.errors import ToolFailure
 from app.config import get_settings
 
 
@@ -34,21 +34,21 @@ def within_viewing_hours(when: datetime) -> bool:
 
 
 def check_viewing_hours(when: datetime, field: str) -> None:
-    """Raises ToolError, telling the LLM what to say, when `when` (agency local
+    """Raises ToolFailure, telling the LLM what to say, when `when` (agency local
     time) is outside live viewing hours. Any day of the week is fine."""
     if within_viewing_hours(when):
         return
     local = when.astimezone(agency_tz())
     hours, between = viewing_hours_text(), viewing_hours_text("and")
     day = local.strftime("%A %d %B")
-    raise ToolError(
-        f"{field} {local.strftime('%H:%M')} is outside live viewing hours ({hours}, any day); "
-        f"the time was not saved. Politely tell the customer that live viewings run from {hours}, "
-        f"then ask whether any time between {between} on {day} would suit them, or whether they "
-        f"would rather choose another date when they are free between {between}. If they have "
-        f"already said they aren't free between {between} on {day}, don't ask about {day} "
-        "again: acknowledge it and ask only about another day. Don't suggest a time outside "
-        "those hours. Keep replying in the customer's language."
+    raise ToolFailure(
+        f"{field} {local.strftime('%H:%M')} সরাসরি ভিউয়িংয়ের সময়ের বাইরে ({hours}, সপ্তাহের যেকোনো দিন); "
+        f"সময়টি সংরক্ষণ করা হয়নি। গ্রাহককে বিনীতভাবে জানান যে সরাসরি ভিউয়িং হয় {hours}, "
+        f"তারপর জিজ্ঞেস করুন {day} তারিখে {between} এর মধ্যে কোনো সময় তাঁর সুবিধা হবে কি না, "
+        f"অথবা {between} এর মধ্যে অন্য কোনো দিন বেছে নিতে চান কি না। তিনি যদি আগেই বলে থাকেন যে "
+        f"{day} তারিখে {between} এর মধ্যে ফাঁকা নন, তাহলে {day} নিয়ে আর জিজ্ঞেস করবেন না: "
+        "সেটা মেনে নিয়ে শুধু অন্য দিনের কথা জিজ্ঞেস করুন। ওই সময়ের বাইরের কোনো সময় প্রস্তাব করবেন না। "
+        "গ্রাহকের ভাষায় (বাংলায়) উত্তর দিন।"
     )
 
 
@@ -109,9 +109,9 @@ def parse_future_local(value: str, field: str) -> datetime:
     try:
         when = datetime.fromisoformat(value)
     except ValueError as exc:
-        raise ToolError(f"Could not parse {field}: {exc}") from exc
+        raise ToolFailure(f"{field} বোঝা যায়নি ({exc}); তারিখ ও সময় ISO 8601 ফরম্যাটে দিন।") from exc
     if when.tzinfo is None:
         when = when.replace(tzinfo=agency_tz())
     if when < datetime.now(timezone.utc):
-        raise ToolError("That date/time is in the past. Ask the customer for a future date and time.")
+        raise ToolFailure("এই তারিখ ও সময় অতীতের। গ্রাহকের কাছে ভবিষ্যতের একটি তারিখ ও সময় জেনে নিন।")
     return when

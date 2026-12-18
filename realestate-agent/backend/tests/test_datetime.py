@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
-from livekit.agents.llm import ToolError
+from app.agent.tools.errors import ToolFailure
 
 from app.agent.speech_numbers import numbers_to_bangla_words
 from app.agent.tools._datetime import (
@@ -51,7 +51,7 @@ def test_explicit_offset_kept():
 
 @pytest.mark.parametrize("value", ["2020-01-01T10:00:00", "not a date", ""])
 def test_past_or_garbage_rejected(value):
-    with pytest.raises(ToolError):
+    with pytest.raises(ToolFailure):
         parse_future_local(value, "when")
 
 
@@ -67,11 +67,11 @@ def test_viewing_hours_accept_8am_to_6pm(hour, minute):
 
 @pytest.mark.parametrize(("hour", "minute"), [(7, 59), (6, 0), (18, 1), (19, 0), (22, 30), (0, 0)])
 def test_viewing_hours_reject_outside_8am_to_6pm(hour, minute):
-    with pytest.raises(ToolError) as exc:
+    with pytest.raises(ToolFailure) as exc:
         check_viewing_hours(_local(hour, minute), "proposed_datetime")
     message = exc.value.message
     assert "8 AM to 6 PM" in message
-    assert "another date" in message
+    assert "অন্য কোনো দিন" in message
     assert _local(hour, minute).strftime("%A %d %B") in message
 
 

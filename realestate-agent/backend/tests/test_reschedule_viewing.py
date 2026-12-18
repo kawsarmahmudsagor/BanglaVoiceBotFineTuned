@@ -1,16 +1,14 @@
-"""Viewing follow-up calls: the cold call loads the lead's upcoming viewing
+"""Viewing follow-up calls: the follow-up call loads the lead's upcoming viewing
 (session_context), reschedule_viewing moves it, and the schedule lists every lead
 with their viewing if any (routes_schedule). Real database; each test cleans up the clients it
 created (bookings, invites and call rows go with them)."""
 
-import asyncio
-import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from livekit.agents.llm import ToolError
+from app.agent.tools.errors import ToolFailure
 from reserved_phone import delete_clients, unused_test_phone
 from sqlalchemy import text
 
@@ -83,20 +81,13 @@ def _lead(
 
 
 def _resolve(client_id, call_id) -> SessionUserdata:
-    meta = json.dumps(
-        {
-            "channel": "outbound_coldcall",
-            "client_id": str(client_id),
-            "call_schedule_id": str(call_id),
-        }
-    )
-    return session_context.resolve(meta, room=None)
+    return session_context.resolve_call("followup", call_schedule_id=call_id)
 
 
 # ---- session_context ----
 
 
-def test_a_cold_call_loads_the_soonest_upcoming_viewing():
+def test_a_follow_up_call_loads_the_soonest_upcoming_viewing():
     soon, later = _now() + timedelta(days=1), _now() + timedelta(days=5)
     client_id, (later_id, soon_id, _), call_id = _lead(
         (later, BookingStatus.proposed),
@@ -122,8 +113,7 @@ def test_past_or_cancelled_viewings_are_not_followed_up():
 
 def _ctx(client_id, booking_id, call_id, when) -> SimpleNamespace:
     userdata = SessionUserdata(
-        channel=Channel.outbound_coldcall,
-        room=None,
+        channel=Channel.outbound_followup,
         client=SimpleNamespace(id=client_id),
         call_schedule_id=call_id,
         upcoming_viewing=UpcomingViewing(booking_id=booking_id, when=when),
@@ -137,7 +127,7 @@ def test_reschedule_moves_the_viewing_and_tells_the_agency():
     ctx = _ctx(client_id, booking_id, call_id, old)
     new = (_now() + timedelta(days=3)).replace(hour=4, minute=0, second=0)
 
-    out = asyncio.run(reschedule_viewing(ctx, new_datetime=new.isoformat()))
+    out = reschedule_viewing(ctx.userdata, new_datetime=new.isoformat())
 
     assert out.startswith("Viewing moved to ")
     assert ctx.userdata.upcoming_viewing.when == new
@@ -157,18 +147,16 @@ def test_reschedule_refuses_a_cancelled_viewing_a_past_time_or_no_viewing():
     when = _now() + timedelta(days=1)
     client_id, (booking_id,), call_id = _lead((when, BookingStatus.cancelled))
     future = (_now() + timedelta(days=2)).replace(hour=5, minute=0, second=0).isoformat()  # 11 AM Dhaka
-    with pytest.raises(ToolError):
-        asyncio.run(reschedule_viewing(_ctx(client_id, booking_id, call_id, when), future))
-    with pytest.raises(ToolError):
-        asyncio.run(
-            reschedule_viewing(
-                _ctx(client_id, booking_id, call_id, when), new_datetime="2020-01-01T10:00:00"
-            )
+    with pytest.raises(ToolFailure):
+        reschedule_viewing(_ctx(client_id, booking_id, call_id, when).userdata, future)
+    with pytest.raises(ToolFailure):
+        reschedule_viewing(
+            _ctx(client_id, booking_id, call_id, when).userdata, new_datetime="2020-01-01T10:00:00"
         )
     ctx = _ctx(client_id, booking_id, call_id, when)
     ctx.userdata.upcoming_viewing = None
-    with pytest.raises(ToolError):
-        asyncio.run(reschedule_viewing(ctx, new_datetime=future))
+    with pytest.raises(ToolFailure):
+        reschedule_viewing(ctx.userdata, new_datetime=future)
 
 
 def test_reschedule_refuses_a_time_outside_viewing_hours():
@@ -176,8 +164,8 @@ def test_reschedule_refuses_a_time_outside_viewing_hours():
     client_id, (booking_id,), call_id = _lead((when, BookingStatus.proposed))
     # 15:00 UTC is 9 PM in Dhaka.
     late = (_now() + timedelta(days=3)).replace(hour=15, minute=0, second=0)
-    with pytest.raises(ToolError) as exc:
-        asyncio.run(reschedule_viewing(_ctx(client_id, booking_id, call_id, when), late.isoformat()))
+    with pytest.raises(ToolFailure) as exc:
+        reschedule_viewing(_ctx(client_id, booking_id, call_id, when).userdata, late.isoformat())
     assert "8 AM to 6 PM" in exc.value.message
 
 

@@ -7,7 +7,6 @@ import asyncio
 import ipaddress
 import json
 import uuid
-from unittest.mock import MagicMock
 
 import pytest
 from llama_index.core.utils import get_tokenizer
@@ -222,7 +221,7 @@ def test_html_is_defanged_and_untrusted_text_is_wrapped():
 
 
 def _inbound_userdata() -> SessionUserdata:
-    return SessionUserdata(channel=Channel.inbound_chat, room=MagicMock())
+    return SessionUserdata(channel=Channel.inbound_chat)
 
 
 def test_prompt_mentions_the_tool_only_when_registered():

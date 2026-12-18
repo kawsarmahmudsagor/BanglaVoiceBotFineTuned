@@ -269,12 +269,12 @@ def build_system_prompt(
     booking_steps = _BOOKING_STEPS.format(
         viewing_hours=viewing_hours_text(),
         form_note=(
-            "" if userdata.is_phone_call else " (on web chat they can also type their name and "
+            " (on web chat they can also type their name and "
             "number into the form on screen and press Confirm)"
-        )
+        ),
     )
     cold_call = False
-    if userdata.channel == Channel.outbound_coldcall and userdata.client is not None:
+    if userdata.channel.is_outbound and userdata.client is not None:
         cold_call = True
         viewing = userdata.upcoming_viewing
         opening = _COLD_CALL_OPENING if viewing is None else _FOLLOWUP_CALL_OPENING
@@ -307,10 +307,4 @@ def build_system_prompt(
         )
         task = f"{task}\n{date_rule}"
 
-    if userdata.is_phone_call:
-        phone_note = _PHONE_CALL_NOTE.format(
-            phone_instruction=_phone_booking_instruction(userdata.client),
-            end_reasons=_END_REASONS_OUTBOUND if cold_call else _END_REASONS_INBOUND,
-        )
-        return f"{identity}\n{task}\n{phone_note}"
     return f"{identity}\n{_SHOW_LISTING_RULE}\n{task}\n{_BROWSER_END_NOTE}"

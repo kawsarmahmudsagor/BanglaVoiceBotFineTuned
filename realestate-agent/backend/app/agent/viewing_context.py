@@ -1,24 +1,15 @@
 """Tells the agent which listing the customer has open on the website.
 
-The property page sets a `viewing_property_id` attribute on the browser's own
-participant while a call is connected (and '' when it leaves). An attribute,
-unlike a one-off message, is still there for whoever reads it later, so the
-agent picks it up whether the page or the agent came first.
-
-On each change the listing is loaded, numbered into `shown_listings` exactly
-like a search result (so "book this one" resolves through the same
-listing_number), and a short note is appended to the agent's instructions.
-Agent.update_instructions replaces the instructions wholesale, so the note is
-always added to the prompt the agent was built with, never to the current one.
+The property page sends the id of the listing it shows (and '' when it leaves).
+The listing is loaded, numbered into `shown_listings` exactly like a search
+result (so "book this one" resolves through the same listing_number), and
+`set_viewing` returns a short note for the caller to append to the prompt it
+built the conversation with (never to the current one, so notes don't stack).
 """
 
-import asyncio
 import logging
 import uuid
 from collections.abc import Callable
-
-from livekit import rtc
-from livekit.agents import Agent
 
 from app.agent.tools.search_apartments import _assign_listing_numbers, listing_card
 from app.agent.userdata import SessionUserdata
@@ -27,8 +18,6 @@ from app.repositories import property_repo
 from app.services.taka import format_taka
 
 logger = logging.getLogger("agent.viewing_context")
-
-VIEWING_ATTRIBUTE = "viewing_property_id"
 
 
 def _load_card(property_id: uuid.UUID) -> dict | None:
@@ -52,79 +41,32 @@ def viewing_note(number: int, card: dict) -> str:
     )
 
 
-class ViewingContext:
-    def __init__(
-        self,
-        *,
-        agent: Agent,
-        userdata: SessionUserdata,
-        base_prompt: str,
-        linked_identity: Callable[[], str | None],
-        load_card: Callable[[uuid.UUID], dict | None] = _load_card,
-    ) -> None:
-        self._agent = agent
-        self._userdata = userdata
-        self._base_prompt = base_prompt
-        self._linked_identity = linked_identity
-        self._load_card = load_card
-        # Bumped on every change, so a slow load for a page the customer has
-        # already left can't overwrite the newer one.
-        self._generation = 0
-        self._tasks: set[asyncio.Task] = set()
-
-    def attach(self, room: rtc.Room) -> None:
-        """Reads the linked participant's current value once, then follows changes."""
-        identity = self._linked_identity()
-        participant = room.remote_participants.get(identity) if identity else None
-        if participant is not None:
-            value = participant.attributes.get(VIEWING_ATTRIBUTE, "")
-            if value:
-                self._spawn(value)
-        room.on("participant_attributes_changed", self.on_attributes_changed)
-
-    def on_attributes_changed(self, changed: dict[str, str], participant) -> None:
-        if VIEWING_ATTRIBUTE not in changed:
-            return
-        if participant.identity != self._linked_identity():
-            return
-        self._spawn(changed[VIEWING_ATTRIBUTE])
-
-    def _spawn(self, value: str) -> None:
-        self._generation += 1
-        task = asyncio.ensure_future(self.apply(value, self._generation))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-
-    async def settle(self) -> None:
-        """Waits for every pending update (tests)."""
-        while self._tasks:
-            await asyncio.gather(*list(self._tasks))
-
-    async def apply(self, value: str, generation: int | None = None) -> None:
+def set_viewing(
+    userdata: SessionUserdata,
+    value: str,
+    load_card: Callable[[uuid.UUID], dict | None] = _load_card,
+) -> str:
+    """Records the listing the customer has open (`value` is its id, '' for none)
+    and returns the note to append to the base prompt: '' when they aren't on a
+    listing, or it is malformed or gone."""
+    card = None
+    property_id = None
+    if value:
         try:
-            await self._apply(value, generation)
-        except Exception:
-            logger.exception("could not update the viewing context to %r", value)
-
-    async def _apply(self, value: str, generation: int | None) -> None:
-        card = None
-        property_id = None
-        if value:
+            property_id = uuid.UUID(value)
+        except ValueError:
+            logger.warning("ignoring malformed viewing_property_id %r", value)
+        else:
             try:
-                property_id = uuid.UUID(value)
-            except ValueError:
-                logger.warning("ignoring malformed %s %r", VIEWING_ATTRIBUTE, value)
-            else:
-                card = await asyncio.to_thread(self._load_card, property_id)
-        if generation is not None and generation != self._generation:
-            return
+                card = load_card(property_id)
+            except Exception:
+                logger.exception("could not load the viewed listing %s", property_id)
 
-        if card is None:
-            # Left the page, or a listing that's gone: drop the note.
-            self._userdata.viewing_property_id = None
-            await self._agent.update_instructions(self._base_prompt)
-            return
+    if card is None:
+        # Left the page, or a listing that's gone: drop the note.
+        userdata.viewing_property_id = None
+        return ""
 
-        (number,) = _assign_listing_numbers(self._userdata.shown_listings, [card])
-        self._userdata.viewing_property_id = property_id
-        await self._agent.update_instructions(self._base_prompt + viewing_note(number, card))
+    (number,) = _assign_listing_numbers(userdata.shown_listings, [card])
+    userdata.viewing_property_id = property_id
+    return viewing_note(number, card)
