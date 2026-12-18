@@ -22,9 +22,9 @@ from voicebot.config import REPO_ROOT, Settings
 log = logging.getLogger(__name__)
 
 WEB_DIST = REPO_ROOT / "web" / "dist"
-TURNS_LOG = REPO_ROOT / "logs" / "turns.jsonl"
-TURNS_TEXT_LOG = REPO_ROOT / "logs" / "turns.log"  # human-readable copy of TURNS_LOG
-LOGS_DIR = REPO_ROOT / "logs"  # also logs/turns/<conversation>.log and logs/latency-<date>.jsonl (voicebot.turn_files)
+# The playground slot's logs_dir: turns.jsonl, turns.log (its readable copy), audio/, turns/<conversation>.log and
+# latency-<date>.jsonl (voicebot.slot_parts, voicebot.turn_files).
+LOGS_DIR = REPO_ROOT / "logs"
 CLOSE_TRY_AGAIN_LATER = 1013
 CLOSE_POLICY_VIOLATION = 1008
 
@@ -80,113 +80,17 @@ def session_callbacks(holder: list) -> dict[str, Callable]:
 
 
 def build_session(settings: Settings):
-    """The real wiring: LLM backend, the catalog's STT recorder and TTS stream, timing callbacks."""
-    from dataclasses import replace
+    """The real wiring (the playground): one slot (voicebot.slot_parts) over shared parts that start no llama-server, so
+    the slot's backend owns it and an LLM switch restarts it. The session's close() also closes the shared parts."""
+    from voicebot.slot_parts import _build_slot, build_shared
 
-    from voicebot.audio_io import BrowserAudio, ServerAudio, play_kwargs
-    from voicebot.bench.clips import clip_callbacks, merge_callbacks
-    from voicebot.bn import UNSUPPORTED
-    from voicebot.bn.record import GpuSampler, make_record_extras
-    from voicebot.bn.stream import StreamingTranscriber
-    from voicebot.bn.runs import load_entries
-    from voicebot.conversation import Conversation
-    from voicebot.llm.base import GenerationParams
-    from voicebot.llm.factory import make_backend
-    from voicebot.models import ModelError, ModelManager
-    from voicebot.session import VoiceSession
-    from voicebot.stt import make_recorder, timing_callbacks
-    from voicebot.timing import TurnTimer, append_jsonl, append_turn_text
-    from voicebot.tts import list_voices, make_tts, output_format, warm_up
-
-    s = settings
-    entries = load_entries(CATALOG, s.voice_runs_root) if CATALOG.exists() else default_catalog(s)
-    log.info("catalog: %s", ", ".join(e.slug for e in entries))
-    llm_entry = None
-    if CATALOG.exists() and s.llm_backend == "llamacpp":
-        from voicebot.llm.select import startup_llm
-        llm_entry = startup_llm(entries, s)   # LLM_MODEL, else the entry of LLAMA_HF_REPO (spec 2026-12-09 §4)
-    log.info("starting LLM backend: %s (%s)", s.llm_backend, llm_entry.slug if llm_entry else s.llama_hf_repo)
-    backend = make_backend(s, llm_entry)
-    backend.start()
-    holder: list = []  # the session, once built: partials arrive through the recorder callbacks
+    shared = build_shared(settings, start_llm_server=False)
     try:
-        timer = TurnTimer()
-        parts = [timing_callbacks(timer), session_callbacks(holder)]
-        if s.clip_record_dir is not None:
-            log.info("recording benchmark clips to %s", s.clip_record_dir)
-            parts.append(clip_callbacks(s.clip_record_dir))
-        callbacks = merge_callbacks(*parts)
-
-        def tts_factory(entry):
-            log.info("loading TTS %s", entry.slug)
-            stream = make_tts(s, entry=entry)
-            warm_up(stream)
-            return stream
-
-        def recorder_factory(final, realtime, **kw):
-            log.info("loading STT %s (realtime: %s, audio mode: %s)", final.slug,
-                     realtime.slug if realtime else "off", s.audio_io)
-            return make_recorder(s, final=final, realtime=realtime, **kw)
-
-        browser = s.audio_io == "browser"
-        models = ModelManager(entries, s, recorder_factory=recorder_factory, tts_factory=tts_factory,
-                              llm=llm_entry.slug if llm_entry else None)
-        try:
-            recorder, stream = models.start(not browser, callbacks)
-        except ModelError as e:
-            log.warning("%s; falling back to %s", e, " / ".join(FALLBACK.values()))
-            models.settings = replace(s, **FALLBACK)
-            recorder, stream = models.start(not browser, callbacks)
-        pk = play_kwargs(s)
-        audio = BrowserAudio(recorder, output_format(stream), play_kwargs=pk) if browser else ServerAudio(recorder, play_kwargs=pk)
+        return _build_slot(shared, logs_dir=LOGS_DIR, overrides=None, shop=_load_shop(settings), tts_text_hook=None,
+                           rag=True, metrics_sink=None, server_factory=None, owns_shared=True)
     except BaseException:
-        backend.close()
+        shared.close()
         raise
-    info = {"llm_backend": s.llm_backend, "audio_io": s.audio_io, "model_label": backend.model_label,
-            "stt_model": s.stt_model, "stt_device": s.stt_device, "stt_compute_type": s.stt_compute_type,
-            "stt_silence_sec": s.stt_silence_sec,
-            # TTS pacing: logged per turn so latency_report --by can compare settings.
-            "kokoro_trim_silence": s.kokoro_trim_silence, "kokoro_extra_end_ms": s.kokoro_extra_end_ms,
-            "tts_first_fragment_words": s.tts_first_fragment_words,
-            "tts_fast_sentence_fragment": s.tts_fast_sentence_fragment,
-            "tts_sentence_silence_ms": s.tts_sentence_silence_ms, "kokoro_speed": s.kokoro_speed}
-    try:
-        voices = list_voices(stream) or ["default"]
-    except Exception:
-        voices = ["default"]
-    tts_entry = models.entry("tts")
-    voice = tts_entry.voice if tts_entry is not None and tts_entry.voice in voices else voices[0]
-    rag = _build_rag(s, lambda ev: holder[0]._emit(ev) if holder else None)
-    gpu = GpuSampler()
-    stt_stream = StreamingTranscriber(s.stt_silence_sec)
-
-    translit = _build_translit(s)
-    from voicebot.turn_files import TurnFileLog
-    turn_files = TurnFileLog(LOGS_DIR)
-
-    def new_session():
-        return VoiceSession(
-            backend=backend, audio=audio, stream=stream,
-            conversation=_conversation(s),
-            params=GenerationParams(s.llm_temperature, s.llm_top_p, s.llm_max_tokens),
-            voice=voice, voices=voices, info=info, timer=timer,
-            metrics_sink=lambda record: (append_jsonl(TURNS_LOG, record), append_turn_text(TURNS_TEXT_LOG, record),
-                                         turn_files(record)),
-            models=models, callbacks=callbacks, rag=rag,
-            word_aligner=_build_word_aligner(s), word_align=s.word_align,
-            diarizer_factory=_build_diarizer_factory(s), stt_stream=stt_stream,
-            shop=_load_shop(s), tools_enabled=s.tools_enabled, translit=translit,
-            unsupported=UNSUPPORTED, record_extras=make_record_extras(
-                models=models, get_stream=lambda: session.stream, get_recorder=lambda: session.audio.recorder,
-                stt_stream=stt_stream, gpu=gpu))
-
-    def cleanup() -> None:   # VoiceSession() failed: nothing else will close what was started
-        shutdown_resources(lambda: None, audio.recorder, backend, rag=rag, stream=stream, stt_stream=stt_stream)
-
-    session = start_with_sampler(gpu, new_session, cleanup)
-    holder.append(session)
-    session.close = make_close(session, gpu, backend, rag=rag, stt_stream=stt_stream)  # type: ignore[method-assign]
-    return session
 
 
 def start_with_sampler(gpu, build: Callable[[], Any], cleanup: Callable[[], None]):
@@ -235,12 +139,14 @@ def _build_translit(s: Settings):
 
 
 def make_close(session, gpu, backend, *, rag=None, stt_stream=None) -> Callable[[], None]:
-    """The real session's close(): its own close, then the GPU sampler, the TTS stream, the recorder, RAG and the LLM
-    backend. session.audio.recorder and session.stream are read at close time: a model switch replaces them."""
+    """The real session's close(): the GPU sampler (None: a slot's shared sampler, left running), its own close, then
+    the TTS stream, the recorder, RAG and the LLM backend. session.audio.recorder and session.stream are read at close
+    time: a model switch replaces them."""
     close_session = session.close
 
     def close_all() -> None:
-        _safe_call(gpu.stop, "gpu.stop")
+        if gpu is not None:
+            _safe_call(gpu.stop, "gpu.stop")
         shutdown_resources(close_session, session.audio.recorder, backend, rag=rag, stream=session.stream,
                            stt_stream=stt_stream)
 
