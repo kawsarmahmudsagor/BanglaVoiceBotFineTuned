@@ -288,8 +288,9 @@ class VoiceSession:
             self._bind_executor_emit(self._emit)
 
     def inject_instruction(self, text: str) -> None:
-        """Runs one assistant turn on a hidden instruction: text goes to the LLM in that turn's system message only,
-        never as a user message, and history keeps only the reply. Queued behind a running turn; tools stay on."""
+        """Runs one assistant turn on a hidden instruction: text goes to the LLM as that turn's user message and stays
+        in the LLM history as one (so roles keep alternating for chat templates that require it), but is never shown:
+        no user_transcript, and the turn record's transcript is empty. Queued behind a running turn; tools stay on."""
         text = text.strip() if isinstance(text, str) else ""
         if not text or self._closed:
             return
@@ -308,17 +309,21 @@ class VoiceSession:
                     self._instr_draining = False
                     return
                 gen, text = self._instructions.pop(0)
-            with self._turn_lock:
-                with self._instr_lock:
-                    stale = gen != self._instr_gen or self._closed
-                if stale:
-                    continue
-                self.timer.reset()
-                self.timer.mark("input")
-                forget = getattr(self.stt_stream, "forget", None)
-                if callable(forget):
-                    forget()
-                self._run_turn("", source="instruction", instruction=text)
+            try:
+                with self._turn_lock:
+                    with self._instr_lock:
+                        stale = gen != self._instr_gen or self._closed
+                    if stale:
+                        continue
+                    self.timer.reset()
+                    self.timer.mark("input")
+                    forget = getattr(self.stt_stream, "forget", None)
+                    if callable(forget):
+                        forget()
+                    self._run_turn("", source="instruction", instruction=text)
+            except Exception:
+                # The drainer must survive a failed turn: later instructions (and later calls on this slot) need it.
+                log.exception("instruction turn failed")
 
     def set_system_prompt(self, prompt: str) -> None:
         """Replaces the system prompt for the next turns (what update_settings {"system_prompt"} does, without the
@@ -1765,8 +1770,9 @@ class VoiceSession:
 
     def _run_turn(self, text: str, *, source: str, diar_fields: dict | None = None,
                   instruction: str | None = None) -> None:
-        """instruction: a hidden instruction turn (inject_instruction): no user message, no user_transcript, history
-        keeps only the reply."""
+        """instruction: a hidden instruction turn (inject_instruction): the instruction is the LLM's user message (in
+        history too) but no user_transcript is emitted and the record's transcript stays text ("")."""
+        llm_user = instruction if instruction is not None else text
         stop_event = threading.Event()
         turn_wall = time.time()
         with self._state_lock:
@@ -1781,8 +1787,7 @@ class VoiceSession:
             self._cut_heard = None
             params = self.params
             voice, self._pending_voice = self._pending_voice, None
-            messages = (self.conversation.messages(None, instruction=instruction) if instruction is not None
-                        else self.conversation.messages(text))
+            messages = self.conversation.messages(llm_user)
             backend = self.backend
             tool_turn = (ToolTurn(backend, self.shop, self.shop.schemas(), on_call=lambda c: self._on_tool_call(turn_id, c))
                          if self.tools_enabled and getattr(backend, "supports_tools", False) else None)
@@ -1914,8 +1919,7 @@ class VoiceSession:
             # ack, or the full reply when no ack came.
             stored = reply if heard is None else heard
             if stored:
-                self.conversation.add_exchange(None if instruction is not None else text, stored,
-                                               steps=tool_turn.steps if tool_turn is not None else None)
+                self.conversation.add_exchange(llm_user, stored, steps=tool_turn.steps if tool_turn is not None else None)
             self._emit({"type": "assistant_done", "text": reply, "interrupted": interrupted, "heard": heard})
             with self._state_lock:
                 # Barge-in settings and counts, plus heard (also set by a Stop-button cut with barge-in off).

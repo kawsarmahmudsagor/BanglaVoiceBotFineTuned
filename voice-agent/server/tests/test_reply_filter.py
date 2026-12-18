@@ -79,17 +79,45 @@ def test_inject_instruction_runs_a_hidden_turn(make, events, backend, conv, sink
     s.inject_instruction("The customer pressed Confirm. Tell them, in Bangla.")
     assert wait_for(lambda: len(done(events)) == 1); _idle(events)
     messages = backend.calls[-1][0]
-    assert messages[0]["role"] == "system" and messages[0]["content"].endswith(
-        "The customer pressed Confirm. Tell them, in Bangla.")
-    assert [m for m in messages if m["role"] == "user"] == []
+    assert messages[0] == {"role": "system", "content": "SYS"}
+    assert messages[-1] == {"role": "user", "content": "The customer pressed Confirm. Tell them, in Bangla."}
     assert "user_transcript" not in types(events)
-    assert conv.turns == [(None, "নিশ্চিত করেছি।")]
     assert sink[-1]["source"] == "instruction" and sink[-1]["transcript"] == ""
+    assert done(events)[-1]["text"] == "নিশ্চিত করেছি।"
     backend.chunks = ["জি।"]
     s.handle({"type": "send_text", "text": "ধন্যবাদ"}); assert wait_for(lambda: len(done(events)) == 2)
     after = backend.calls[-1][0]
-    assert "Confirm" not in after[0]["content"]
-    assert [(m["role"], m["content"]) for m in after[1:]] == [("assistant", "নিশ্চিত করেছি।"), ("user", "ধন্যবাদ")]
+    assert [(m["role"], m["content"]) for m in after[1:]] == [
+        ("user", "The customer pressed Confirm. Tell them, in Bangla."), ("assistant", "নিশ্চিত করেছি।"),
+        ("user", "ধন্যবাদ")]
+
+
+def test_roles_alternate_after_an_instruction_turn(make, events, backend, conv):
+    s = make()
+    s.handle({"type": "send_text", "text": "হাই"}); assert wait_for(lambda: len(done(events)) == 1)
+    s.inject_instruction("Say the form was saved.")
+    assert wait_for(lambda: len(done(events)) == 2); _idle(events)
+    roles = [m["role"] for m in conv.messages("আর?")]
+    assert roles[0] == "system"
+    assert roles[1:] == ["user", "assistant"] * ((len(roles) - 2) // 2) + ["user"]
+
+
+def test_drainer_survives_a_failed_instruction_turn(make, events, backend):
+    s = make()
+    real, calls = s._run_turn, []
+
+    def first_raises(*args, **kwargs):
+        calls.append(kwargs.get("instruction"))
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        return real(*args, **kwargs)
+    s._run_turn = first_raises
+    s.inject_instruction("first")
+    assert wait_for(lambda: calls == ["first"] and not s._instr_draining)
+    s.inject_instruction("second")
+    assert wait_for(lambda: len(done(events)) == 1)
+    assert calls == ["first", "second"]
+    assert backend.calls[-1][0][-1] == {"role": "user", "content": "second"}
 
 
 def test_inject_instruction_waits_for_the_running_turn(make, events, backend):
@@ -102,7 +130,7 @@ def test_inject_instruction_waits_for_the_running_turn(make, events, backend):
     assert len(backend.calls) == 1
     backend.gate.set()
     assert wait_for(lambda: len(done(events)) == 2)
-    assert backend.calls[1][0][0]["content"].endswith("Say the form was saved.")
+    assert backend.calls[1][0][-1] == {"role": "user", "content": "Say the form was saved."}
 
 
 def test_clear_drops_queued_instructions(make, events, backend):
