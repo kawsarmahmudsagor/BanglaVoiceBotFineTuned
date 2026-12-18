@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from app.agent.speech_words import respell_for_speech, respell_words_for_speech
+from reapp.agent.speech_words import respell_for_speech, respell_words_for_speech
 
 
 @pytest.mark.parametrize(

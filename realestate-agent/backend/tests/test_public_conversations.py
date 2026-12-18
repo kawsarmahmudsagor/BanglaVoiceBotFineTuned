@@ -4,11 +4,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import text
 
-from app.agent import session_context
-from app.agent.transcript import TranscriptRecorder
-from app.agent.userdata import Channel, SessionUserdata
-from app.db.session import SessionLocal
-from app.repositories import conversation_repo
+from reapp.agent import session_context
+from reapp.agent.transcript import TranscriptRecorder
+from reapp.agent.userdata import Channel, SessionUserdata
+from reapp.db.session import SessionLocal
+from reapp.repositories import conversation_repo
 
 ROOM_PREFIX = "pytest-visitor-conv-"
 

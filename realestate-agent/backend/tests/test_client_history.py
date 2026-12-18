@@ -5,17 +5,17 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import text
 
-from app.agent import client_history
-from app.agent.persona import build_system_prompt
-from app.agent.tools.book_appointment import book_appointment
-from app.agent.tools.booking_form import update_booking_form
-from app.agent.tools.search_apartments import search_apartments
-from app.agent.transcript import create_conversation
-from app.agent.userdata import Channel, SessionUserdata
-from app.db.session import SessionLocal
-from app.models.client import RentOrBuy
-from app.repositories import client_repo, conversation_repo
-from app.services import agent_config_service
+from reapp.agent import client_history
+from reapp.agent.persona import build_system_prompt
+from reapp.agent.tools.book_appointment import book_appointment
+from reapp.agent.tools.booking_form import update_booking_form
+from reapp.agent.tools.search_apartments import search_apartments
+from reapp.agent.transcript import create_conversation
+from reapp.agent.userdata import Channel, SessionUserdata
+from reapp.db.session import SessionLocal
+from reapp.models.client import RentOrBuy
+from reapp.repositories import client_repo, conversation_repo
+from reapp.services import agent_config_service
 from reserved_phone import delete_clients, unused_test_phone
 
 ROOM_PREFIX = "pytest-history-"

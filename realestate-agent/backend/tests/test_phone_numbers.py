@@ -2,9 +2,9 @@ import pytest
 from reserved_phone import delete_clients, unused_test_phone
 from sqlalchemy import text
 
-from app.db.session import SessionLocal
-from app.repositories import client_repo
-from app.services.phone_numbers import (
+from reapp.db.session import SessionLocal
+from reapp.repositories import client_repo
+from reapp.services.phone_numbers import (
     bd_mobile_local,
     normalize_bd_mobile,
     normalize_e164,

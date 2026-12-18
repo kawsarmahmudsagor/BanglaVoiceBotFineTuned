@@ -1,8 +1,8 @@
-"""The [show:N] marker and its fallback (app.agent.listing_focus)."""
+"""The [show:N] marker and its fallback (reapp.agent.listing_focus)."""
 
-from app.agent import listing_focus
-from app.agent.listing_focus import MarkerStripper, amounts_in, focus_reply
-from app.agent.userdata import BookingState, Channel, PendingBooking, SessionUserdata
+from reapp.agent import listing_focus
+from reapp.agent.listing_focus import MarkerStripper, amounts_in, focus_reply
+from reapp.agent.userdata import BookingState, Channel, PendingBooking, SessionUserdata
 
 
 def _card(id_, title, price, listing_type="rent"):

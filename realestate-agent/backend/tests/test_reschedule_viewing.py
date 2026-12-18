@@ -8,20 +8,20 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from app.agent.tools.errors import ToolFailure
+from reapp.agent.tools.errors import ToolFailure
 from reserved_phone import delete_clients, unused_test_phone
 from sqlalchemy import text
 
-from app.agent import session_context
-from app.agent.tools.reschedule_viewing import reschedule_viewing
-from app.agent.userdata import Channel, SessionUserdata, UpcomingViewing
-from app.api.deps import get_current_admin
-from app.db.session import SessionLocal
-from app.main import app
-from app.models.booking import BookingChannel, BookingStatus
-from app.models.call_schedule import CallStatus
-from app.repositories import booking_repo, call_schedule_repo, client_repo
-from app.services.phone_numbers import normalize_bd_mobile
+from reapp.agent import session_context
+from reapp.agent.tools.reschedule_viewing import reschedule_viewing
+from reapp.agent.userdata import Channel, SessionUserdata, UpcomingViewing
+from reapp.api.deps import get_current_admin
+from reapp.db.session import SessionLocal
+from reapp.main import app
+from reapp.models.booking import BookingChannel, BookingStatus
+from reapp.models.call_schedule import CallStatus
+from reapp.repositories import booking_repo, call_schedule_repo, client_repo
+from reapp.services.phone_numbers import normalize_bd_mobile
 
 _created: list = []
 

@@ -4,10 +4,10 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import text
 
-from app.api.routes_dashboard import build_series, local_today, today_bounds, week_start
-from app.config import get_settings
-from app.db.session import SessionLocal
-from app.repositories import conversation_repo
+from reapp.api.routes_dashboard import build_series, local_today, today_bounds, week_start
+from reapp.config import get_settings
+from reapp.db.session import SessionLocal
+from reapp.repositories import conversation_repo
 
 ROOM_PREFIX = "pytest-series-"
 DHAKA = ZoneInfo("Asia/Dhaka")  # UTC+6, no DST

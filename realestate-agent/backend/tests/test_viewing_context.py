@@ -3,8 +3,8 @@ Listings come from a stub loader."""
 
 import uuid
 
-from app.agent.userdata import Channel, SessionUserdata
-from app.agent.viewing_context import set_viewing
+from reapp.agent.userdata import Channel, SessionUserdata
+from reapp.agent.viewing_context import set_viewing
 
 
 def _card(property_id: uuid.UUID, title: str) -> dict:

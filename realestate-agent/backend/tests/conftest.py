@@ -1,8 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_current_admin, get_optional_admin
-from app.main import app
+from reapp.api.deps import get_current_admin, get_optional_admin
+from reapp.main import app
 
 
 @pytest.fixture
@@ -27,12 +27,12 @@ def anon_api():
 def rag_fakes(monkeypatch):
     """Knowledge-base tests without a Chroma server or an API key: an in-memory
     Chroma (chromadb.EphemeralClient, emptied first) and a deterministic local
-    bag-of-words embedding, injected through app.rag.index's factories."""
+    bag-of-words embedding, injected through reapp.rag.index's factories."""
     import chromadb
 
-    from app.rag import index as rag_index
-    from app.rag import jobs as rag_jobs
-    from app.services import agent_config_service
+    from reapp.rag import index as rag_index
+    from reapp.rag import jobs as rag_jobs
+    from reapp.services import agent_config_service
     from fake_embedding import HashEmbedding
 
     client = chromadb.EphemeralClient()

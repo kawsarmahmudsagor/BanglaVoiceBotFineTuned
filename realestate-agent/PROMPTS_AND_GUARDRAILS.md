@@ -8,7 +8,7 @@ block so a change can be made in the right place.
 
 ## 0. How the system prompt is assembled
 
-`backend/app/agent/persona.py::build_system_prompt`
+`backend/reapp/agent/persona.py::build_system_prompt`
 
 ```
 [A. Identity & rules]   (dashboard-editable; falls back to the default in §1)
@@ -36,7 +36,7 @@ Caveats:
 
 ## 1. Identity, scope, language, boundaries & hard rules  (A)
 
-`backend/app/agent/prompt_defaults.py` → `DEFAULT_IDENTITY_AND_RULES`
+`backend/reapp/agent/prompt_defaults.py` → `DEFAULT_IDENTITY_AND_RULES`
 
 ```text
 You are {agent_name}, a real estate agent at {agency_name}: warm, experienced and genuinely
@@ -104,7 +104,7 @@ Customer times are local ({timezone}): pass them without a UTC offset, e.g. "3pm
 
 ## 2. Knowledge scope  (`{knowledge_scope}`)
 
-`backend/app/agent/prompt_defaults.py`
+`backend/reapp/agent/prompt_defaults.py`
 
 ### 2A. Knowledge base OFF — `KNOWLEDGE_SCOPE_DEFAULT`
 
@@ -171,7 +171,7 @@ don't have it".
 
 ## 3. Call task  (B)
 
-`backend/app/agent/persona.py`
+`backend/reapp/agent/persona.py`
 
 ### 3A. Inbound (web chat/talk, or inbound phone) — `_INBOUND_TASK`
 
@@ -196,7 +196,7 @@ The "location alone / budget alone / type alone" examples live in the `search_ap
 description (§6.1), which both inbound and cold calls see.
 
 ### 3B. Outbound scheduled call: cold call or viewing follow-up (`_OUTBOUND_TASK`)
-`backend/app/agent/persona.py`. Which kind of call it is gets decided when the call starts: a
+`backend/reapp/agent/persona.py`. Which kind of call it is gets decided when the call starts: a
 lead with a non-cancelled viewing still to come gets a **follow-up**; any other lead gets a
 **cold call**. Nothing on the schedule row says which.
 
@@ -260,7 +260,7 @@ this viewing and asking whether it's a good time to talk.
 
 ## 4. Phone-call note  (C)  — only when `is_phone_call`
 
-`backend/app/agent/persona.py` → `_PHONE_CALL_NOTE`
+`backend/reapp/agent/persona.py` → `_PHONE_CALL_NOTE`
 
 ```text
 PHONE CALL: the customer has no screen — never mention cards, a screen or a list. Describe at
@@ -291,7 +291,7 @@ line open.
 
 ### 4A. Showing one listing — browser sessions only
 
-`backend/app/agent/persona.py` → `_SHOW_LISTING_RULE`, placed between A and B. Not
+`backend/reapp/agent/persona.py` → `_SHOW_LISTING_RULE`, placed between A and B. Not
 dashboard-editable.
 
 ```text
@@ -308,7 +308,7 @@ listing. Examples:
 - Customer: "কোনগুলো সবচেয়ে সস্তা?" (several listings) → no marker.
 ```
 
-`backend/app/agent/listing_focus.py` strips the marker from the LLM stream, so TTS, the
+`backend/reapp/agent/listing_focus.py` strips the marker from the LLM stream, so TTS, the
 transcript and chat history never see it. It then sends that card on the `listing-focus` topic.
 If a reply has no marker, a fallback checks the finished reply. When the reply names exactly one
 shown listing, by its title or its price, that listing's card is sent. Nothing is sent on a phone
@@ -320,7 +320,7 @@ one of these, open it with [show:#number]".
 
 ## 5. Greetings
 
-`backend/app/agent/prompt_defaults.py`. While a greeting is left at the default (NULL in the
+`backend/reapp/agent/prompt_defaults.py`. While a greeting is left at the default (NULL in the
 dashboard), the agent **speaks one of the canned Bangla lines word for word**, picked at random,
 with no LLM call. A greeting customised on the dashboard is an instruction to `generate_reply`
 instead, with "Open with আসসালামু আলাইকুম" added. No greeting can be interrupted.
@@ -359,7 +359,7 @@ In Bangla, greet {client_name} by name, introduce yourself and {agency_name}, sa
 Tools available: inbound = `search_apartments`, `book_appointment` (+ `search_knowledge_base` if
 KB enabled, + `end_call` on phone). Outbound adds `confirm_interest`, `schedule_followup`.
 
-### 6.1 `search_apartments` — `backend/app/agent/tools/search_apartments.py`
+### 6.1 `search_apartments` — `backend/reapp/agent/tools/search_apartments.py`
 
 ```text
 Search property listings using only the criteria the customer has stated
@@ -388,7 +388,7 @@ Args:
         rooftop_access, furnished.
 ```
 
-### 6.2 `book_appointment` — `backend/app/agent/tools/book_appointment.py`
+### 6.2 `book_appointment` — `backend/reapp/agent/tools/book_appointment.py`
 
 ```text
 Book a property viewing and send a confirmation to the customer and the agency.
@@ -444,7 +444,7 @@ Args:
         query (e.g. "service charge for rentals").
 ```
 
-### 6.6 `end_call` — `backend/app/agent/entrypoint.py`
+### 6.6 `end_call` — `backend/reapp/agent/entrypoint.py`
 
 **Phone calls** (`_END_CALL_DESCRIPTION`, LiveKit's `EndCallTool`): the built-in description says
 to generate no text with the call, so the model calls end_call alone and says the goodbye from
@@ -454,7 +454,7 @@ the tool's result (`end_instructions`); the library deletes the room once that h
 Call it on its own, with no goodbye first (its result asks you for one): once they've booked, asked to be called later, said they're not interested, or want to end the call.
 ```
 
-**Browser calls** (`_BROWSER_END_CALL_DESCRIPTION`, `backend/app/agent/browser_end_call.py`):
+**Browser calls** (`_BROWSER_END_CALL_DESCRIPTION`, `backend/reapp/agent/browser_end_call.py`):
 a wrap-up ("thanks, that's all") gets "anything else?" first. A goodbye, or a no to that
 question, gets the goodbye and end_call in the same reply. The tool waits until the goodbye has
 played, then calls the browser's `end_call` RPC (`frontend/hooks/useAgentEndCall.ts`). The
@@ -528,12 +528,12 @@ Call it once the customer says goodbye (bye, আল্লাহ হাফেজ,
     once every ElevenLabs key is spent.
 - **ElevenLabs through OpenRouter**: the dashboard's voice provider "ElevenLabs via OpenRouter"
   (env default: `ELEVENLABS_PROVIDER=openrouter`). Same voice, paid with the OpenRouter key
-  (`app/agent/openrouter_audio.py`).
+  (`reapp/agent/openrouter_audio.py`).
   - The voice model is picked in the dashboard (the env default is
     `ELEVENLABS_OPENROUTER_TTS_MODEL`, `elevenlabs/eleven-v4-turbo`). Transcription uses
     `ELEVENLABS_OPENROUTER_STT_MODEL` (`elevenlabs/scribe-v2`).
   - The dashboard's Voice card previews any provider/model/voice in English and Bangla
-    (`app/services/voice_preview.py`). Each preview spends that provider's credits.
+    (`reapp/services/voice_preview.py`). Each preview spends that provider's credits.
   - OpenRouter has no realtime Scribe: each turn is uploaded once the VAD hears the caller stop,
     so no interim transcripts. One English sentence took ~2.7 s to transcribe and ~1.9 s to
     synthesize in a live test. Each transcription is capped at 8 s, with one retry.

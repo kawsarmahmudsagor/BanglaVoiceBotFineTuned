@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.services.taka import format_taka
+from reapp.services.taka import format_taka
 
 
 @pytest.mark.parametrize(

@@ -5,11 +5,11 @@ import pytest
 from jose import jwt
 from sqlalchemy import text
 
-from app.config import get_settings
-from app.db.session import SessionLocal
-from app.models.call_schedule import CallStatus
-from app.repositories import call_schedule_repo, client_repo
-from app.services.voice_ticket import issue_ticket
+from reapp.config import get_settings
+from reapp.db.session import SessionLocal
+from reapp.models.call_schedule import CallStatus
+from reapp.repositories import call_schedule_repo, client_repo
+from reapp.services.voice_ticket import issue_ticket
 
 TEST_EMAIL = "pytest.voice.ticket@example.invalid"
 

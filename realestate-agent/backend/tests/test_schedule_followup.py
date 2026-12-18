@@ -2,10 +2,10 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from app.agent.tools.errors import ToolFailure
+from reapp.agent.tools.errors import ToolFailure
 
-from app.agent.tools.schedule_followup import schedule_followup
-from app.agent.userdata import Channel, SessionUserdata
+from reapp.agent.tools.schedule_followup import schedule_followup
+from reapp.agent.userdata import Channel, SessionUserdata
 
 
 def test_past_followup_rejected():

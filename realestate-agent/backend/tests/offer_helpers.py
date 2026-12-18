@@ -4,8 +4,8 @@ touched."""
 
 from sqlalchemy import text
 
-from app.db.session import SessionLocal
-from app.repositories import property_repo
+from reapp.db.session import SessionLocal
+from reapp.repositories import property_repo
 
 PREFIX = "PYTEST-OFFERS"
 # A made-up area no real listing is in, so location filters see only these.

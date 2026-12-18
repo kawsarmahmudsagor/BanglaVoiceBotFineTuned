@@ -4,12 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.agent.tools.errors import ToolFailure
-from app.agent.tools.search_apartments import search_apartments
-from app.agent.tools.search_offers import search_offers
-from app.agent.userdata import Channel, SessionUserdata
-from app.db.session import SessionLocal
-from app.repositories import offer_repo
+from reapp.agent.tools.errors import ToolFailure
+from reapp.agent.tools.search_apartments import search_apartments
+from reapp.agent.tools.search_offers import search_offers
+from reapp.agent.userdata import Channel, SessionUserdata
+from reapp.db.session import SessionLocal
+from reapp.repositories import offer_repo
 from offer_helpers import AREA, PREFIX, cleanup, make_property
 
 

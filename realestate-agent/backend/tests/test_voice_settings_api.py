@@ -2,11 +2,11 @@ import httpx
 import pytest
 from sqlalchemy import text
 
-from app.api.deps import get_voice_internal
-from app.db.session import SessionLocal
-from app.main import app
-from app.repositories import agent_config_repo
-from app.services.voice_internal import VoiceBusy, VoiceError, VoiceInternal, VoiceUnavailable
+from reapp.api.deps import get_voice_internal
+from reapp.db.session import SessionLocal
+from reapp.main import app
+from reapp.repositories import agent_config_repo
+from reapp.services.voice_internal import VoiceBusy, VoiceError, VoiceInternal, VoiceUnavailable
 
 _VOICE_COLUMNS = ("stt_model", "tts_model", "tts_ref", "tts_fast", "tts_nfe_step", "tts_sh_voices", "llm_model")
 
@@ -246,7 +246,7 @@ def test_voice_internal_409_and_connect_errors():
 
 
 def test_the_app_reuses_one_voice_client_and_closes_it():
-    from app.services.voice_internal import close_shared_voice_internal
+    from reapp.services.voice_internal import close_shared_voice_internal
 
     close_shared_voice_internal()
     first = get_voice_internal()
@@ -263,7 +263,7 @@ def test_the_app_reuses_one_voice_client_and_closes_it():
 def test_app_shutdown_closes_the_shared_voice_client():
     from fastapi.testclient import TestClient
 
-    from app.services.voice_internal import close_shared_voice_internal
+    from reapp.services.voice_internal import close_shared_voice_internal
 
     close_shared_voice_internal()
     client = get_voice_internal()

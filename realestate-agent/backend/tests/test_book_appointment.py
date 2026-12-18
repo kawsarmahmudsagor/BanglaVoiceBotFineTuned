@@ -6,17 +6,17 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-from app.agent.tools.errors import ToolFailure
+from reapp.agent.tools.errors import ToolFailure
 from reserved_phone import delete_clients, unused_test_phone
 from sqlalchemy import text
 
-from app.agent.booking import BookingNotReady
-from app.agent.tools.book_appointment import book_appointment
-from app.agent.tools.booking_form import update_booking_form
-from app.agent.userdata import BookingState, Channel, SessionUserdata
-from app.db.session import SessionLocal
-from app.repositories import client_repo
-from app.services.phone_numbers import normalize_bd_mobile
+from reapp.agent.booking import BookingNotReady
+from reapp.agent.tools.book_appointment import book_appointment
+from reapp.agent.tools.booking_form import update_booking_form
+from reapp.agent.userdata import BookingState, Channel, SessionUserdata
+from reapp.db.session import SessionLocal
+from reapp.repositories import client_repo
+from reapp.services.phone_numbers import normalize_bd_mobile
 
 _created: list = []
 

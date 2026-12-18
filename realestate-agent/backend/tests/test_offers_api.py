@@ -5,8 +5,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.db.session import SessionLocal
-from app.repositories import offer_repo
+from reapp.db.session import SessionLocal
+from reapp.repositories import offer_repo
 from offer_helpers import PREFIX, cleanup, make_property, offer_payload, set_property
 
 

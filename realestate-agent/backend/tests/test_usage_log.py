@@ -1,7 +1,7 @@
 import logging
 from types import SimpleNamespace
 
-from app.agent.usage_log import UsageLogger
+from reapp.agent.usage_log import UsageLogger
 
 
 def _llm(inp, out, cached=0):

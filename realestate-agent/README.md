@@ -46,11 +46,11 @@ Backend:
 ```bash
 cd backend
 uv sync
-uv run python -m app.scripts.hash_password "yourpassword"   # paste into .env as ADMIN_PASSWORD_HASH
+uv run python -m reapp.scripts.hash_password "yourpassword"   # paste into .env as ADMIN_PASSWORD_HASH
 uv run alembic upgrade head
-uv run python -m app.data.seed_all      # dummy properties/clients + 2 near-future test calls
-uv run uvicorn app.main:app --reload --port 8010   # terminal 1
-uv run python -m app.scheduler.worker   # terminal 2
+uv run python -m reapp.data.seed_all      # dummy properties/clients + 2 near-future test calls
+uv run uvicorn reapp.main:app --reload --port 8010   # terminal 1
+uv run python -m reapp.scheduler.worker   # terminal 2
 ```
 
 Frontend:
@@ -95,5 +95,5 @@ The compose file holds local infrastructure only (Postgres and Chroma).
 ## Known open items
 
 - The Excel import (`POST /api/import/clients`) expects columns matching the `clients` table
-  (see `backend/app/data/seed_sample.xlsx` for the exact layout) — adjust
+  (see `backend/reapp/data/seed_sample.xlsx` for the exact layout) — adjust
   `excel_import_service.py` if your real export looks different.

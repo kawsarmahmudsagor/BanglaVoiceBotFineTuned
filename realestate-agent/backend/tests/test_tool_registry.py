@@ -6,12 +6,12 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.agent.tools.registry import ToolFailure, ToolSpec, run_tool, tools_for
-from app.agent.tools.search_apartments import listing_card
-from app.agent.userdata import Channel, SessionUserdata
-from app.db.session import SessionLocal
-from app.repositories import property_repo
-from app.services import agent_config_service
+from reapp.agent.tools.registry import ToolFailure, ToolSpec, run_tool, tools_for
+from reapp.agent.tools.search_apartments import listing_card
+from reapp.agent.userdata import Channel, SessionUserdata
+from reapp.db.session import SessionLocal
+from reapp.repositories import property_repo
+from reapp.services import agent_config_service
 
 _BENGALI = re.compile(r"[ঀ-৿]")
 _BASE = {"search_apartments", "search_offers", "update_booking_form", "book_appointment", "end_call"}
@@ -82,7 +82,7 @@ def test_schemas_are_openai_functions(channel):
 
 
 def _tool_function(name: str):
-    from app.agent.tools import (
+    from reapp.agent.tools import (
         book_appointment, booking_form, confirm_interest, end_call, reschedule_viewing,
         schedule_followup, search_apartments, search_knowledge_base, search_offers,
     )
@@ -174,7 +174,7 @@ def test_end_call_emits():
 
 
 def test_knowledge_base_search_uses_the_session_config(monkeypatch):
-    from app.agent.tools import search_knowledge_base as kb
+    from reapp.agent.tools import search_knowledge_base as kb
 
     seen = []
     monkeypatch.setattr(kb, "search_text", lambda query, config: seen.append((query, config)) or "answer")

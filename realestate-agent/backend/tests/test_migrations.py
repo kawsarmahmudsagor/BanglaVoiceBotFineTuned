@@ -10,7 +10,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
-from app.config import get_settings
+from reapp.config import get_settings
 
 _BACKEND = Path(__file__).resolve().parent.parent
 _REVISION = "c7a4e9b2d6f1"

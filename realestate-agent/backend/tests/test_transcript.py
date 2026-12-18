@@ -7,13 +7,13 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import text
 
-from app.agent import transcript
-from app.agent.transcript import TOOL_OUTPUT_MAX_CHARS, TranscriptRecorder
-from app.agent.userdata import Channel, SessionUserdata
-from app.db.session import SessionLocal
-from app.models.conversation import Conversation
-from app.repositories import client_repo, conversation_repo
-from app.scheduler import jobs
+from reapp.agent import transcript
+from reapp.agent.transcript import TOOL_OUTPUT_MAX_CHARS, TranscriptRecorder
+from reapp.agent.userdata import Channel, SessionUserdata
+from reapp.db.session import SessionLocal
+from reapp.models.conversation import Conversation
+from reapp.repositories import client_repo, conversation_repo
+from reapp.scheduler import jobs
 
 ROOM_PREFIX = "pytest-transcript-"
 TEST_EMAIL = "pytest.transcript@example.invalid"

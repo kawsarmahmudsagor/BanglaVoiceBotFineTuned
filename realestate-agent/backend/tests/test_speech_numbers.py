@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from app.agent.speech_numbers import (
+from reapp.agent.speech_numbers import (
     numbers_to_bangla_words,
     numbers_to_words,
     speak_numbers_as_words,
@@ -108,7 +108,7 @@ def test_phone_numbers_in_bangla_are_said_in_english(text, expected):
 
 def test_default_agency_phone_is_said_as_a_phone_number():
     # The prompt tells the agent to repeat this number as given.
-    from app.config import get_settings
+    from reapp.config import get_settings
 
     phone = get_settings().agency_phone
     bangla = phone.translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))

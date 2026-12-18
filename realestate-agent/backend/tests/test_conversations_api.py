@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import text
 
-from app.db.session import SessionLocal
-from app.repositories import client_repo, conversation_repo
+from reapp.db.session import SessionLocal
+from reapp.repositories import client_repo, conversation_repo
 
 ROOM_PREFIX = "pytest-conv-api-"
 TEST_EMAIL = "pytest.conversations@example.invalid"

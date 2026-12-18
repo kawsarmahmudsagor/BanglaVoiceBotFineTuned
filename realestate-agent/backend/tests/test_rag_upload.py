@@ -6,11 +6,11 @@ import uuid
 import pytest
 from sqlalchemy import text, update
 
-from app.config import get_settings
-from app.db.session import SessionLocal
-from app.models.rag import EmbeddingJob
-from app.rag import jobs as rag_jobs
-from app.rag.config import MAX_UPLOAD_BYTES
+from reapp.config import get_settings
+from reapp.db.session import SessionLocal
+from reapp.models.rag import EmbeddingJob
+from reapp.rag import jobs as rag_jobs
+from reapp.rag.config import MAX_UPLOAD_BYTES
 
 PREFIX = "pytest-kb-upload-"
 FAQ_MD = b"""# Fees

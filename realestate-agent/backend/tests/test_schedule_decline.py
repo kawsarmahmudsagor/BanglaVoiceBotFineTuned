@@ -5,11 +5,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app.api.deps import get_current_admin
-from app.db.session import SessionLocal
-from app.main import app
-from app.models.call_schedule import CallStatus
-from app.repositories import call_schedule_repo, client_repo
+from reapp.api.deps import get_current_admin
+from reapp.db.session import SessionLocal
+from reapp.main import app
+from reapp.models.call_schedule import CallStatus
+from reapp.repositories import call_schedule_repo, client_repo
 
 TEST_EMAIL = "pytest.decline@example.invalid"
 

@@ -3,10 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.agent.tools.search_apartments import search_apartments
-from app.agent.userdata import Channel, SessionUserdata
-from app.db.session import SessionLocal
-from app.repositories import property_repo
+from reapp.agent.tools.search_apartments import search_apartments
+from reapp.agent.userdata import Channel, SessionUserdata
+from reapp.db.session import SessionLocal
+from reapp.repositories import property_repo
 
 
 def _ctx() -> SimpleNamespace:

@@ -1,13 +1,13 @@
 import pytest
 from sqlalchemy import select, text
 
-from app.agent.tools.errors import ToolFailure
-from app.agent.tools.search_apartments import _parse_property_type, search_apartments
-from app.agent.userdata import Channel, SessionUserdata
-from app.data import seed_properties
-from app.db.session import SessionLocal
-from app.models.property import Property, PropertyType
-from app.repositories import property_repo
+from reapp.agent.tools.errors import ToolFailure
+from reapp.agent.tools.search_apartments import _parse_property_type, search_apartments
+from reapp.agent.userdata import Channel, SessionUserdata
+from reapp.data import seed_properties
+from reapp.db.session import SessionLocal
+from reapp.models.property import Property, PropertyType
+from reapp.repositories import property_repo
 
 TITLE_PREFIX = "PYTEST-TYPES"
 

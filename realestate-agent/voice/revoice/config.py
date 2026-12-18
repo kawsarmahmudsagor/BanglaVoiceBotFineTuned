@@ -4,7 +4,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.config import get_settings
+from reapp.config import get_settings
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ Each case has a stable ID so it can later be turned into an automated eval
 - Run each case in a **fresh session** unless the case says "continue". Context carries over otherwise.
 - Do every section in **chat** first (it's quicker to read), then repeat the ★-marked cases by **voice**.
 - Mark each case ✅ pass / ⚠️ partial / ❌ fail, and paste the bot's reply into *Notes* on a ⚠️/❌.
-- "Expected results" come from the seed data (`backend/app/data/seed_properties.py`). If you've
+- "Expected results" come from the seed data (`backend/reapp/data/seed_properties.py`). If you've
   imported or edited listings, re-check them.
 
 **Where to verify side-effects**

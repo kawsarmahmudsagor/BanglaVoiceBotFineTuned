@@ -4,19 +4,19 @@ in-memory Chroma and a fake embedding model (`rag_fakes`)."""
 import pytest
 from sqlalchemy import select, text, update
 
-from app.agent.tools.search_knowledge_base import NOTHING_FOUND, search_text
-from app.db.session import SessionLocal
-from app.models.rag import (
+from reapp.agent.tools.search_knowledge_base import NOTHING_FOUND, search_text
+from reapp.db.session import SessionLocal
+from reapp.models.rag import (
     EmbeddingJob,
     EmbeddingJobStatus,
     EmbeddingJobType,
     RagSource,
     RagSourceStatus,
 )
-from app.rag import jobs as rag_jobs
-from app.rag.config import collection_for
-from app.repositories import agent_config_repo
-from app.services import agent_config_service, rag_service
+from reapp.rag import jobs as rag_jobs
+from reapp.rag.config import collection_for
+from reapp.repositories import agent_config_repo
+from reapp.services import agent_config_service, rag_service
 
 PREFIX = "pytest-kb-"
 # Claimed before any real job that happens to be waiting in the dev database.

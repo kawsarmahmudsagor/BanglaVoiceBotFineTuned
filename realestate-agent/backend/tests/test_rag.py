@@ -12,18 +12,18 @@ import pytest
 from llama_index.core.utils import get_tokenizer
 from openpyxl import Workbook
 
-from app.agent.persona import build_system_prompt
-from app.agent.tools.search_knowledge_base import TOOL_NAME
-from app.agent.userdata import Channel, SessionUserdata
-from app.models.agent_config import DEFAULT_EMBEDDING_MODEL
-from app.rag import index as rag_index
-from app.rag.config import RAG_SOURCE_ID_KEY, collection_for
-from app.rag.crawler import CrawlConfig, normalize_url
-from app.rag.ingestion import EmbedTarget, ingest_file, ingest_text, read_qa_json, read_qa_spreadsheet
-from app.rag.net import UnsafeURLError, assert_url_allowed, is_blocked_address
-from app.rag.retrieval import retrieve_scored
-from app.rag.sanitize import parse_html, wrap_untrusted_context
-from app.services import agent_config_service
+from reapp.agent.persona import build_system_prompt
+from reapp.agent.tools.search_knowledge_base import TOOL_NAME
+from reapp.agent.userdata import Channel, SessionUserdata
+from reapp.models.agent_config import DEFAULT_EMBEDDING_MODEL
+from reapp.rag import index as rag_index
+from reapp.rag.config import RAG_SOURCE_ID_KEY, collection_for
+from reapp.rag.crawler import CrawlConfig, normalize_url
+from reapp.rag.ingestion import EmbedTarget, ingest_file, ingest_text, read_qa_json, read_qa_spreadsheet
+from reapp.rag.net import UnsafeURLError, assert_url_allowed, is_blocked_address
+from reapp.rag.retrieval import retrieve_scored
+from reapp.rag.sanitize import parse_html, wrap_untrusted_context
+from reapp.services import agent_config_service
 
 MODEL = DEFAULT_EMBEDDING_MODEL
 

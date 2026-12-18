@@ -3,10 +3,10 @@ import uuid
 import pytest
 from sqlalchemy import text
 
-from app.api.routes_public import MAX_PUBLIC_LISTINGS
-from app.db.session import SessionLocal
-from app.repositories import agent_config_repo, offer_repo, property_repo
-from app.services import agent_config_service
+from reapp.api.routes_public import MAX_PUBLIC_LISTINGS
+from reapp.db.session import SessionLocal
+from reapp.repositories import agent_config_repo, offer_repo, property_repo
+from reapp.services import agent_config_service
 
 _HIDDEN_FIELDS = {"address_line", "is_active", "created_at", "updated_at"}
 

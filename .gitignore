@@ -16,8 +16,8 @@ mlruns/
 !frontend/src/**
 
 # RealEstateAgent copy: backend source packages named data/ and models/
-!realestate-agent/backend/app/data/
-!realestate-agent/backend/app/models/
+!realestate-agent/backend/reapp/data/
+!realestate-agent/backend/reapp/models/
 var/
 
 .upstream/

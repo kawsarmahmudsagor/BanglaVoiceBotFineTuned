@@ -1,7 +1,7 @@
 import pytest
 
-from app.data import localities
-from app.data.seed_properties import ALL_PROPERTIES
+from reapp.data import localities
+from reapp.data.seed_properties import ALL_PROPERTIES
 
 
 @pytest.mark.parametrize(

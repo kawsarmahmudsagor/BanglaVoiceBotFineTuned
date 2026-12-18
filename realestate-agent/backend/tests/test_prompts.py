@@ -2,12 +2,12 @@ import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from app.agent.persona import build_system_prompt, knowledge_scope_text
-from app.agent.prompt_defaults import DEFAULT_IDENTITY_AND_RULES
-from app.agent.tools.registry import tools_for
-from app.agent.tools.search_knowledge_base import NOTHING_FOUND, UNAVAILABLE
-from app.agent.userdata import Channel, SessionUserdata, UpcomingViewing
-from app.services import agent_config_service
+from reapp.agent.persona import build_system_prompt, knowledge_scope_text
+from reapp.agent.prompt_defaults import DEFAULT_IDENTITY_AND_RULES
+from reapp.agent.tools.registry import tools_for
+from reapp.agent.tools.search_knowledge_base import NOTHING_FOUND, UNAVAILABLE
+from reapp.agent.userdata import Channel, SessionUserdata, UpcomingViewing
+from reapp.services import agent_config_service
 
 
 def _client():

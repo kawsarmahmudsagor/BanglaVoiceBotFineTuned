@@ -9,11 +9,11 @@ from fastapi.testclient import TestClient
 from reserved_phone import delete_clients, unused_test_phone
 from sqlalchemy import text
 
-from app.api.deps import get_current_admin
-from app.db.session import SessionLocal
-from app.main import app
-from app.repositories import client_repo, invite_repo
-from app.services.phone_numbers import normalize_bd_mobile
+from reapp.api.deps import get_current_admin
+from reapp.db.session import SessionLocal
+from reapp.main import app
+from reapp.repositories import client_repo, invite_repo
+from reapp.services.phone_numbers import normalize_bd_mobile
 
 _created: list = []
 

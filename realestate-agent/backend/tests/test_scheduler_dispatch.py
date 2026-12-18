@@ -5,11 +5,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import text
 
-from app.config import get_settings
-from app.db.session import SessionLocal
-from app.models.call_schedule import CallStatus
-from app.repositories import call_schedule_repo, client_repo
-from app.scheduler import jobs
+from reapp.config import get_settings
+from reapp.db.session import SessionLocal
+from reapp.models.call_schedule import CallStatus
+from reapp.repositories import call_schedule_repo, client_repo
+from reapp.scheduler import jobs
 
 TEST_EMAIL = "pytest.scheduler.dispatch@example.invalid"
 

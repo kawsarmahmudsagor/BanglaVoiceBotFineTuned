@@ -2,10 +2,10 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
-from app.agent.tools.errors import ToolFailure
+from reapp.agent.tools.errors import ToolFailure
 
-from app.agent.speech_numbers import numbers_to_bangla_words
-from app.agent.tools._datetime import (
+from reapp.agent.speech_numbers import numbers_to_bangla_words
+from reapp.agent.tools._datetime import (
     check_viewing_hours,
     parse_future_local,
     spoken_local_bn,

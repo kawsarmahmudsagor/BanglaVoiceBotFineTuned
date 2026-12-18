@@ -54,8 +54,8 @@ def test_verify_bad_uuid(secret):
 
 
 def test_backend_ticket_roundtrip():
-    from app.config import get_settings
-    from app.services.voice_ticket import issue_ticket
+    from reapp.config import get_settings
+    from reapp.services.voice_ticket import issue_ticket
 
     visitor = uuid.uuid4()
     token = issue_ticket("inbound", visitor_id=visitor)

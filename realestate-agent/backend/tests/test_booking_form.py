@@ -10,13 +10,13 @@ import pytest
 from reserved_phone import delete_clients, unused_test_phone
 from sqlalchemy import text
 
-from app.agent import booking
-from app.agent.booking import BookingNotReady
-from app.agent.tools.book_appointment import book_appointment
-from app.agent.tools.booking_form import update_booking_form
-from app.agent.tools.errors import ToolFailure
-from app.agent.userdata import BookingState, Channel, SessionUserdata
-from app.db.session import SessionLocal
+from reapp.agent import booking
+from reapp.agent.booking import BookingNotReady
+from reapp.agent.tools.book_appointment import book_appointment
+from reapp.agent.tools.booking_form import update_booking_form
+from reapp.agent.tools.errors import ToolFailure
+from reapp.agent.userdata import BookingState, Channel, SessionUserdata
+from reapp.db.session import SessionLocal
 
 _created: list = []
 
@@ -313,7 +313,7 @@ def test_tool_error_reminds_name_already_saved():
 
 
 def test_extract_customer_name():
-    from app.agent.booking import extract_customer_name
+    from reapp.agent.booking import extract_customer_name
 
     assert extract_customer_name("আমার নাম এমডি ইজাজুল হক") == "এমডি ইজাজুল হক"
     assert extract_customer_name("জি আমার নাম তানভীর আহমেদ, আমি উত্তরায় বাসা খুঁজছি") == "তানভীর আহমেদ"

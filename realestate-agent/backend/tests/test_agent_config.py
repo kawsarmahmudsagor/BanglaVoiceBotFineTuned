@@ -2,18 +2,18 @@ import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import text
 
-from app.agent.persona import build_system_prompt, knowledge_scope_text
-from app.agent.prompt_defaults import (
+from reapp.agent.persona import build_system_prompt, knowledge_scope_text
+from reapp.agent.prompt_defaults import (
     DEFAULT_GREETING_INBOUND,
     DEFAULT_IDENTITY_AND_RULES,
 )
-from app.agent.userdata import Channel, SessionUserdata
-from app.config import get_settings
-from app.db.session import SessionLocal
-from app.repositories import agent_config_repo
-from app.services import agent_config_service
-from app.services.agent_config_service import render_template
-from app.services.secrets import decrypt_secret
+from reapp.agent.userdata import Channel, SessionUserdata
+from reapp.config import get_settings
+from reapp.db.session import SessionLocal
+from reapp.repositories import agent_config_repo
+from reapp.services import agent_config_service
+from reapp.services.agent_config_service import render_template
+from reapp.services.secrets import decrypt_secret
 
 _COLUMNS = [
     "assistant_name", "agency_name", "agency_phone", "agency_address", "prompt_identity_rules",

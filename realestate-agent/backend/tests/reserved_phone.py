@@ -7,9 +7,9 @@ import random
 
 from sqlalchemy import text
 
-from app.db.session import SessionLocal
-from app.repositories import client_repo
-from app.services.phone_numbers import normalize_bd_mobile
+from reapp.db.session import SessionLocal
+from reapp.repositories import client_repo
+from reapp.services.phone_numbers import normalize_bd_mobile
 
 # 0139999xxxx: a valid Grameenphone-shaped mobile range kept for tests.
 TEST_PHONE_PREFIX = "0139999"
