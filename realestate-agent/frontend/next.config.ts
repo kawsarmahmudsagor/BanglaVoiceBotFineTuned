@@ -13,6 +13,11 @@ function localIPv4Addresses(): string[] {
 // tunnel to port 3000 serves both the UI and the API.
 const FASTAPI_INTERNAL_URL = process.env.FASTAPI_INTERNAL_URL || 'http://localhost:8010';
 
+// The voice service (realestate-agent/voice). The browser opens its call WebSocket on this app's own
+// origin at /voice/ws; the dev server passes the upgrade through, production goes through the VM's
+// reverse proxy.
+const VOICE_URL = process.env.VOICE_URL || 'http://localhost:8030';
+
 const nextConfig: NextConfig = {
   // Enables the minimal standalone server output used by frontend/Dockerfile.
   output: 'standalone',
@@ -41,7 +46,10 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    return [{ source: '/backend/:path*', destination: `${FASTAPI_INTERNAL_URL}/:path*` }];
+    return [
+      { source: '/backend/:path*', destination: `${FASTAPI_INTERNAL_URL}/:path*` },
+      { source: '/voice/:path*', destination: `${VOICE_URL}/:path*` },
+    ];
   },
 };
 
