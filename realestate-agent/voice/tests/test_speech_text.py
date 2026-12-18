@@ -1,0 +1,114 @@
+import re
+
+import pytest
+
+from revoice.speech_text import to_speech
+
+_SPOKEN_017 = "zero one seven one two three four five six seven eight"
+_IN_BENGALI = {
+    "zero": "জিরো", "one": "ওয়ান", "two": "টু", "three": "থ্রি", "four": "ফোর",
+    "five": "ফাইভ", "six": "সিক্স", "seven": "সেভেন", "eight": "এইট", "nine": "নাইন",
+    "twelve": "টুয়েলভ", "double": "ডাবল", "triple": "ট্রিপল",
+}  # fmt: skip
+
+
+def _bn(text: str) -> str:
+    return re.sub(r"[a-z]+", lambda m: _IN_BENGALI.get(m.group(), m.group()), text)
+
+
+def test_phone_digits():
+    out = to_speech("01711234567")
+    assert not re.search(r"[0-9০-৯]", out)
+    assert out == _bn("zero one seven double one two three four five six seven")
+
+
+def test_lakh_amount():
+    assert to_speech("২৫ লাখ টাকা") == "পঁচিশ লাখ টাকা"
+
+
+def test_crore_amount():
+    assert to_speech("১ কোটি ৮৩ লাখ টাকা") == "এক কোটি তিরাশি লাখ টাকা"
+
+
+def test_rent_thousands():
+    assert to_speech("২৫,০০০ টাকা") == "পঁচিশ হাজার টাকা"
+
+
+def test_plain_text_unchanged():
+    assert to_speech("আপনি কেমন আছেন?") == "আপনি কেমন আছেন?"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("দাম ২৫ লাখ টাকা", "দাম পঁচিশ লাখ টাকা"),
+        ("৳২৫ লাখ", "পঁচিশ লাখ টাকা"),
+        ("ভাড়া ৳25,000", "ভাড়া পঁচিশ হাজার টাকা"),
+        ("ভাড়া ২২,০০০ টাকা, ১২০০ বর্গফুট", "ভাড়া বাইশ হাজার টাকা, এক হাজার দুইশো বর্গফুট"),
+        ("৫০০ বর্গফুট", "পাঁচশো বর্গফুট"),
+        ("১০০ টাকা", "একশো টাকা"),
+        ("৯০০", "নয়শো"),
+        ("৫ম তলা", "পঞ্চম তলা"),
+        ("২য় তলা", "দ্বিতীয় তলা"),
+        ("১০মিনিট", "দশমিনিট"),
+        ("১০% ছাড়", "দশ পার্সেন্ট ছাড়"),
+        ("10% discount", "দশ পার্সেন্ট discount"),
+        ("৫٪ ছাড়", "পাঁচ পার্সেন্ট ছাড়"),
+    ],
+)
+def test_bangla_numbers(text, expected):
+    assert to_speech(text) == expected
+
+
+def test_lakh_from_a_hundred_up_is_crore():
+    assert to_speech("১০৬ লাখ টাকা") == to_speech("১ কোটি ৬ লাখ টাকা")
+    assert to_speech("১৮৩ লাখ") == to_speech("১ কোটি ৮৩ লাখ")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("নম্বর ০১৭০০০০০০০০, ঠিক আছে?", "নম্বর zero one seven triple zero triple zero double zero, ঠিক আছে?"),
+        ("কল করুন ০১৭০১০০১৩৯৮", "কল করুন zero one seven zero one double zero one three nine eight"),
+        ("নম্বর ০১৭১২-৩৪৫৬৭৮।", f"নম্বর {_SPOKEN_017}।"),
+        ("নম্বর ০১৭১২ ৩৪৫৬৭৮।", f"নম্বর {_SPOKEN_017}।"),
+        ("নম্বর ০১৭ ১২৩৪ ৫৬৭৮।", f"নম্বর {_SPOKEN_017}।"),
+        ("নম্বর 01712-345678।", f"নম্বর {_SPOKEN_017}।"),
+        ("নম্বর ৮৮০১৭১২৩৪৫৬৭৮।", f"নম্বর {_SPOKEN_017}।"),
+        ("নম্বর ৮৮০ ১৭১২-৩৪৫৬৭৮।", f"নম্বর {_SPOKEN_017}।"),
+        ("নম্বর ১৭১২৩৪৫৬৭৮।", "নম্বর one seven one two three four five six seven eight।"),
+        ("নম্বর ০১৭১২৩৪৫৬৭৮ ২৫ লাখ", f"নম্বর {_SPOKEN_017} পঁচিশ লাখ"),
+    ],
+)
+def test_phone_numbers_in_bangla(text, expected):
+    assert to_speech(text) == _bn(expected)
+
+
+_ADDRESS_SPOKEN = "House টুয়েলভ, Road সেভেন, Gulshan ওয়ান, Dhaka ওয়ান টু ওয়ান টু"
+
+
+def test_english_address_said_in_english():
+    text = "আমাদের হেড অফিস House 12, Road 7, Gulshan 1, Dhaka 1212-এ এসে কথা বলতে পারেন।"
+    assert to_speech(text) == f"আমাদের হেড অফিস {_ADDRESS_SPOKEN}-এ এসে কথা বলতে পারেন।"
+
+
+def test_numbers_after_a_capitalised_word_need_the_word_right_before():
+    assert to_speech("Gulshan-এ ৩টি ফ্ল্যাট") == "Gulshan-এ তিনটি ফ্ল্যাট"
+    assert to_speech("Horizon 01711234567") == _bn(
+        "Horizon zero one seven double one two three four five six seven"
+    )
+    assert to_speech("Banani 25,000 টাকা") == "Banani পঁচিশ হাজার টাকা"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("কোন এলাকায় খুঁজছেন?", "কোন্ এলাকায় খুঁজছেন?"),
+        ("কোন?", "কোন্?"),
+        ("কোনো সমস্যা নেই", "কোনো সমস্যা নেই"),
+        ("যেকোন সময়", "যেকোন সময়"),
+        ("কোনটা পছন্দ?", "কোনটা পছন্দ?"),
+    ],
+)
+def test_respellings(text, expected):
+    assert to_speech(text) == expected

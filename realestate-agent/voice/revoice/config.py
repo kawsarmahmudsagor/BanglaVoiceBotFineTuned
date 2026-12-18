@@ -1,0 +1,32 @@
+"""Voice service settings: DB/JWT come from the backend's settings, the rest from VOICE_* env vars."""
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from app.config import get_settings
+
+
+@dataclass(frozen=True)
+class VoiceConfig:
+    internal_token: str
+    jwt_secret: str
+    port: int = 8030
+    slots: int = 3
+    logs_dir: Path = Path("logs")
+    heartbeat_s: float = 30
+    drain_timeout_s: float = 300
+
+    @classmethod
+    def load(cls) -> "VoiceConfig":
+        settings = get_settings()
+        env = os.environ
+        return cls(
+            internal_token=settings.internal_token,
+            jwt_secret=settings.jwt_secret,
+            port=int(env.get("VOICE_PORT", cls.port)),
+            slots=int(env.get("VOICE_SLOTS", cls.slots)),
+            logs_dir=Path(env.get("VOICE_LOGS_DIR", cls.logs_dir)),
+            heartbeat_s=float(env.get("VOICE_HEARTBEAT_S", cls.heartbeat_s)),
+            drain_timeout_s=float(env.get("VOICE_DRAIN_TIMEOUT_S", cls.drain_timeout_s)),
+        )
