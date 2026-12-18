@@ -1,0 +1,329 @@
+import threading
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from reapp.agent.booking import ALREADY_BOOKED
+from reapp.repositories import booking_repo
+from reapp.services import agent_config_service
+
+from dbdata import (booking_count, client_row, conversation_row, delete_rows, first_property, make_lead,
+                    message_rows, schedule_row, unused_test_phone)
+from fakes import FakeCallSession
+from revoice import call as call_module
+from revoice.app import CloseCall
+from revoice.auth import Ticket
+from revoice.call import BAD_CALL_TEXT, CallController
+from revoice.persist import MetricsDispatcher
+from revoice.slots import Slot
+from revoice.tools import RealEstateTools
+
+_conversations: list = []
+_clients: list = []
+_calls: list = []
+
+
+@pytest.fixture(autouse=True)
+def _cleanup():
+    yield
+    for c in _calls:
+        c.end("test_cleanup")
+    for c in _calls:
+        if c.userdata is not None:
+            _conversations.append(c.userdata.conversation_id)
+            _clients.append(c.userdata.client_id)
+    delete_rows(_conversations, _clients)
+    _conversations.clear()
+    _clients.clear()
+    _calls.clear()
+
+
+class Call:
+    def __init__(self, channel="inbound", call_schedule_id=None, **kwargs) -> None:
+        self.session = FakeCallSession()
+        self.emitted: list = []
+        self.session.attach(self.emitted.append, self.emitted.append)   # as app.py does before the controller
+        self.metrics = MetricsDispatcher()
+        ticket = Ticket(channel=channel, visitor_id=uuid.uuid4() if channel == "inbound" else None,
+                        call_schedule_id=call_schedule_id)
+        self.controller = CallController(Slot(id=0, session=self.session, version=1, state="in_call"), ticket,
+                                         self.emitted.append, metrics=self.metrics, **kwargs)
+        _calls.append(self.controller)
+
+    def start_call(self) -> dict:
+        return next(c for c in self.session.commands if c["type"] == "start_call")
+
+    def events(self, kind: str) -> list[dict]:
+        return [e for e in self.emitted if isinstance(e, dict) and e.get("type") == kind]
+
+    def closes(self) -> list:
+        return [e for e in self.emitted if isinstance(e, CloseCall)]
+
+
+def wait_for(cond, timeout=3.0) -> bool:
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return cond()
+
+
+def future_time() -> str:
+    day = datetime.now(timezone.utc) + timedelta(days=3)
+    return day.strftime("%Y-%m-%dT11:00:00")
+
+
+def lead_call(name="রহিম") -> Call:
+    client_id, entry_id = make_lead(name)
+    _clients.append(client_id)
+    return Call("coldcall", entry_id)
+
+
+def form_in_review(c: Call) -> str:
+    """Fills the inbound call's booking form by voice up to the read-back; returns the form_id."""
+    tools = c.session.shop
+    c.controller.userdata.shown_listings[1] = first_property()
+    result = tools.call("update_booking_form", {"listing_number": 1, "proposed_datetime": future_time(),
+                                                "full_name": "করিম", "phone": unused_test_phone()})
+    assert "result" in result, result
+    pending = c.controller.userdata.pending_booking
+    assert pending.state.value == "review"
+    return pending.form_id
+
+
+def test_inbound_start_uses_clip_with_text_fallback():
+    c = Call()
+    c.controller.start()
+    cmd = c.start_call()
+    config = agent_config_service.load()
+    assert cmd["greeting_mode"] == "clip"
+    assert config.agency_name in cmd["greeting_text"] and config.assistant_name in cmd["greeting_text"]
+    assert conversation_row(c.controller.userdata.conversation_id).channel == "inbound_chat"
+
+
+def test_coldcall_start_synthesizes_personal_greeting():
+    c = lead_call("রহিম")
+    c.controller.start()
+    cmd = c.start_call()
+    assert cmd["greeting_mode"] == "text" and "রহিম" in cmd["greeting_text"]
+    entry = schedule_row(c.controller.ticket.call_schedule_id)
+    assert entry.answered_at is not None and entry.status == "in_progress"
+
+
+def test_prompt_set_on_session():
+    c = lead_call("রহিম")
+    c.controller.start()
+    assert "রহিম" in c.session.system_prompt and "cold call" in c.session.system_prompt
+    assert isinstance(c.session.shop, RealEstateTools) and c.session.tools_enabled
+    names = {s["function"]["name"] for s in c.session.shop.schemas()}
+    assert {"confirm_interest", "schedule_followup", "end_call", "book_appointment"} <= names
+    assert "reschedule_viewing" not in names                   # no booked viewing
+    # Tool events reach the browser through the session's emit.
+    c.controller.userdata.emit({"type": "shortlist", "items": []})
+    assert c.events("shortlist") == [{"type": "shortlist", "items": []}]
+
+
+def test_inbound_prompt_has_no_lead_tools():
+    c = Call()
+    c.controller.start()
+    names = {s["function"]["name"] for s in c.session.shop.schemas()}
+    assert "confirm_interest" not in names and "search_apartments" in names
+
+
+def test_unknown_call_schedule_is_bad_call():
+    c = Call("coldcall", uuid.uuid4())
+    c.controller.start()
+    assert c.events("error") == [{"type": "error", "code": "bad_call", "message": BAD_CALL_TEXT}]
+    assert [(x.code, x.reason) for x in c.closes()] == [(4400, "bad_call")]
+    assert "start_call" not in c.session.types() and c.session.shop is None
+
+
+def test_outbound_ticket_without_schedule_is_bad_call():
+    c = Call("followup", None)
+    c.controller.start()
+    assert c.events("error")[0]["code"] == "bad_call"
+
+
+def test_session_commands_are_forwarded_and_others_refused():
+    c = Call()
+    c.controller.start()
+    for kind in ("start_listening", "stop_listening", "stop_speaking", "playback_started", "playback_cut"):
+        c.controller.on_command({"type": kind})
+    c.controller.on_command({"type": "send_text", "text": "হ্যালো"})
+    c.controller.on_command({"type": "ping"})
+    c.controller.on_command({"type": "hello"})
+    assert c.session.types()[-6:] == ["start_listening", "stop_listening", "stop_speaking", "playback_started",
+                                      "playback_cut", "send_text"]
+    assert c.events("error")[-1]["code"] == "bad_command"
+
+
+def test_commands_before_start_or_after_end_are_ignored():
+    c = Call()
+    c.controller.on_command({"type": "send_text", "text": "হ্যালো"})
+    c.controller.start()
+    c.controller.end("disconnect")
+    c.controller.on_command({"type": "send_text", "text": "হ্যালো"})
+    assert "send_text" not in c.session.types()
+
+
+def test_booking_form_submit_roundtrip():
+    c = Call()
+    c.controller.start()
+    c.controller.userdata.shown_listings[1] = first_property()
+    c.session.shop.call("update_booking_form", {"listing_number": 1, "proposed_datetime": future_time()})
+    form_id = c.controller.userdata.pending_booking.form_id
+    c.controller.on_command({"type": "booking_form_submit", "values": {"form_id": form_id, "full_name": "করিম",
+                                                                       "phone": "12345"}})
+    bad = c.events("booking_form_result")[-1]
+    assert bad["ok"] is False and set(bad["errors"]) == {"phone"}
+    c.controller.on_command({"type": "booking_form_submit", "values": {"form_id": form_id, "full_name": "করিম",
+                                                                       "phone": unused_test_phone()}})
+    assert c.events("booking_form_result")[-1] == {"type": "booking_form_result", "ok": True, "errors": {}}
+    assert c.events("booking_form")[-1]["form"]["state"] == "review"
+    c.controller.on_command({"type": "booking_form_submit", "values": {"form_id": "stale"}})
+    assert c.events("booking_form_result")[-1]["ok"] is False
+
+
+def test_booking_form_confirm_books_and_edit_reopens():
+    c = Call()
+    c.controller.start()
+    form_id = form_in_review(c)
+    c.controller.on_command({"type": "booking_form_edit", "values": {"form_id": form_id}})
+    assert c.events("booking_form_result")[-1]["ok"] is True
+    assert c.controller.userdata.pending_booking.state.value == "collecting"
+    c.controller.on_command({"type": "booking_form_confirm", "values": {"form_id": form_id}})
+    assert c.events("booking_form_result")[-1]["ok"] is False          # not in review any more
+    c.session.shop.call("update_booking_form", {"full_name": "করিম"})  # complete again -> review
+    c.controller.on_command({"type": "booking_form_confirm", "values": {"form_id": form_id}})
+    assert c.events("booking_form_result")[-1] == {"type": "booking_form_result", "ok": True, "errors": {}}
+    assert c.controller.userdata.pending_booking.state.value == "booked"
+    assert booking_count(c.controller.userdata.client_id) == 1
+    c.controller.end("disconnect")
+    rows = message_rows(c.controller.userdata.conversation_id)
+    assert ("tool", "book_appointment") in [(r[1], r[3]) for r in rows]
+
+
+def test_booking_form_submit_during_reply_books_once(monkeypatch):
+    """The LLM's book_appointment (on the session's turn thread, mid-reply) and the browser's submit and Confirm (on
+    the command worker) are serialized: one bookings row, and the form commands wait for the booking to finish."""
+    c = Call()
+    c.controller.start()
+    form_id = form_in_review(c)
+    inside, release = threading.Event(), threading.Event()
+    real_create = booking_repo.create
+
+    def slow_create(*args, **kwargs):
+        inside.set()
+        release.wait(5)
+        return real_create(*args, **kwargs)
+    monkeypatch.setattr(booking_repo, "create", slow_create)
+
+    reply = threading.Thread(target=lambda: c.session.shop.call("book_appointment", {}), name="turn")
+    reply.start()
+    assert inside.wait(3)
+    values = {"form_id": form_id, "full_name": "করিম", "phone": unused_test_phone()}
+    commands = threading.Thread(target=lambda: (
+        c.controller.on_command({"type": "booking_form_submit", "values": values}),
+        c.controller.on_command({"type": "booking_form_confirm", "values": {"form_id": form_id}})))
+    commands.start()
+    time.sleep(0.3)
+    assert c.events("booking_form_result") == []      # waiting for the booking lock
+    release.set()
+    reply.join(5)
+    commands.join(5)
+    results = c.events("booking_form_result")
+    assert [r["ok"] for r in results] == [False, False]
+    assert results[0]["errors"] == {"form": ALREADY_BOOKED}
+    assert booking_count(c.controller.userdata.client_id) == 1
+
+
+def test_end_is_idempotent_and_finalizes():
+    c = Call()
+    c.controller.start()
+    c.session.play({"type": "assistant_done", "text": "আসসালামু আলাইকুম!", "interrupted": False, "heard": None})
+    c.metrics({"turn_id": 1, "transcript": "মিরপুরে ফ্ল্যাট খুঁজছি", "reply": "কত বাজেট?", "heard": None})
+    c.session.play({"type": "assistant_done", "text": "কত বাজেট?", "interrupted": False, "heard": None})
+    c.controller.end("disconnect")
+    conversation_id = c.controller.userdata.conversation_id
+    first = conversation_row(conversation_id)
+    c.controller.end("timeout")
+    again = conversation_row(conversation_id)
+    assert [r[1:3] for r in message_rows(conversation_id)] == [
+        ("assistant", "আসসালামু আলাইকুম!"), ("user", "মিরপুরে ফ্ল্যাট খুঁজছি"), ("assistant", "কত বাজেট?")]
+    assert first.status == "ended" and first.ended_at is not None and first.message_count == 3
+    assert (again.ended_at, again.message_count) == (first.ended_at, 3)
+    assert c.session.types()[-3:] == ["stop_listening", "stop_speaking", "clear"]
+    assert c.session.shop is None and not c.session.tools_enabled
+    c.metrics({"turn_id": 2, "transcript": "late", "reply": "late"})   # the dispatcher no longer feeds this call
+    assert len(message_rows(conversation_id)) == 3
+
+
+def test_coldcall_end_marks_completed_and_saves_last_search():
+    c = lead_call()
+    c.controller.start()
+    c.controller.userdata.last_search = {"location": "Mirpur 12"}
+    c.controller.end("disconnect")
+    entry = schedule_row(c.controller.ticket.call_schedule_id)
+    assert entry.status == "completed" and entry.completed_at is not None
+    assert entry.outcome == "call ended (disconnect)"
+    assert client_row(c.controller.userdata.client_id).preferred_location == "Mirpur 12"
+
+
+def run_start_ended_midway(monkeypatch, c: Call, name: str) -> None:
+    """Runs c's start with call_module.<name> held until end("start_timeout") has run."""
+    gate = threading.Event()
+    real = getattr(call_module, name)
+
+    def held(*args, **kwargs):
+        gate.wait(5)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(call_module, name, held)
+    starter = threading.Thread(target=c.controller.start)
+    starter.start()
+    time.sleep(0.1)
+    c.controller.end("start_timeout")
+    gate.set()
+    starter.join(5)
+    assert not starter.is_alive()
+
+
+def test_start_ended_while_resolving_writes_nothing(monkeypatch):
+    c = lead_call()
+    run_start_ended_midway(monkeypatch, c, "resolve_call")
+    assert c.session.commands == [] and c.session.shop is None and c.session.system_prompt is None
+    assert c.controller.userdata is None
+    entry = schedule_row(c.controller.ticket.call_schedule_id)
+    assert entry.status == "dispatched" and entry.answered_at is None
+
+
+def test_late_start_after_end_does_not_touch_the_slot(monkeypatch):
+    c = lead_call()
+    run_start_ended_midway(monkeypatch, c, "mark_answered")
+    assert c.session.commands == [] and c.session.shop is None and c.session.system_prompt is None
+    assert conversation_row(c.controller.userdata.conversation_id).status == "ended"
+    assert schedule_row(c.controller.ticket.call_schedule_id).status == "completed"
+
+
+def test_end_call_closes_after_done():
+    c = Call()
+    c.controller.start()
+    c.session.play({"type": "assistant_done", "text": "আসসালামু আলাইকুম!", "interrupted": False, "heard": None})
+    assert c.session.shop.call("end_call", {"reason": "goodbye"}) == {"result": "কল শেষ করা হচ্ছে।"}
+    assert c.events("end_call") == [{"type": "end_call", "reason": "goodbye"}]
+    time.sleep(0.2)
+    assert c.closes() == []                              # the goodbye is still playing
+    c.session.play({"type": "assistant_done", "text": "ধন্যবাদ!", "interrupted": False, "heard": None})
+    assert wait_for(lambda: c.closes())
+    assert [(x.code, x.reason) for x in c.closes()] == [(1000, "end_call")]
+    assert c.emitted.index(c.events("end_call")[0]) < c.emitted.index(c.closes()[0])
+
+
+def test_end_call_closes_after_the_wait_without_done():
+    c = Call(end_call_wait_s=0.2)
+    c.controller.start()
+    c.session.shop.call("end_call", {})
+    assert wait_for(lambda: c.closes(), timeout=2)
+    assert c.closes()[0].code == 1000

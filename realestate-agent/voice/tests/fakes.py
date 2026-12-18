@@ -26,7 +26,10 @@ class FakeSession:
 
 
 class FakeController:
-    def __init__(self, command_delay: float = 0, start_delay: float = 0, fail_on: str | None = None) -> None:
+    def __init__(self, command_delay: float = 0, start_delay: float = 0, fail_on: str | None = None, emit=None,
+                 close_on_start=None) -> None:
+        self.emit = emit
+        self.close_on_start = close_on_start
         self.command_delay = command_delay
         self.start_delay = start_delay
         self.fail_on = fail_on
@@ -38,13 +41,60 @@ class FakeController:
     def start(self) -> None:
         time.sleep(self.start_delay)
         self.started = True
+        if self.close_on_start is not None:
+            self.emit(self.close_on_start)
 
     def on_command(self, command: dict) -> None:
         time.sleep(self.command_delay)
         self.commands.append(command)
         if command.get("type") == self.fail_on:
             raise RuntimeError("boom")
+        if command.get("type") == "say":
+            self.emit({"type": "said", "text": command["text"]})
+        if command.get("type") == "close_me":
+            from revoice.app import CloseCall
+            self.emit({"type": "goodbye"})
+            self.emit(CloseCall(1000, "end_call"))
 
     def end(self, reason: str) -> None:
         with self._lock:
             self.ended.append(reason)
+
+
+class FakeCallSession(FakeSession):
+    """A VoiceSession stand-in for the call controller: records commands, the installed tools and system prompt, and
+    plays session events (play) through the emit the controller attached, as the real session does."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.emit = None
+        self.shop = None
+        self.tools_enabled = False
+        self.system_prompt = None
+
+    def attach(self, emit, send_binary) -> None:
+        super().attach(emit, send_binary)
+        bind = getattr(self.shop, "bind_emit", None)
+        if bind is not None:
+            bind(emit)
+
+    def detach(self) -> None:
+        super().detach()
+        self.emit = None
+
+    def set_tools(self, executor) -> None:
+        old, self.shop = self.shop, executor
+        self.tools_enabled = executor is not None
+        if old is not executor and getattr(old, "bind_emit", None) is not None:
+            old.bind_emit(None)
+        if self.emit is not None and getattr(executor, "bind_emit", None) is not None:
+            executor.bind_emit(self.emit)
+
+    def set_system_prompt(self, prompt: str) -> None:
+        self.system_prompt = prompt
+
+    def play(self, event: dict) -> None:
+        self.emit(event)
+
+    def types(self) -> list[str]:
+        return [c.get("type") for c in self.commands]

@@ -1,0 +1,290 @@
+"""One call on a slot (spec §5): resolves the ticket into the call's context, sets the session's prompt and tools,
+plays the greeting, serves the browser's commands and finalizes the call's records when it ends.
+
+The socket runs start() on a thread bounded by the heartbeat, on_command() on the call's serial worker, and end()
+whenever the call ends, possibly while a timed-out start() or an on_command() is still running. One lock guards the
+state transitions and everything that touches the slot's session, so a start that finishes after end() leaves the
+slot alone and finalizes only what it wrote itself.
+"""
+
+import logging
+import random
+import threading
+from typing import Callable
+
+from reapp.agent import client_history
+from reapp.agent.booking import BOOKING_FAILED, confirm_form, edit_form, submit_form
+from reapp.agent.persona import build_system_prompt
+from reapp.agent.prompt_defaults import SPOKEN_GREETINGS
+from reapp.agent.session_context import resolve_call
+from reapp.agent.tools._datetime import spoken_local_bn
+from reapp.agent.tools.registry import tools_for
+from reapp.agent.userdata import SessionUserdata
+from reapp.services import agent_config_service
+from reapp.services.agent_config_service import ResolvedAgentConfig, render_template
+from revoice.app import CLOSE_INTERNAL_ERROR, CloseCall
+from revoice.auth import Ticket
+from revoice.persist import (CallTranscript, MetricsDispatcher, TurnPersister, WriteBuffer, mark_answered,
+                             mark_completed)
+from revoice.slots import Slot
+from revoice.tools import RealEstateTools
+
+log = logging.getLogger(__name__)
+
+BAD_CALL_TEXT = "এই কলটি শুরু করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"
+START_FAILED_TEXT = "একটু সমস্যা হয়েছে, কলটি শুরু করা যায়নি। একটু পরে আবার চেষ্টা করুন।"
+BAD_COMMAND_TEXT = "এই কমান্ডটি চেনা যায়নি।"
+CLOSE_NORMAL = 1000
+CLOSE_BAD_CALL = 4400
+# After the agent's end_call: wait this long for its goodbye's assistant_done before closing the socket.
+END_CALL_WAIT_S = 10.0
+SESSION_COMMANDS = frozenset({"start_listening", "stop_listening", "stop_speaking", "send_text", "playback_started",
+                              "playback_cut"})
+BOOKING_COMMANDS = frozenset({"booking_form_submit", "booking_form_confirm", "booking_form_edit"})
+
+
+def _drop_event(event: dict) -> None:
+    """A finished call's tools emit nowhere."""
+
+
+def greeting_text(userdata: SessionUserdata, config: ResolvedAgentConfig) -> str:
+    """The call's opening line: the saved greeting template rendered, or while it is the default one of the canned
+    Bangla lines. A lead with a booked viewing gets the follow-up greeting, whatever the call's channel."""
+    values = {"agent_name": config.assistant_name, "agency_name": config.agency_name}
+    if not userdata.channel.is_outbound:
+        field, template, kind = "greeting_inbound", config.greeting_inbound, "inbound"
+    else:
+        values["client_name"] = (userdata.client.full_name if userdata.client is not None else "") or ""
+        viewing = userdata.upcoming_viewing
+        if viewing is None:
+            field, template, kind = "greeting_coldcall", config.greeting_coldcall, "coldcall"
+        else:
+            field, template, kind = "greeting_followup", config.greeting_followup, "followup"
+            values.update(property=viewing.property_title or "প্রপার্টি", viewing_time=spoken_local_bn(viewing.when))
+    if template is None:
+        return random.choice(SPOKEN_GREETINGS[kind]).format(**values)
+    return render_template(field, template, values)
+
+
+class CallController:
+    """call_factory's product for one socket (revoice.app). metrics: the slot's MetricsDispatcher (its
+    build_slot metrics_sink); the call's turns reach the transcript through it."""
+
+    def __init__(self, slot: Slot, ticket: Ticket, emit: Callable[[object], None], *,
+                 metrics: MetricsDispatcher | None = None, end_call_wait_s: float = END_CALL_WAIT_S) -> None:
+        self.slot = slot
+        self.ticket = ticket
+        self._emit = emit
+        self._metrics = metrics
+        self._end_call_wait_s = end_call_wait_s
+        # Re-entrant: the session can emit (an error) synchronously from a command run under it.
+        self._lock = threading.RLock()
+        self._state = "new"          # new -> starting -> live | failed; any -> ended
+        self._end_reason = ""
+        # The booking form's commands and the booking tools (RealEstateTools) take it: one booking at a time.
+        self._booking_lock = threading.Lock()
+        self._buffer = WriteBuffer()
+        self.userdata: SessionUserdata | None = None
+        self._transcript: CallTranscript | None = None
+        self._persister: TurnPersister | None = None
+        self._previous_tools = None
+        self._event_lock = threading.Lock()
+        self._greeting_pending = False
+        self._end_call_seen = False
+        self._reply_done = threading.Event()
+
+    # ---------- start ----------
+
+    def start(self) -> None:
+        with self._lock:
+            if self._state != "new":
+                return
+            self._state = "starting"
+        try:
+            userdata = resolve_call(self.ticket.channel, self.ticket.visitor_id, self.ticket.call_schedule_id)
+        except (ValueError, LookupError) as exc:
+            log.warning("bad call ticket (%s): %s", self.ticket.channel, exc)
+            self._fail("bad_call", BAD_CALL_TEXT, CLOSE_BAD_CALL)
+            return
+        except Exception:
+            log.exception("could not resolve the call")
+            self._fail("start_failed", START_FAILED_TEXT, CLOSE_INTERNAL_ERROR)
+            return
+        try:
+            config = agent_config_service.load()
+            specs = tools_for(userdata.channel, config, has_client=userdata.client is not None,
+                              has_viewing=userdata.upcoming_viewing is not None)
+            prompt = build_system_prompt(userdata, config,
+                                         rag_tool_available=any(s.name == "search_knowledge_base" for s in specs))
+            greeting = greeting_text(userdata, config)
+        except Exception:
+            log.exception("could not prepare the call")
+            self._fail("start_failed", START_FAILED_TEXT, CLOSE_INTERNAL_ERROR)
+            return
+        with self._lock:
+            if self._state == "ended":
+                return   # ended while resolving: nothing was written
+            self.userdata = userdata
+        transcript = CallTranscript(userdata, self._buffer)
+        transcript.open()
+        if userdata.call_schedule_id is not None:
+            schedule_id = userdata.call_schedule_id
+            self._buffer.run("marking the call answered", lambda: mark_answered(schedule_id))
+        with self._lock:
+            late = self._state == "ended"
+            if not late:
+                self._install(userdata, transcript, specs, prompt, greeting)
+                self._state = "live"
+        if late:
+            log.info("call ended before its start finished; finalizing without the slot")
+            self._finalize(userdata, transcript, None, self._end_reason)
+
+    def _install(self, userdata: SessionUserdata, transcript: CallTranscript, specs, prompt: str,
+                 greeting: str) -> None:
+        """Puts the call on the slot's session (caller holds the lock) and starts the greeting."""
+        persister = TurnPersister(transcript)
+        self._transcript, self._persister = transcript, persister
+        tools = RealEstateTools(userdata, specs, persister, booking_lock=self._booking_lock)
+        session = self.slot.session
+        self._previous_tools = getattr(session, "shop", None)
+        session.set_system_prompt(prompt)
+        session.set_tools(tools)
+        # Re-attached so the controller sees the session's events (assistant_done, the tools' end_call) on their way
+        # to the browser; this also binds the tools' emit to the session's.
+        session.attach(self._on_event, self._emit)
+        if self._metrics is not None:
+            self._metrics.set_target(persister)
+        with self._event_lock:
+            self._greeting_pending = True
+        # Inbound: the voice's greeting clip, the rendered template if it has none (D7); outbound: the personal line.
+        mode = "text" if userdata.channel.is_outbound else "clip"
+        session.handle({"type": "start_call", "greeting_mode": mode, "greeting_text": greeting})
+
+    def _fail(self, code: str, message: str, close_code: int) -> None:
+        with self._lock:
+            if self._state != "ended":
+                self._state = "failed"
+        self._emit({"type": "error", "code": code, "message": message})
+        self._emit(CloseCall(close_code, code))
+
+    # ---------- session events ----------
+
+    def _on_event(self, event: dict) -> None:
+        self._emit(event)
+        kind = event.get("type") if isinstance(event, dict) else None
+        if kind == "assistant_done":
+            with self._event_lock:
+                greeting, self._greeting_pending = self._greeting_pending, False
+            if greeting and self._persister is not None:
+                heard = event.get("heard")
+                self._persister.add("assistant", heard if heard is not None else event.get("text"))
+            self._reply_done.set()
+        elif kind == "user_transcript":
+            with self._event_lock:
+                self._greeting_pending = False   # a greeting that never finished: replies come from turn records
+        elif kind == "end_call":
+            with self._event_lock:
+                if self._end_call_seen:
+                    return
+                self._end_call_seen = True
+            self._reply_done.clear()   # end_call comes mid-reply: wait for that reply's assistant_done
+            threading.Thread(target=self._close_after_goodbye, name="end-call", daemon=True).start()
+
+    def _close_after_goodbye(self) -> None:
+        self._reply_done.wait(self._end_call_wait_s)
+        with self._lock:
+            if self._state == "ended":
+                return
+        self._emit(CloseCall(CLOSE_NORMAL, "end_call"))
+
+    # ---------- commands ----------
+
+    def on_command(self, cmd: dict) -> None:
+        kind = cmd.get("type")
+        if kind == "ping":
+            return
+        with self._lock:
+            if self._state != "live":
+                log.info("command %r ignored: call is %s", kind, self._state)
+                return
+            if kind in SESSION_COMMANDS:
+                if kind == "send_text":
+                    with self._event_lock:
+                        self._greeting_pending = False
+                self.slot.session.handle(cmd)
+                return
+        if kind in BOOKING_COMMANDS:
+            self._booking_command(kind, cmd.get("values"))
+            return
+        self._emit({"type": "error", "code": "bad_command", "message": BAD_COMMAND_TEXT})
+
+    def _booking_command(self, kind: str, values) -> None:
+        values = values if isinstance(values, dict) else {}
+        userdata = self.userdata
+        summary = None
+        with self._booking_lock:
+            try:
+                if kind == "booking_form_submit":
+                    ok, errors = submit_form(userdata, values)
+                elif kind == "booking_form_confirm":
+                    ok, errors, summary = confirm_form(userdata, values)
+                else:
+                    ok, errors = edit_form(userdata, values)
+            except Exception:
+                log.exception("%s failed", kind)
+                ok, errors = False, {"form": BOOKING_FAILED}
+        if summary is not None and self._transcript is not None:
+            self._transcript.add("tool", summary, tool_name="book_appointment", tool_args={})
+        self._emit({"type": "booking_form_result", "ok": ok, "errors": errors})
+
+    # ---------- end ----------
+
+    def end(self, reason: str) -> None:
+        with self._lock:
+            if self._state == "ended":
+                return
+            installed = self._state == "live"
+            self._state = "ended"
+            self._end_reason = reason
+            if installed:
+                self._uninstall()
+        self._reply_done.set()   # an end_call waiter stops waiting
+        if installed:
+            self._finalize(self.userdata, self._transcript, self._persister, reason)
+
+    def _uninstall(self) -> None:
+        """Takes the call off the slot's session (caller holds the lock)."""
+        session = self.slot.session
+        for command in ({"type": "stop_listening"}, {"type": "stop_speaking"}):
+            try:
+                session.handle(command)
+            except Exception:
+                log.exception("session %s failed", command["type"])
+        if self._metrics is not None:
+            self._metrics.clear()
+        session.set_tools(self._previous_tools)
+        self.userdata.emit = _drop_event   # a tool still running must not reach the slot's next call
+        try:
+            session.handle({"type": "clear"})
+        except Exception:
+            log.exception("clearing the session conversation failed")
+
+    def _finalize(self, userdata: SessionUserdata, transcript: CallTranscript, persister: TurnPersister | None,
+                  reason: str) -> None:
+        """The call's records: the transcript finished, a cold call's row completed, the last search saved onto the
+        lead, then one retry of every write that failed during the call. Never raises."""
+        try:
+            if persister is not None:
+                persister.flush()
+            transcript.finish()
+            if userdata.call_schedule_id is not None:
+                schedule_id = userdata.call_schedule_id
+                self._buffer.run("marking the call completed", lambda: mark_completed(schedule_id, reason))
+            client_id = userdata.client_id or (userdata.client.id if userdata.client is not None else None)
+            if client_id is not None and userdata.last_search:
+                criteria = dict(userdata.last_search)
+                self._buffer.run("saving the last search",
+                                 lambda: client_history.save_last_search(client_id, criteria))
+            self._buffer.retry()
+        except Exception:
+            log.exception("finalizing the call failed")

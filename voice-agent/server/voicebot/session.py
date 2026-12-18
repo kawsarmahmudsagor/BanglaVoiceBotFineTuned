@@ -250,6 +250,28 @@ class VoiceSession:
         if bind is not None:
             bind(emit)
 
+    def set_tools(self, executor) -> None:
+        """Installs another ToolExecutor (None: no tools) with tools on, e.g. the real-estate service's per-call tools.
+        The old executor's emit is unbound; the new one gets this session's emit while a client is attached."""
+        with self._state_lock:
+            old, self.shop = self.shop, executor
+            self.tools_enabled = executor is not None
+        if old is executor:
+            return
+        unbind = getattr(old, "bind_emit", None)
+        if unbind is not None:
+            unbind(None)
+        with self._emit_lock:
+            attached = self._emit_fn is not None
+        if attached:
+            self._bind_executor_emit(self._emit)
+
+    def set_system_prompt(self, prompt: str) -> None:
+        """Replaces the system prompt for the next turns (what update_settings {"system_prompt"} does, without the
+        client command)."""
+        with self._state_lock:
+            self.conversation.system_prompt = prompt
+
     def _emit(self, event: dict) -> None:
         with self._emit_lock:
             fn = self._emit_fn

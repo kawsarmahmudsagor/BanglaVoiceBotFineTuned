@@ -38,6 +38,8 @@ NAME_ERROR = "অনুগ্রহ করে আপনার নাম লি�
 PHONE_ERROR = "অনুগ্রহ করে আপনার ১১ ডিজিটের মোবাইল নম্বর লিখুন, যেমন ০১৭১১২৩৪৫৬৭৮।"
 FORM_OUT_OF_DATE = "এই ফর্মটি পুরনো হয়ে গেছে। নতুন ফর্মটি ব্যবহার করুন।"
 ALREADY_BOOKED = "এই ভিউয়িং ইতিমধ্যে বুক করা হয়েছে।"
+SUBMIT_FIRST = "অনুগ্রহ করে আগে আপনার তথ্য জমা দিন।"
+BOOKING_FAILED = "বুকিং করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"
 
 
 _NAME_RE = re.compile(
@@ -391,11 +393,7 @@ def confirm_booking(userdata: SessionUserdata) -> str:
         if isinstance(exc, Exception):
             if not isinstance(exc, ToolFailure):
                 logger.exception("confirm_booking failed unexpectedly")
-            error = (
-                exc.message
-                if isinstance(exc, ToolFailure)
-                else "বুকিং করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"
-            )
+            error = exc.message if isinstance(exc, ToolFailure) else BOOKING_FAILED
             push_state(userdata, pending, {"form": error})
         raise
 
@@ -441,3 +439,43 @@ def submit_form(userdata: SessionUserdata, values: dict) -> tuple[bool, dict[str
     )
     push_state(userdata, pending, errors)
     return (not errors), errors
+
+
+def _form_refusal(pending: PendingBooking | None, values: dict) -> dict[str, str] | None:
+    """Why a form command can't act on the form the browser shows (stale or already booked), or None."""
+    if pending is None or values.get("form_id") != pending.form_id:
+        return {"form": FORM_OUT_OF_DATE}
+    if pending.state in (BookingState.booking, BookingState.booked):
+        return {"form": ALREADY_BOOKED}
+    return None
+
+
+def confirm_form(userdata: SessionUserdata, values: dict) -> tuple[bool, dict[str, str], str | None]:
+    """The customer pressed Confirm on the form under review. Returns (ok, errors, summary): summary is
+    confirm_booking's output once booked. Never raises."""
+    pending = userdata.pending_booking
+    if (refusal := _form_refusal(pending, values)) is not None:
+        return False, refusal, None
+    if pending.state != BookingState.review:
+        return False, {"form": SUBMIT_FIRST}, None
+    try:
+        summary = confirm_booking(userdata)
+    except ToolFailure as exc:
+        return False, {"form": exc.message}, None
+    except Exception:
+        logger.exception("booking from the Confirm click failed")
+        return False, {"form": BOOKING_FAILED}, None
+    return True, {}, summary
+
+
+def edit_form(userdata: SessionUserdata, values: dict) -> tuple[bool, dict[str, str]]:
+    """The customer started changing a form under review: it goes back to collecting until they submit it again, so
+    a spoken yes can't book the old values. Returns (ok, errors). Never raises."""
+    pending = userdata.pending_booking
+    if (refusal := _form_refusal(pending, values)) is not None:
+        return False, refusal
+    if pending.state == BookingState.review:
+        pending.state = BookingState.collecting
+        pending.revision += 1
+        push_state(userdata, pending)
+    return True, {}

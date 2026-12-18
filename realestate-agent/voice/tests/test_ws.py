@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from jose import jwt
 from starlette.websockets import WebSocketDisconnect
 
-from revoice.app import BUSY_TEXT, create_app
+from revoice.app import BUSY_TEXT, CloseCall, create_app
 from revoice.config import VoiceConfig
 from revoice.slots import SlotPool
 from fakes import FakeController, FakeSession
@@ -39,7 +39,7 @@ class Harness:
             return self.sessions[slot_id]
 
         def factory(slot, ticket, emit) -> FakeController:
-            controller = FakeController(**controller_kwargs)
+            controller = FakeController(emit=emit, **controller_kwargs)
             self.controllers.append(controller)
             return controller
 
@@ -175,3 +175,26 @@ def test_start_timeout_releases_slot(secret):
         assert exc.value.code == 1011
     assert wait_for(lambda: all(s["state"] == "idle" for s in h.pool.status()["slots"]))
     assert h.controllers[0].ended == ["start_timeout"]
+
+
+def test_controller_close_request_closes_with_its_code(h):
+    with h.client.websocket_connect(h.url) as ws:
+        ws.send_json({"type": "say", "text": "bye"})
+        assert ws.receive_json() == {"type": "said", "text": "bye"}     # sent before the close
+        ws.send_json({"type": "close_me"})
+        assert ws.receive_json() == {"type": "goodbye"}
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert exc.value.code == 1000
+    assert wait_for(lambda: all(s["state"] == "idle" for s in h.pool.status()["slots"]))
+    assert h.controllers[0].ended == ["end_call"]
+
+
+def test_close_request_during_start_closes(secret):
+    h = Harness(secret, close_on_start=CloseCall(4400, "bad_call"))
+    with h.client.websocket_connect(h.url) as ws:
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert exc.value.code == 4400
+    assert wait_for(lambda: all(s["state"] == "idle" for s in h.pool.status()["slots"]))
+    assert h.controllers[0].ended == ["bad_call"]

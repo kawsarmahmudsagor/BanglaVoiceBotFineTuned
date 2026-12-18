@@ -48,6 +48,35 @@ def test_executor_without_bind_emit_is_fine(make):
     s = make(shop=Plain()); s.detach()
 
 
+def test_set_tools_swaps_the_executor_and_its_emit(make, events):
+    old, new = FakeExecutor(), FakeExecutor()
+    s = make(shop=old)
+    s.set_tools(new)
+    assert s.shop is new and s.tools_enabled
+    assert old.bound[-1] is None and new.emit is not None
+    s.backend = b = ToolBackend([["জি।"]])
+    s.handle({"type": "send_text", "text": "হাই"}); _idle(events)
+    assert b.tool_kw == [PING]
+    s.set_tools(None)
+    assert s.shop is None and not s.tools_enabled
+    assert new.bound[-1] is None
+
+
+def test_set_tools_while_detached_binds_nothing(make):
+    s = make()
+    s.detach()
+    ex = FakeExecutor()
+    s.set_tools(ex)
+    assert ex.bound == [] and s.tools_enabled
+
+
+def test_set_system_prompt(make):
+    s = make()
+    s.set_system_prompt("নতুন প্রম্পট")
+    assert s.conversation.system_prompt == "নতুন প্রম্পট"
+    assert s.conversation.messages("হাই")[0] == {"role": "system", "content": "নতুন প্রম্পট"}
+
+
 def test_mock_shop_schemas_is_tools_v1():
     shop = MockShop.load()
     assert shop.schemas() is TOOLS
