@@ -18,25 +18,31 @@ class Conversation:
     def turns(self) -> list[tuple[str, str]]:
         return list(self._turns)
 
-    def messages(self, user_text: str, context: str = "") -> list[dict]:
+    def messages(self, user_text: str | None, context: str = "", *, instruction: str | None = None) -> list[dict]:
         """Context goes into this request's system message only; history never stores it.
-        The template is filled with str.replace, not str.format, so other braces are kept."""
+        The template is filled with str.replace, not str.format, so other braces are kept.
+        user_text None: no user message (an instruction turn); instruction: a hidden instruction appended to this
+        request's system message only."""
         system = self.system_prompt
         if context:
             system += "\n\n" + self.rag_template.replace("{context}", context)
+        if instruction:
+            system += "\n\n" + instruction
         msgs = [{"role": "system", "content": system}]
         if self.greeting:
             msgs.append({"role": "assistant", "content": self.greeting})   # kept however long the history is
         n = self.history_turns if self.history_turns > 0 else 0
         recent = list(zip(self._turns, self._steps))[-n:] if n else []
         for (user, assistant), steps in recent:
-            msgs.append({"role": "user", "content": user})
+            if user is not None:   # None: a reply to a hidden instruction (VoiceSession.inject_instruction)
+                msgs.append({"role": "user", "content": user})
             msgs.extend(dict(m) for m in steps)
             msgs.append({"role": "assistant", "content": assistant})
-        msgs.append({"role": "user", "content": user_text})
+        if user_text is not None:
+            msgs.append({"role": "user", "content": user_text})
         return msgs
 
-    def add_exchange(self, user: str, assistant: str, *, steps: list[dict] | None = None) -> None:
+    def add_exchange(self, user: str | None, assistant: str, *, steps: list[dict] | None = None) -> None:
         """steps: the reply's tool calls and results (voicebot.tool_loop), kept so later turns know the product ids."""
         self._turns.append((user, assistant))
         self._steps.append([dict(m) for m in steps or []])

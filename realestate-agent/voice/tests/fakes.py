@@ -2,6 +2,9 @@
 
 import threading
 import time
+from types import SimpleNamespace
+
+SLOT_PROMPT = "the slot's own prompt"
 
 
 class FakeSession:
@@ -70,7 +73,13 @@ class FakeCallSession(FakeSession):
         self.emit = None
         self.shop = None
         self.tools_enabled = False
-        self.system_prompt = None
+        self.conversation = SimpleNamespace(system_prompt=SLOT_PROMPT)
+        self.reply_filter_factory = None
+        self.instructions: list[str] = []
+
+    @property
+    def system_prompt(self) -> str:
+        return self.conversation.system_prompt
 
     def attach(self, emit, send_binary) -> None:
         super().attach(emit, send_binary)
@@ -91,7 +100,10 @@ class FakeCallSession(FakeSession):
             executor.bind_emit(self.emit)
 
     def set_system_prompt(self, prompt: str) -> None:
-        self.system_prompt = prompt
+        self.conversation.system_prompt = prompt
+
+    def inject_instruction(self, text: str) -> None:
+        self.instructions.append(text)
 
     def play(self, event: dict) -> None:
         self.emit(event)

@@ -26,7 +26,7 @@ import threading
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Callable, Iterable, Iterator
+from typing import TYPE_CHECKING, Callable, Iterable, Iterator, Protocol
 
 from voicebot.conversation import Conversation
 from voicebot.greeting import clip_pcm
@@ -44,6 +44,17 @@ if TYPE_CHECKING:  # the RAG package imports chromadb; keep it out of the sessio
     from voicebot.rag.service import RagService
 
 log = logging.getLogger(__name__)
+
+
+class ReplyFilter(Protocol):
+    """Rewrites one LLM reply as it streams (VoiceSession reply_filter_factory): feed each chunk, then finish once
+    for whatever it held back."""
+
+    def feed(self, chunk: str) -> str: ...
+
+    def finish(self) -> str: ...
+
+
 LLM_NOT_SWITCHABLE = "LLM switching needs the llamacpp backend with LLAMA_AUTOSTART=true"
 
 
@@ -122,7 +133,8 @@ class VoiceSession:
                  diarizer_factory: Callable[[Callable[[str, str], None]], Diarizer] | None = None,
                  stt_stream=None, unsupported: dict[str, str] | None = None,
                  shop=None, tools_enabled: bool = False, translit=None,
-                 tts_text_hook: Callable[[str], str] | None = None) -> None:
+                 tts_text_hook: Callable[[str], str] | None = None,
+                 reply_filter_factory: Callable[[], ReplyFilter] | None = None) -> None:
         self.backend, self.audio, self.stream, self.conversation = backend, audio, stream, conversation
         self.params, self.voice, self.voices, self.info = params, voice, list(voices), dict(info)
         self._rec_wall: float | None = None   # wall clock of the latest on_recording_start (bounds the turn's STT windows)
@@ -138,6 +150,15 @@ class VoiceSession:
         # Rewrites each text chunk handed to the TTS (before the translit streamer), e.g. digits to Bangla words; the
         # chat text, assistant_delta/segment events and the history keep the original text.
         self.tts_text_hook = tts_text_hook
+        # One ReplyFilter per LLM reply, applied to the raw LLM text before anything sees it (deltas, segments, TTS,
+        # history, the turn record); e.g. the real-estate service strips its hidden [show:N] markers. None: unchanged.
+        self.reply_filter_factory = reply_filter_factory
+        # inject_instruction's queue: hidden instructions run as assistant turns one at a time, after the running
+        # turn. _instr_gen is bumped by clear, so an instruction popped before it does not run after it.
+        self._instr_lock = threading.Lock()
+        self._instructions: list[tuple[int, str]] = []
+        self._instr_draining = False
+        self._instr_gen = 0
         self.tools_enabled = bool(tools_enabled and shop is not None)
         self.metrics_sink = metrics_sink
         self.ack_timeout = ack_timeout
@@ -265,6 +286,39 @@ class VoiceSession:
             attached = self._emit_fn is not None
         if attached:
             self._bind_executor_emit(self._emit)
+
+    def inject_instruction(self, text: str) -> None:
+        """Runs one assistant turn on a hidden instruction: text goes to the LLM in that turn's system message only,
+        never as a user message, and history keeps only the reply. Queued behind a running turn; tools stay on."""
+        text = text.strip() if isinstance(text, str) else ""
+        if not text or self._closed:
+            return
+        with self._instr_lock:
+            self._instructions.append((self._instr_gen, text))
+            if self._instr_draining:
+                return
+            self._instr_draining = True
+        self._spawn(self._drain_instructions, "instruction")
+
+    def _drain_instructions(self) -> None:
+        while True:
+            with self._instr_lock:
+                if not self._instructions or self._closed:
+                    self._instructions.clear()
+                    self._instr_draining = False
+                    return
+                gen, text = self._instructions.pop(0)
+            with self._turn_lock:
+                with self._instr_lock:
+                    stale = gen != self._instr_gen or self._closed
+                if stale:
+                    continue
+                self.timer.reset()
+                self.timer.mark("input")
+                forget = getattr(self.stt_stream, "forget", None)
+                if callable(forget):
+                    forget()
+                self._run_turn("", source="instruction", instruction=text)
 
     def set_system_prompt(self, prompt: str) -> None:
         """Replaces the system prompt for the next turns (what update_settings {"system_prompt"} does, without the
@@ -1329,6 +1383,9 @@ class VoiceSession:
             call["at_ms"] = done - int(call.get("ms") or 0)
 
     def _clear(self, _cmd: dict) -> None:
+        with self._instr_lock:   # queued instructions belonged to the cleared conversation
+            self._instructions.clear()
+            self._instr_gen += 1
         # The per-conversation log (logs/turns/) starts a new file at the next turn.
         self._write_event({"event": "conversation_cleared"})
         self._disarm()
@@ -1659,6 +1716,20 @@ class VoiceSession:
         except Exception:
             log.exception("metrics_sink failed")
 
+    def _reply_filtered(self, chunks: Iterable[str]) -> Iterator[str]:
+        """The reply through a fresh reply filter (reply_filter_factory), if there is one."""
+        if self.reply_filter_factory is None:
+            yield from chunks
+            return
+        reply_filter = self.reply_filter_factory()
+        for chunk in chunks:
+            out = reply_filter.feed(chunk)
+            if out:
+                yield out
+        tail = reply_filter.finish()
+        if tail:
+            yield tail
+
     def _marked(self, chunks: Iterable[str]) -> Iterator[str]:
         """Mark llm_first_token on the first raw chunk and llm_done when the backend stream ends."""
         for chunk in chunks:
@@ -1692,7 +1763,10 @@ class VoiceSession:
                     fire_now = self._start_barge_timer_locked()
         return armed, barge_min_ms, fire_now
 
-    def _run_turn(self, text: str, *, source: str, diar_fields: dict | None = None) -> None:
+    def _run_turn(self, text: str, *, source: str, diar_fields: dict | None = None,
+                  instruction: str | None = None) -> None:
+        """instruction: a hidden instruction turn (inject_instruction): no user message, no user_transcript, history
+        keeps only the reply."""
         stop_event = threading.Event()
         turn_wall = time.time()
         with self._state_lock:
@@ -1707,7 +1781,8 @@ class VoiceSession:
             self._cut_heard = None
             params = self.params
             voice, self._pending_voice = self._pending_voice, None
-            messages = self.conversation.messages(text)
+            messages = (self.conversation.messages(None, instruction=instruction) if instruction is not None
+                        else self.conversation.messages(text))
             backend = self.backend
             tool_turn = (ToolTurn(backend, self.shop, self.shop.schemas(), on_call=lambda c: self._on_tool_call(turn_id, c))
                          if self.tools_enabled and getattr(backend, "supports_tools", False) else None)
@@ -1715,7 +1790,7 @@ class VoiceSession:
         diar_record = self._diar_turn_fields()   # the diarization switch at turn start
         if diar_fields is not None:   # a voice turn's speaker decision
             diar_record.update(diar_fields)
-        rag_on = rag_settings is not None and rag_settings.enabled
+        rag_on = rag_settings is not None and rag_settings.enabled and instruction is None
         rag_fields: dict = {
             "rag_enabled": rag_on,
             "rag_embedder": rag_settings.embedder if rag_on else None,
@@ -1741,7 +1816,7 @@ class VoiceSession:
                           else backend.stream(messages, params, stop_event))
                 speak = self.translit.streamer() if self.translit is not None else None
                 units = self._hook_units()
-                for chunk in filter_stream(self._marked(source)):
+                for chunk in filter_stream(self._reply_filtered(self._marked(source))):
                     if stop_event.is_set():
                         break
                     self.timer.mark("first_text")
@@ -1784,10 +1859,11 @@ class VoiceSession:
         stopper = self._stopper
         if stopper is not None:
             stopper.join(timeout=5)  # let the previous turn's stop finish before playing again
-        transcript_event = {"type": "user_transcript", "text": text, "turn_id": turn_id}
-        if diar_fields is not None:
-            transcript_event["speaker"] = diar_fields["diar_speaker"]
-        self._emit(transcript_event)
+        if instruction is None:
+            transcript_event = {"type": "user_transcript", "text": text, "turn_id": turn_id}
+            if diar_fields is not None:
+                transcript_event["speaker"] = diar_fields["diar_speaker"]
+            self._emit(transcript_event)
         armed, barge_min_ms, fire_now = self._arm_barge(turn_id, source, stop_event)
         if not armed:
             self.audio.mute_input(True)
@@ -1838,7 +1914,8 @@ class VoiceSession:
             # ack, or the full reply when no ack came.
             stored = reply if heard is None else heard
             if stored:
-                self.conversation.add_exchange(text, stored, steps=tool_turn.steps if tool_turn is not None else None)
+                self.conversation.add_exchange(None if instruction is not None else text, stored,
+                                               steps=tool_turn.steps if tool_turn is not None else None)
             self._emit({"type": "assistant_done", "text": reply, "interrupted": interrupted, "heard": heard})
             with self._state_lock:
                 # Barge-in settings and counts, plus heard (also set by a Stop-button cut with barge-in off).

@@ -29,7 +29,7 @@ _MARKER_RE = re.compile(r"\[\s*show\s*:\s*#?\s*(\d+)\s*\][ \t]*", re.I)
 _PARTIAL_RE = re.compile(r"\[\s*(?:s(?:h(?:o(?:w\s*(?::\s*#?\s*\d*\s*)?)?)?)?)?\Z", re.I)
 
 # Tools after which the shortlist or the booking form is what the screen shows.
-_SCREEN_TOOLS = frozenset(
+SCREEN_TOOLS = _SCREEN_TOOLS = frozenset(
     {"search_apartments", "update_booking_form", "book_appointment", "reschedule_viewing"}
 )
 
@@ -128,6 +128,17 @@ def _form_on_screen(userdata: SessionUserdata) -> bool:
     )
 
 
+def may_focus(userdata: SessionUserdata | None, used_screen_tool: bool) -> bool:
+    """Whether a reply may put a single listing's card on screen: there are shown listings, the reply ran no
+    tool that brings up the shortlist or the form (SCREEN_TOOLS), and the booking form isn't on screen."""
+    return (
+        userdata is not None
+        and bool(userdata.shown_listings)
+        and not used_screen_tool
+        and not _form_on_screen(userdata)
+    )
+
+
 def show_listing(userdata: SessionUserdata, number: int) -> bool:
     """Sends listing #number's card to the browser, unless it's already the one
     shown. False when nothing was sent."""
@@ -154,12 +165,7 @@ def focus_reply(userdata: SessionUserdata | None, reply_text: str, used_screen_t
     tool that puts the shortlist or the booking form on screen."""
     stripper = MarkerStripper()
     clean = stripper.feed(reply_text) + stripper.flush()
-    if (
-        userdata is None
-        or not userdata.shown_listings
-        or used_screen_tool
-        or _form_on_screen(userdata)
-    ):
+    if not may_focus(userdata, used_screen_tool):
         return clean
     if stripper.numbers:
         show_listing(userdata, stripper.numbers[0])

@@ -30,11 +30,21 @@ class RealEstateTools(ToolExecutor):
         self._specs = {spec.name: spec for spec in specs}
         self._recorder = recorder
         self.booking_lock = booking_lock if booking_lock is not None else threading.Lock()
+        self._called: list[str] = []   # every tool name called this call, in order
 
     def schemas(self) -> list[dict]:
         return [spec.schema for spec in self._specs.values()]
 
+    @property
+    def call_count(self) -> int:
+        return len(self._called)
+
+    def called_since(self, count: int) -> list[str]:
+        """The tool names called after the first count calls."""
+        return self._called[count:]
+
     def call(self, name: str, args: dict) -> dict:
+        self._called.append(name)
         spec = self._specs.get(name)
         if spec is None:
             result = {"error": UNKNOWN_TOOL_ERROR}

@@ -11,7 +11,7 @@ from reapp.services import agent_config_service
 
 from dbdata import (booking_count, client_row, conversation_row, delete_rows, first_property, make_lead,
                     message_rows, schedule_row, unused_test_phone)
-from fakes import FakeCallSession
+from fakes import SLOT_PROMPT, FakeCallSession
 from revoice import call as call_module
 from revoice.app import CloseCall
 from revoice.auth import Ticket
@@ -179,12 +179,18 @@ def test_booking_form_submit_roundtrip():
                                                                        "phone": "12345"}})
     bad = c.events("booking_form_result")[-1]
     assert bad["ok"] is False and set(bad["errors"]) == {"phone"}
+    assert c.session.instructions == []                  # errors are shown on the form, not spoken
     c.controller.on_command({"type": "booking_form_submit", "values": {"form_id": form_id, "full_name": "করিম",
                                                                        "phone": unused_test_phone()}})
     assert c.events("booking_form_result")[-1] == {"type": "booking_form_result", "ok": True, "errors": {}}
     assert c.events("booking_form")[-1]["form"]["state"] == "review"
+    assert len(c.session.instructions) == 1
+    said = c.session.instructions[0]
+    assert said.startswith("The customer filled in their name and phone number on the booking form.")
+    assert "Read back" in said and said.endswith("Say it in Bangla.")
     c.controller.on_command({"type": "booking_form_submit", "values": {"form_id": "stale"}})
     assert c.events("booking_form_result")[-1]["ok"] is False
+    assert len(c.session.instructions) == 1
 
 
 def test_booking_form_confirm_books_and_edit_reopens():
@@ -194,6 +200,7 @@ def test_booking_form_confirm_books_and_edit_reopens():
     c.controller.on_command({"type": "booking_form_edit", "values": {"form_id": form_id}})
     assert c.events("booking_form_result")[-1]["ok"] is True
     assert c.controller.userdata.pending_booking.state.value == "collecting"
+    assert c.session.instructions == []                  # an edit says nothing, as before
     c.controller.on_command({"type": "booking_form_confirm", "values": {"form_id": form_id}})
     assert c.events("booking_form_result")[-1]["ok"] is False          # not in review any more
     c.session.shop.call("update_booking_form", {"full_name": "করিম"})  # complete again -> review
@@ -201,6 +208,10 @@ def test_booking_form_confirm_books_and_edit_reopens():
     assert c.events("booking_form_result")[-1] == {"type": "booking_form_result", "ok": True, "errors": {}}
     assert c.controller.userdata.pending_booking.state.value == "booked"
     assert booking_count(c.controller.userdata.client_id) == 1
+    assert len(c.session.instructions) == 1
+    said = c.session.instructions[0]
+    assert said.startswith("The customer pressed Confirm on the booking form. Booked a viewing")
+    assert "Don't call book_appointment." in said
     c.controller.end("disconnect")
     rows = message_rows(c.controller.userdata.conversation_id)
     assert ("tool", "book_appointment") in [(r[1], r[3]) for r in rows]
@@ -238,6 +249,7 @@ def test_booking_form_submit_during_reply_books_once(monkeypatch):
     assert [r["ok"] for r in results] == [False, False]
     assert results[0]["errors"] == {"form": ALREADY_BOOKED}
     assert booking_count(c.controller.userdata.client_id) == 1
+    assert c.session.instructions == []                  # the LLM's own reply tells them
 
 
 def test_end_is_idempotent_and_finalizes():
@@ -257,6 +269,7 @@ def test_end_is_idempotent_and_finalizes():
     assert (again.ended_at, again.message_count) == (first.ended_at, 3)
     assert c.session.types()[-3:] == ["stop_listening", "stop_speaking", "clear"]
     assert c.session.shop is None and not c.session.tools_enabled
+    assert c.session.system_prompt == SLOT_PROMPT and c.session.reply_filter_factory is None
     c.metrics({"turn_id": 2, "transcript": "late", "reply": "late"})   # the dispatcher no longer feeds this call
     assert len(message_rows(conversation_id)) == 3
 
@@ -293,7 +306,7 @@ def run_start_ended_midway(monkeypatch, c: Call, name: str) -> None:
 def test_start_ended_while_resolving_writes_nothing(monkeypatch):
     c = lead_call()
     run_start_ended_midway(monkeypatch, c, "resolve_call")
-    assert c.session.commands == [] and c.session.shop is None and c.session.system_prompt is None
+    assert c.session.commands == [] and c.session.shop is None and c.session.system_prompt == SLOT_PROMPT
     assert c.controller.userdata is None
     entry = schedule_row(c.controller.ticket.call_schedule_id)
     assert entry.status == "dispatched" and entry.answered_at is None
@@ -302,7 +315,7 @@ def test_start_ended_while_resolving_writes_nothing(monkeypatch):
 def test_late_start_after_end_does_not_touch_the_slot(monkeypatch):
     c = lead_call()
     run_start_ended_midway(monkeypatch, c, "mark_answered")
-    assert c.session.commands == [] and c.session.shop is None and c.session.system_prompt is None
+    assert c.session.commands == [] and c.session.shop is None and c.session.system_prompt == SLOT_PROMPT
     assert conversation_row(c.controller.userdata.conversation_id).status == "ended"
     assert schedule_row(c.controller.ticket.call_schedule_id).status == "completed"
 
@@ -327,3 +340,69 @@ def test_end_call_closes_after_the_wait_without_done():
     c.session.shop.call("end_call", {})
     assert wait_for(lambda: c.closes(), timeout=2)
     assert c.closes()[0].code == 1000
+
+
+def test_answered_retry_runs_before_the_call_is_completed(monkeypatch):
+    real, calls = call_module.mark_answered, []
+
+    def first_fails(schedule_id):
+        calls.append(schedule_id)
+        if len(calls) == 1:
+            raise RuntimeError("database is down")
+        return real(schedule_id)
+    monkeypatch.setattr(call_module, "mark_answered", first_fails)
+    c = lead_call()
+    c.controller.start()
+    c.controller.end("disconnect")
+    entry = schedule_row(c.controller.ticket.call_schedule_id)
+    assert len(calls) == 2
+    assert entry.answered_at is not None and entry.status == "completed" and entry.completed_at is not None
+
+
+def test_commands_after_end_inject_nothing():
+    c = Call()
+    c.controller.start()
+    c.controller.end("disconnect")
+    c.controller.on_command({"type": "booking_form_submit", "values": {}})
+    assert c.session.instructions == []
+
+
+def cards() -> dict[int, dict]:
+    return {1: {"id": str(uuid.uuid4()), "title": "Mirpur Studio", "price": 15000},
+            2: {"id": str(uuid.uuid4()), "title": "Uttara Sector 4 Flat", "price": 22000}}
+
+
+def run_filter(c: Call, chunks: list[str]) -> str:
+    reply_filter = c.session.reply_filter_factory()
+    return "".join(reply_filter.feed(chunk) for chunk in chunks) + reply_filter.finish()
+
+
+def test_show_marker_is_stripped_and_focuses_its_listing():
+    c = Call()
+    c.controller.start()
+    c.controller.userdata.shown_listings.update(cards())
+    out = run_filter(c, ["[sh", "ow:২] উত্তরা", " সেক্টর ৪-এর ফ্ল্যাটটি।"])
+    assert out == "উত্তরা সেক্টর ৪-এর ফ্ল্যাটটি।" and "[" not in out
+    assert [e["card"]["title"] for e in c.events("listing_focus")] == ["Uttara Sector 4 Flat"]
+    c.metrics({"turn_id": 1, "transcript": "দ্বিতীয়টার কথা বলেন", "reply": out, "heard": None})
+    c.controller.end("disconnect")
+    rows = message_rows(c.controller.userdata.conversation_id)
+    assert not any("[show" in (r[2] or "") for r in rows)
+
+
+def test_no_focus_after_a_screen_tool_in_the_reply():
+    c = Call()
+    c.controller.start()
+    c.controller.userdata.shown_listings.update(cards())
+    reply_filter = c.session.reply_filter_factory()
+    c.session.shop.call("update_booking_form", {"listing_number": 9})   # a screen tool in this reply
+    assert reply_filter.feed("[show:2] উত্তরা।") + reply_filter.finish() == "উত্তরা।"
+    assert c.events("listing_focus") == []
+
+
+def test_reply_naming_one_listing_focuses_it_without_a_marker():
+    c = Call()
+    c.controller.start()
+    c.controller.userdata.shown_listings.update(cards())
+    assert run_filter(c, ["Mirpur Studio টা ", "ভালো।"]) == "Mirpur Studio টা ভালো।"
+    assert [e["card"]["title"] for e in c.events("listing_focus")] == ["Mirpur Studio"]

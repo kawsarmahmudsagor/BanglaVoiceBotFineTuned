@@ -13,7 +13,8 @@ import threading
 from typing import Callable
 
 from reapp.agent import client_history
-from reapp.agent.booking import BOOKING_FAILED, confirm_form, edit_form, submit_form
+from reapp.agent.booking import (BOOKING_FAILED, FormOutcome, confirm_form, edit_form, submit_form,
+                                 submitted_instruction)
 from reapp.agent.persona import build_system_prompt
 from reapp.agent.prompt_defaults import SPOKEN_GREETINGS
 from reapp.agent.session_context import resolve_call
@@ -26,6 +27,7 @@ from revoice.app import CLOSE_INTERNAL_ERROR, CloseCall
 from revoice.auth import Ticket
 from revoice.persist import (CallTranscript, MetricsDispatcher, TurnPersister, WriteBuffer, mark_answered,
                              mark_completed)
+from revoice.reply_filter import ListingFocusFilter
 from revoice.slots import Slot
 from revoice.tools import RealEstateTools
 
@@ -48,8 +50,9 @@ def _drop_event(event: dict) -> None:
 
 
 def greeting_text(userdata: SessionUserdata, config: ResolvedAgentConfig) -> str:
-    """The call's opening line: the saved greeting template rendered, or while it is the default one of the canned
-    Bangla lines. A lead with a booked viewing gets the follow-up greeting, whatever the call's channel."""
+    """The call's opening line: one of the canned Bangla lines while the greeting template is the default (NULL),
+    else the saved template rendered. A lead with a booked viewing gets the follow-up greeting, whatever the call's
+    channel."""
     values = {"agent_name": config.assistant_name, "agency_name": config.agency_name}
     if not userdata.channel.is_outbound:
         field, template, kind = "greeting_inbound", config.greeting_inbound, "inbound"
@@ -88,6 +91,8 @@ class CallController:
         self._transcript: CallTranscript | None = None
         self._persister: TurnPersister | None = None
         self._previous_tools = None
+        self._previous_prompt: str | None = None
+        self._previous_filter = None
         self._event_lock = threading.Lock()
         self._greeting_pending = False
         self._end_call_seen = False
@@ -147,8 +152,11 @@ class CallController:
         tools = RealEstateTools(userdata, specs, persister, booking_lock=self._booking_lock)
         session = self.slot.session
         self._previous_tools = getattr(session, "shop", None)
+        self._previous_prompt = session.conversation.system_prompt
+        self._previous_filter = session.reply_filter_factory
         session.set_system_prompt(prompt)
         session.set_tools(tools)
+        session.reply_filter_factory = lambda: ListingFocusFilter(userdata, tools)
         # Re-attached so the controller sees the session's events (assistant_done, the tools' end_call) on their way
         # to the browser; this also binds the tools' emit to the session's.
         session.attach(self._on_event, self._emit)
@@ -221,21 +229,27 @@ class CallController:
     def _booking_command(self, kind: str, values) -> None:
         values = values if isinstance(values, dict) else {}
         userdata = self.userdata
-        summary = None
         with self._booking_lock:
             try:
                 if kind == "booking_form_submit":
                     ok, errors = submit_form(userdata, values)
+                    outcome = FormOutcome(ok, errors,
+                                          say=submitted_instruction(userdata.pending_booking) if ok else None)
                 elif kind == "booking_form_confirm":
-                    ok, errors, summary = confirm_form(userdata, values)
+                    outcome = confirm_form(userdata, values)
                 else:
-                    ok, errors = edit_form(userdata, values)
+                    outcome = edit_form(userdata, values)
             except Exception:
                 log.exception("%s failed", kind)
-                ok, errors = False, {"form": BOOKING_FAILED}
-        if summary is not None and self._transcript is not None:
-            self._transcript.add("tool", summary, tool_name="book_appointment", tool_args={})
-        self._emit({"type": "booking_form_result", "ok": ok, "errors": errors})
+                outcome = FormOutcome(False, {"form": BOOKING_FAILED})
+        if outcome.summary is not None and self._transcript is not None:
+            self._transcript.add("tool", outcome.summary, tool_name="book_appointment", tool_args={})
+        self._emit({"type": "booking_form_result", "ok": outcome.ok, "errors": outcome.errors})
+        if outcome.say is not None:
+            # The agent speaks about it (as the LiveKit agent's generate_reply did), queued behind a running reply.
+            with self._lock:
+                if self._state == "live":
+                    self.slot.session.inject_instruction(outcome.say)
 
     # ---------- end ----------
 
@@ -263,6 +277,8 @@ class CallController:
         if self._metrics is not None:
             self._metrics.clear()
         session.set_tools(self._previous_tools)
+        session.reply_filter_factory = self._previous_filter
+        session.set_system_prompt(self._previous_prompt)   # an idle slot keeps no caller's prompt
         self.userdata.emit = _drop_event   # a tool still running must not reach the slot's next call
         try:
             session.handle({"type": "clear"})
@@ -271,12 +287,15 @@ class CallController:
 
     def _finalize(self, userdata: SessionUserdata, transcript: CallTranscript, persister: TurnPersister | None,
                   reason: str) -> None:
-        """The call's records: the transcript finished, a cold call's row completed, the last search saved onto the
-        lead, then one retry of every write that failed during the call. Never raises."""
+        """The call's records: the transcript finished, one retry of every write that failed during the call, a cold
+        call's row completed and the last search saved onto the lead (retried once more if they fail). Never
+        raises."""
         try:
             if persister is not None:
                 persister.flush()
             transcript.finish()
+            # Earlier failed writes first: a lost answered_at retried after the row is completed would be refused.
+            self._buffer.retry()
             if userdata.call_schedule_id is not None:
                 schedule_id = userdata.call_schedule_id
                 self._buffer.run("marking the call completed", lambda: mark_completed(schedule_id, reason))

@@ -18,6 +18,7 @@ The browser gets the form's state as a `booking_form` UI event
 import logging
 import re
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from reapp.agent import client_history
@@ -441,6 +442,22 @@ def submit_form(userdata: SessionUserdata, values: dict) -> tuple[bool, dict[str
     return (not errors), errors
 
 
+# The agent's spoken follow-ups to the form's actions (VoiceSession.inject_instruction); the reply is Bangla.
+_IN_BANGLA = " Say it in Bangla."
+
+
+@dataclass
+class FormOutcome:
+    """A booking form command's answer to the browser (ok, errors), and what the agent should say about it."""
+
+    ok: bool
+    errors: dict[str, str] = field(default_factory=dict)
+    # confirm_booking's output, once booked.
+    summary: str | None = None
+    # An instruction for the agent's spoken follow-up; None: nothing to say.
+    say: str | None = None
+
+
 def _form_refusal(pending: PendingBooking | None, values: dict) -> dict[str, str] | None:
     """Why a form command can't act on the form the browser shows (stale or already booked), or None."""
     if pending is None or values.get("form_id") != pending.form_id:
@@ -450,32 +467,57 @@ def _form_refusal(pending: PendingBooking | None, values: dict) -> dict[str, str
     return None
 
 
-def confirm_form(userdata: SessionUserdata, values: dict) -> tuple[bool, dict[str, str], str | None]:
-    """The customer pressed Confirm on the form under review. Returns (ok, errors, summary): summary is
-    confirm_booking's output once booked. Never raises."""
+def submitted_instruction(pending: PendingBooking) -> str:
+    """What the agent says after the customer submitted their name and number on the form."""
+    if pending.state == BookingState.review:
+        what = read_back_instruction(pending)
+    else:
+        what = (
+            f"Still missing: {', '.join(missing_fields(pending))}. Ask them for it, then call "
+            "update_booking_form."
+        )
+    return "The customer filled in their name and phone number on the booking form. " + what + _IN_BANGLA
+
+
+def confirm_form(userdata: SessionUserdata, values: dict) -> FormOutcome:
+    """The customer pressed Confirm on the form under review: books it. Never raises."""
     pending = userdata.pending_booking
     if (refusal := _form_refusal(pending, values)) is not None:
-        return False, refusal, None
+        return FormOutcome(False, refusal)
     if pending.state != BookingState.review:
-        return False, {"form": SUBMIT_FIRST}, None
+        return FormOutcome(False, {"form": SUBMIT_FIRST})
     try:
         summary = confirm_booking(userdata)
+    except BookingNotReady as exc:
+        # A spoken yes got there first.
+        logger.info("Confirm click not booked: %s", exc.message)
+        return FormOutcome(False, {"form": exc.message})
     except ToolFailure as exc:
-        return False, {"form": exc.message}, None
+        return FormOutcome(False, {"form": exc.message}, say=(
+            "The customer pressed Confirm on the booking form, but it couldn't be booked: "
+            f"{exc.message} Tell them briefly and help them fix it." + _IN_BANGLA
+        ))
     except Exception:
         logger.exception("booking from the Confirm click failed")
-        return False, {"form": BOOKING_FAILED}, None
-    return True, {}, summary
+        return FormOutcome(False, {"form": BOOKING_FAILED}, say=(
+            "The customer pressed Confirm on the booking form, but booking failed because of a system "
+            "problem. Apologise briefly and ask them to press Confirm again." + _IN_BANGLA
+        ))
+    return FormOutcome(True, summary=summary, say=(
+        f"The customer pressed Confirm on the booking form. {summary} Tell them their viewing is booked "
+        "(property, day and time) and that the team will contact them on the number they gave (without "
+        'repeating it), speaking to them as "you". Don\'t call book_appointment.' + _IN_BANGLA
+    ))
 
 
-def edit_form(userdata: SessionUserdata, values: dict) -> tuple[bool, dict[str, str]]:
+def edit_form(userdata: SessionUserdata, values: dict) -> FormOutcome:
     """The customer started changing a form under review: it goes back to collecting until they submit it again, so
-    a spoken yes can't book the old values. Returns (ok, errors). Never raises."""
+    a spoken yes can't book the old values. Nothing to say (as before). Never raises."""
     pending = userdata.pending_booking
     if (refusal := _form_refusal(pending, values)) is not None:
-        return False, refusal
+        return FormOutcome(False, refusal)
     if pending.state == BookingState.review:
         pending.state = BookingState.collecting
         pending.revision += 1
         push_state(userdata, pending)
-    return True, {}
+    return FormOutcome(True)
