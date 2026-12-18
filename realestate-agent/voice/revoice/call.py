@@ -20,6 +20,7 @@ from reapp.agent.persona import build_system_prompt
 from reapp.agent.prompt_defaults import SPOKEN_GREETINGS
 from reapp.agent.session_context import resolve_call
 from reapp.agent.tools._datetime import spoken_local_bn
+from reapp.agent.viewing_context import set_viewing
 from reapp.agent.tools.registry import tools_for
 from reapp.agent.userdata import SessionUserdata
 from reapp.services import agent_config_service
@@ -96,6 +97,7 @@ class CallController:
         self._previous_tools = None
         self._previous_prompt: str | None = None
         self._previous_filter = None
+        self._base_prompt: str | None = None   # the call's prompt without the viewed-listing note
         self._event_lock = threading.Lock()
         self._greeting_pending = False
         self._end_call_seen = False
@@ -158,6 +160,7 @@ class CallController:
         self._previous_tools = getattr(session, "shop", None)
         self._previous_prompt = session.conversation.system_prompt
         self._previous_filter = session.reply_filter_factory
+        self._base_prompt = prompt
         session.set_system_prompt(prompt)
         session.set_tools(tools)
         session.reply_filter_factory = lambda: ListingFocusFilter(userdata, tools)
@@ -264,7 +267,24 @@ class CallController:
         if kind in BOOKING_COMMANDS:
             self._booking_command(kind, cmd.get("values"))
             return
+        if kind == "viewing":
+            self._viewing_command(cmd.get("property_id"))
+            return
         self._emit({"type": "error", "code": "bad_command", "message": BAD_COMMAND_TEXT})
+
+    def _viewing_command(self, property_id) -> None:
+        """The website page the caller has open: its listing id ('' once they leave it). The listing is numbered
+        like a search result and a note about it joins the call's prompt (replacing the last note, never stacking)."""
+        value = property_id if isinstance(property_id, str) else ""
+        userdata = self.userdata
+        try:
+            note = set_viewing(userdata, value)
+        except Exception:
+            log.exception("could not apply the viewed listing")
+            return
+        with self._lock:
+            if self._state == "live" and self._base_prompt is not None:
+                self.slot.session.set_system_prompt(self._base_prompt + note)
 
     def _booking_command(self, kind: str, values) -> None:
         values = values if isinstance(values, dict) else {}

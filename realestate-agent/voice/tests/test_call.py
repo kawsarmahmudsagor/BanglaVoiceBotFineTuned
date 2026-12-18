@@ -169,6 +169,35 @@ def test_session_commands_are_forwarded_and_others_refused():
     assert c.events("error")[-1]["code"] == "bad_command"
 
 
+def test_viewing_command_sets_the_viewed_listing_and_its_prompt_note():
+    c = Call()
+    c.controller.start()
+    base = c.session.system_prompt
+    prop = first_property()
+    c.controller.on_command({"type": "viewing", "property_id": prop["id"]})
+    assert str(c.controller.userdata.viewing_property_id) == prop["id"]
+    assert c.session.system_prompt.startswith(base) and "currently viewing listing #1" in c.session.system_prompt
+    assert prop["title"] in c.session.system_prompt
+    # Leaving the page drops the note again; a second listing replaces, never stacks.
+    c.controller.on_command({"type": "viewing", "property_id": ""})
+    assert c.controller.userdata.viewing_property_id is None
+    assert c.session.system_prompt == base
+    c.controller.on_command({"type": "viewing", "property_id": prop["id"]})
+    c.controller.on_command({"type": "viewing", "property_id": prop["id"]})
+    assert c.session.system_prompt.count("currently viewing") == 1
+    assert not c.events("error")
+
+
+def test_viewing_command_with_a_bad_id_clears_the_note_quietly():
+    c = Call()
+    c.controller.start()
+    base = c.session.system_prompt
+    c.controller.on_command({"type": "viewing", "property_id": "not-a-uuid"})
+    c.controller.on_command({"type": "viewing"})
+    assert c.controller.userdata.viewing_property_id is None
+    assert c.session.system_prompt == base and not c.events("error")
+
+
 def test_commands_before_start_or_after_end_are_ignored():
     c = Call()
     c.controller.on_command({"type": "send_text", "text": "হ্যালো"})
