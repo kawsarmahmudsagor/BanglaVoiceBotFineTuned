@@ -42,6 +42,14 @@ def test_block_shows_seconds_and_totals():
     assert "Tools ........................... 0.03 s in 1 call(s)" in text
 
 
+def test_first_sentence_wait_has_a_row_and_totals():
+    rec = turn(spans={**SPANS, "first_sentence_ms": 180, "tts_synth_first_ms": 70},
+               marks={**MARKS, "first_sentence": 1550})
+    assert "tts.first_sentence" in [r["name"] for r in timeline(rec)]
+    text = format_block(rec, 3, "c")
+    assert "TTS wait for 1st sentence ....... 0.18 s" in text and "TTS synth 1st sentence .......... 0.07 s" in text
+
+
 def test_typed_turn_has_no_stt_line_but_says_na_in_totals():
     sp = {**SPANS, "silence_wait_ms": None, "stt_ms": None}
     text = format_block(turn(spans=sp, transcript=None), 1, "c")

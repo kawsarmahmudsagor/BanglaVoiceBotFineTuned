@@ -20,9 +20,17 @@ const BREAKDOWN: [SpanName, string][] = [
   ["retrieval_ms", "rag"],
   ["llm_ttft_ms", "llm"],
   ["filter_ms", "filter"],
-  ["tts_first_audio_ms", "tts"],
+  ["first_sentence_ms", "1st sentence"],
+  ["tts_synth_first_ms", "tts"],
   ["playback_ms", "play"],
 ];
+
+/** BREAKDOWN, with TTS first audio as one span when the turn has no first-sentence split (older server). */
+function breakdown(m: Metrics): [SpanName, string][] {
+  if (m.spans.first_sentence_ms != null) return BREAKDOWN;
+  return BREAKDOWN.flatMap(([k, label]): [SpanName, string][] =>
+    k === "first_sentence_ms" ? [] : k === "tts_synth_first_ms" ? [["tts_first_audio_ms", "tts"]] : [[k, label]]);
+}
 
 function tooltip(m: Metrics, config?: ServerConfig | null): string {
   const fmt = (o: Record<string, number | null>) =>
@@ -39,7 +47,7 @@ export function StatusBar({ config, switchingSlug, connected, status, metrics, h
   const state = connected ? status : "disconnected";
   const pillText = connected && switchingSlug ? `loading ${switchingSlug}` : state;
   const parts = metrics
-    ? BREAKDOWN.filter(([k]) => metrics.spans[k] != null).map(([k, label]) => `${label} ${secs(metrics.spans[k])}`)
+    ? breakdown(metrics).filter(([k]) => metrics.spans[k] != null).map(([k, label]) => `${label} ${secs(metrics.spans[k])}`)
     : [];
   return (
     <div className="statusbar">

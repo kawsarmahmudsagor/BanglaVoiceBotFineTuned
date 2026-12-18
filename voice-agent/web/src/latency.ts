@@ -34,8 +34,9 @@ export function latencyParts(m: Metrics): LatencyPart[] {
   const ttft = secs(s.llm_ttft_ms), llm = secs(s.llm_total_ms);
   if (ttft || llm) out.push({ label: "LLM", value: [ttft && `${ttft} first token`, llm && `${llm} total`].filter(Boolean).join(", "),
     title: "LLM time to first token, and until the reply finished streaming" });
-  const first = secs(s.tts_first_audio_ms), synth = secs(m.tts?.synth_ms);
-  if (first || synth) out.push({ label: "TTS", value: [first && `${first} first audio`, synth && `${synth} synth`].filter(Boolean).join(", "),
+  const first = secs(s.tts_first_audio_ms), synth = secs(m.tts?.synth_ms), wait = secs(s.first_sentence_ms);
+  const firstText = first && (wait ? `${first} first audio (${wait} waiting for the 1st sentence)` : `${first} first audio`);
+  if (first || synth) out.push({ label: "TTS", value: [firstText, synth && `${synth} synth`].filter(Boolean).join(", "),
     title: m.tts ? `time to the first audio, and all ${m.tts.sentences} sentence(s) synthesized (${m.tts.audio_s.toFixed(2)} s of audio)`
       : "time to the first audio" });
   const resp = secs(s.perceived_ms);

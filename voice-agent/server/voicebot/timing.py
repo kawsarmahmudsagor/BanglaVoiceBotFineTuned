@@ -27,6 +27,7 @@ STAGES: tuple[str, ...] = (
     "retrieval_done",    # retriever returned or failed
     "llm_first_token",   # first raw backend chunk
     "first_text",        # first speakable chunk after speech_filter
+    "first_sentence",    # first whole sentence handed to TTS (the LLM wrote it, plus the splitter's lookahead)
     "tts_first_audio",   # first TTS audio chunk produced
     "playback_started",  # browser player started output (server mode: = tts_first_audio)
     "llm_done",          # backend stream ended
@@ -38,7 +39,7 @@ STAGES: tuple[str, ...] = (
 
 SPANS: tuple[str, ...] = (
     "silence_wait_ms", "stt_ms", "diar_wait_ms", "retrieval_ms", "llm_ttft_ms", "filter_ms", "tts_first_audio_ms",
-    "playback_ms", "perceived_ms", "llm_total_ms", "total_ms",
+    "first_sentence_ms", "tts_synth_first_ms", "playback_ms", "perceived_ms", "llm_total_ms", "total_ms",
 )
 
 BARGE_SPANS: tuple[str, ...] = ("barge_detect_ms", "barge_cut_ms")
@@ -136,6 +137,9 @@ class TurnTimer:
             "llm_ttft_ms": _ms(llm_start, g("llm_first_token")),
             "filter_ms": _ms(g("llm_first_token"), g("first_text")),
             "tts_first_audio_ms": _ms(g("first_text"), g("tts_first_audio")),
+            # tts_first_audio_ms split in two: waiting for the LLM to finish the first sentence, then synthesizing it
+            "first_sentence_ms": _ms(g("first_text"), g("first_sentence")),
+            "tts_synth_first_ms": _ms(g("first_sentence"), g("tts_first_audio")),
             "playback_ms": _ms(g("tts_first_audio"), g("playback_started")),
             "perceived_ms": _ms(origin, heard),
             "llm_total_ms": _ms(llm_start, g("llm_done")),

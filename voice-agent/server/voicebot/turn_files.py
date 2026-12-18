@@ -112,6 +112,9 @@ def timeline(record: dict) -> list[dict]:
     if sp.get("filter_ms"):
         add("filter", "Step", m.get("llm_first_token"), sp["filter_ms"], "speech filter: first speakable text")
     tts_model = record.get("tts_model") or "TTS"
+    if sp.get("first_sentence_ms") is not None:
+        add("tts.first_sentence", "Step", m.get("first_text"), sp["first_sentence_ms"],
+            "waiting for the LLM to finish the first sentence")
     if sp.get("tts_first_audio_ms") is not None:
         ref = f", ref {record['tts_ref']}" if record.get("tts_ref") else ""
         add("tts.first_audio", "TTS", m.get("first_text"), sp["tts_first_audio_ms"], f"first audio, {tts_model}{ref}",
@@ -147,6 +150,10 @@ def _totals(record: dict) -> list[tuple[str, str]]:
     if calls:
         out.append(("Tools", f"{_secs(sum(int(c.get('ms') or 0) for c in calls))} in {len(calls)} call(s)"))
     out.append(("TTS first audio", _secs(sp.get("tts_first_audio_ms"))))
+    if sp.get("first_sentence_ms") is not None:
+        out.append(("TTS wait for 1st sentence", _secs(sp["first_sentence_ms"])))
+    if sp.get("tts_synth_first_ms") is not None:
+        out.append(("TTS synth 1st sentence", _secs(sp["tts_synth_first_ms"])))
     sents = record.get("tts_sentences") or []
     if sents:
         audio = sum(float(s.get("audio_s") or 0) for s in sents)

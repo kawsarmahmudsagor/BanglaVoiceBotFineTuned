@@ -16,9 +16,17 @@ def test_voice_turn_spans():
     r = tm.report()
     assert r["marks"]["speech_end"] == 0 and r["marks"]["endpoint"] == 600 and r["marks"]["input"] is None
     assert r["spans"] == {"silence_wait_ms": 600, "stt_ms": 200, "diar_wait_ms": None, "retrieval_ms": None, "llm_ttft_ms": 300, "filter_ms": 20,
-                          "tts_first_audio_ms": 180, "playback_ms": 40, "perceived_ms": 1340,
+                          "tts_first_audio_ms": 180, "first_sentence_ms": None, "tts_synth_first_ms": None, "playback_ms": 40, "perceived_ms": 1340,
                           "llm_total_ms": 1100, "total_ms": 4000,
                           "barge_detect_ms": None, "barge_cut_ms": None}
+
+def test_first_sentence_splits_tts_first_audio():
+    c = Clock(); tm = TurnTimer(clock=c)
+    for st, t in [("input", 0.0), ("llm_first_token", 0.3), ("first_text", 0.3), ("first_sentence", 0.75),
+                  ("first_sentence", 0.9), ("tts_first_audio", 0.9)]:
+        at(tm, c, st, t)
+    s = tm.report()["spans"]
+    assert (s["first_sentence_ms"], s["tts_synth_first_ms"], s["tts_first_audio_ms"]) == (450, 150, 600)
 
 def test_typed_turn_uses_input_origin_and_null_spans():
     c = Clock(); tm = TurnTimer(clock=c)

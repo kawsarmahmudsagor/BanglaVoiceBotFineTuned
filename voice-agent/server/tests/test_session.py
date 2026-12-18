@@ -306,6 +306,7 @@ def test_voice_turn_stage_spans_and_log_line(session_with_texts, events, caplog)
     assert sp["stt_ms"] >= 15                     # FakeRecorder transcribes for 20 ms after endpoint
     assert sp["llm_ttft_ms"] is not None and sp["tts_first_audio_ms"] is not None and sp["perceived_ms"] >= sp["stt_ms"]
     assert m["marks"]["speech_end"] == 0 and sp["playback_ms"] is None        # no browser ack within ack_timeout
+    assert sp["first_sentence_ms"] is not None and sp["tts_synth_first_ms"] is not None
     line = wait_for(lambda: next((r.getMessage() for r in caplog.records if "turn timing" in r.getMessage()), None))
     for span in ("silence_wait_ms", "stt_ms", "llm_ttft_ms", "tts_first_audio_ms", "perceived_ms"): assert span in line
 

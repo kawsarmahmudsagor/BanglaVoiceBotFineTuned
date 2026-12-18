@@ -73,7 +73,7 @@ DIAR_UNAVAILABLE = "Speaker diarization is not available on this server (browser
 BARGE_SHARE = 0.5      # a barge-in fires when Speaker 0 is active in at least this share of the onset's voiced frames
 BARGE_POLL_S = 0.04    # the barge-in check polls a lagging diarizer this often
 _LOG_SPANS = ("silence_wait_ms", "stt_ms", "diar_wait_ms", "retrieval_ms", "llm_ttft_ms", "filter_ms", "tts_first_audio_ms",
-              "playback_ms", "perceived_ms", "total_ms")
+              "first_sentence_ms", "tts_synth_first_ms", "playback_ms", "perceived_ms", "total_ms")
 
 
 def is_noise(text: str) -> bool:
@@ -1604,6 +1604,7 @@ class VoiceSession:
             self._set_status("speaking")
 
         def on_sentence(sentence: str, at_s: float | None) -> None:
+            self.timer.mark("first_sentence")  # the first mark wins: when TTS got the reply's first sentence
             # The browser shows each sentence when its playback reaches at_s (None: show at once).
             if not stop_event.is_set():
                 self._emit({"type": "assistant_segment", "turn_id": turn_id, "text": sentence, "at_s": at_s})

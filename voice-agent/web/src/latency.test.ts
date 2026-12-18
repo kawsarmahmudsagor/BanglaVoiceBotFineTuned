@@ -3,11 +3,19 @@ import { averageMetrics, latencyParts } from "./latency";
 import type { Metrics } from "./protocol";
 
 const spans = (stt: number | null, ttft: number, perceived: number) => ({ silence_wait_ms: null, stt_ms: stt,
-  diar_wait_ms: null, retrieval_ms: null, llm_ttft_ms: ttft, filter_ms: 0, tts_first_audio_ms: 200, playback_ms: 10,
+  diar_wait_ms: null, retrieval_ms: null, llm_ttft_ms: ttft, filter_ms: 0, tts_first_audio_ms: 200, first_sentence_ms: null, tts_synth_first_ms: null, playback_ms: 10,
   perceived_ms: perceived, llm_total_ms: 1000, total_ms: 3000 });
 const turn = (stt: number | null, ttft: number, perceived: number, synth?: number): Metrics => ({ turn_id: 1,
   source: stt == null ? "text" : "voice", interrupted: false, marks: {}, spans: spans(stt, ttft, perceived),
   ...(synth != null ? { tts: { synth_ms: synth, audio_s: 2, sentences: 1 } } : {}) });
+
+describe("latencyParts", () => {
+  it("shows the wait for the first sentence inside TTS first audio", () => {
+    const m = turn(300, 400, 1000);
+    m.spans = { ...m.spans, first_sentence_ms: 150, tts_synth_first_ms: 50 };
+    expect(latencyParts(m).find(p => p.label === "TTS")?.value).toBe("0.20 s first audio (0.15 s waiting for the 1st sentence)");
+  });
+});
 
 describe("averageMetrics", () => {
   it("is null with no turns", () => expect(averageMetrics([])).toBeNull());
