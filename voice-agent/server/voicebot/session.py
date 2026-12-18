@@ -26,6 +26,7 @@ import threading
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable, Iterator, Protocol
 
 from voicebot.conversation import Conversation
@@ -134,7 +135,8 @@ class VoiceSession:
                  stt_stream=None, unsupported: dict[str, str] | None = None,
                  shop=None, tools_enabled: bool = False, translit=None,
                  tts_text_hook: Callable[[str], str] | None = None,
-                 reply_filter_factory: Callable[[], ReplyFilter] | None = None) -> None:
+                 reply_filter_factory: Callable[[], ReplyFilter] | None = None, apology_text: str = APOLOGY,
+                 apology_clip: tuple[str, Path] | None = None, llm_retries: int = 0) -> None:
         self.backend, self.audio, self.stream, self.conversation = backend, audio, stream, conversation
         self.params, self.voice, self.voices, self.info = params, voice, list(voices), dict(info)
         self._rec_wall: float | None = None   # wall clock of the latest on_recording_start (bounds the turn's STT windows)
@@ -153,6 +155,10 @@ class VoiceSession:
         # One ReplyFilter per LLM reply, applied to the raw LLM text before anything sees it (deltas, segments, TTS,
         # history, the turn record); e.g. the real-estate service strips its hidden [show:N] markers. None: unchanged.
         self.reply_filter_factory = reply_filter_factory
+        # A reply whose LLM fails: asked again llm_retries times if it failed before any text, then the apology is
+        # spoken: apology_clip (its text, a WAV synthesized ahead, e.g. per real-estate slot) when the browser plays,
+        # else apology_text through the TTS.
+        self.apology_text, self.apology_clip, self.llm_retries = apology_text, apology_clip, llm_retries
         # inject_instruction's queue: hidden instructions run as assistant turns one at a time, after the running
         # turn. _instr_gen is bumped by clear, so an instruction popped before it does not run after it.
         self._instr_lock = threading.Lock()
@@ -1812,36 +1818,49 @@ class VoiceSession:
         consumed: list[bool] = []  # set once TTS starts reading the LLM stream
         browser = self.audio.output_format is not None
 
+        def generate():
+            source = (tool_turn.stream(messages, params, stop_event) if tool_turn is not None
+                      else backend.stream(messages, params, stop_event))
+            speak = self.translit.streamer() if self.translit is not None else None
+            units = self._hook_units()
+            for chunk in filter_stream(self._reply_filtered(self._marked(source))):
+                if stop_event.is_set():
+                    break
+                self.timer.mark("first_text")
+                parts.append(chunk)
+                self._emit({"type": "assistant_delta", "text": chunk})
+                heard_text = units.feed(chunk) if units is not None else chunk
+                spoken = speak.feed(heard_text) if speak is not None else heard_text
+                if spoken:
+                    yield spoken
+            if units is not None and not stop_event.is_set():
+                rest = units.finish()
+                rest = speak.feed(rest) if speak is not None and rest else rest
+                if rest:
+                    yield rest
+            if speak is not None and not stop_event.is_set():
+                tail = speak.finish()
+                if tail:
+                    yield tail
+
         def tokens():
             # Exceptions are captured here, not raised: RealtimeTTS consumes this
             # iterator on its own thread, where a raise would be lost.
             consumed.append(True)
-            try:
-                source = (tool_turn.stream(messages, params, stop_event) if tool_turn is not None
-                          else backend.stream(messages, params, stop_event))
-                speak = self.translit.streamer() if self.translit is not None else None
-                units = self._hook_units()
-                for chunk in filter_stream(self._reply_filtered(self._marked(source))):
-                    if stop_event.is_set():
-                        break
-                    self.timer.mark("first_text")
-                    parts.append(chunk)
-                    self._emit({"type": "assistant_delta", "text": chunk})
-                    heard_text = units.feed(chunk) if units is not None else chunk
-                    spoken = speak.feed(heard_text) if speak is not None else heard_text
-                    if spoken:
-                        yield spoken
-                if units is not None and not stop_event.is_set():
-                    rest = units.finish()
-                    rest = speak.feed(rest) if speak is not None and rest else rest
-                    if rest:
-                        yield rest
-                if speak is not None and not stop_event.is_set():
-                    tail = speak.finish()
-                    if tail:
-                        yield tail
-            except Exception as e:
-                errors.append(e)
+            attempt = 0
+            while True:
+                try:
+                    yield from generate()
+                    return
+                except Exception as e:
+                    # llm_retries: an LLM that fails before any text or tool call is asked again.
+                    retry = (attempt < self.llm_retries and not parts and not stop_event.is_set()
+                             and not (tool_turn is not None and tool_turn.calls))
+                    if not retry:
+                        errors.append(e)
+                        return
+                    attempt += 1
+                    log.warning("turn %d: the LLM failed before replying (%s); asking again", turn_id, e)
 
         def on_first_audio() -> None:
             self.timer.mark("tts_first_audio")
@@ -1907,9 +1926,8 @@ class VoiceSession:
                 else:
                     log.error("unexpected error during turn %d", turn_id, exc_info=e)
                 self._error("llm_error", str(e))
-                self.stream.feed(APOLOGY)
-                self.audio.play(self.stream, lambda: self._set_status("speaking"))
-                self._emit({"type": "assistant_done", "text": APOLOGY, "interrupted": False, "heard": None})
+                apology = self._play_apology(browser)
+                self._emit({"type": "assistant_done", "text": apology, "interrupted": False, "heard": None})
                 return
 
             reply = "".join(parts)
@@ -1954,6 +1972,23 @@ class VoiceSession:
             if not armed:
                 self.audio.mute_input(False)
             self._set_status("listening" if self._listening else "idle")
+
+    def _play_apology(self, browser: bool) -> str:
+        """Speaks the apology for a failed reply: the cached clip if there is one (browser audio), else apology_text
+        through the TTS. Returns the text spoken."""
+        clip = self.apology_clip
+        if clip is not None and browser:
+            fmt = self.audio.output_format or {}
+            try:
+                pcm = clip_pcm(clip[1], fmt.get("sample_rate", 24000), fmt.get("channels", 1))
+            except Exception:
+                log.exception("apology clip %s could not be read; synthesizing the apology", clip[1])
+            else:
+                self.audio.play_pcm(pcm, lambda: self._set_status("speaking"))
+                return clip[0]
+        self.stream.feed(self.apology_text)
+        self.audio.play(self.stream, lambda: self._set_status("speaking"))
+        return self.apology_text
 
     def _retrieve(self, text: str, turn_id: int, rag_fields: dict) -> list[dict] | None:
         """Retrieve context for this turn (spec §4.3). Returns the messages with the context in the

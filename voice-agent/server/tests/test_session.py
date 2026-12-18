@@ -1565,3 +1565,38 @@ def test_reasoning_setting_goes_to_the_backend(session, backend, events):
     wait_for(lambda: backend.reasoning == "medium")
     assert session.config()["defaults"]["reasoning"] == "medium"
     assert session.config()["sonya_prompt"].startswith("তুমি সোনিয়া")
+
+
+def _flaky(backend, fails):
+    """The backend's first `fails` replies raise before any text, later ones reply."""
+    def stream(messages, params, stop_event):
+        backend.calls.append((messages, params))
+        if len(backend.calls) <= fails: raise LLMError("down")
+        yield from backend.chunks
+    backend.stream = stream
+
+def _clip(tmp_path):
+    import wave
+    path = tmp_path / "apology.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(b"\x01\x00" * 2400)
+    return path
+
+def test_llm_retry_recovers_without_an_error(make, backend, events, conv):
+    _flaky(backend, 1); s = make(llm_retries=1)
+    s.handle({"type": "send_text", "text": "x"}); wait_for(lambda: events and events[-1].get("state") == "idle")
+    assert len(backend.calls) == 2 and "error" not in types(events)
+    assert conv.turns == [("x", "Hello there.")]
+
+def test_llm_failing_twice_plays_the_apology_clip(make, backend, events, stream, audio, tmp_path):
+    _flaky(backend, 5); s = make(llm_retries=1, apology_clip=("দুঃখিত", _clip(tmp_path)))
+    s.handle({"type": "send_text", "text": "x"}); wait_for(lambda: events and events[-1].get("state") == "idle")
+    assert len(backend.calls) == 2
+    assert audio.pcm and stream.fed_text is None          # the cached clip, nothing synthesized
+    assert any(e["type"] == "error" and e["code"] == "llm_error" for e in events)
+    assert {"type": "assistant_done", "text": "দুঃখিত", "interrupted": False, "heard": None} in events
+
+def test_no_retry_by_default_and_apology_text_is_spoken(make, backend, events, stream):
+    _flaky(backend, 5); s = make(apology_text="দুঃখিত")
+    s.handle({"type": "send_text", "text": "x"}); wait_for(lambda: events and events[-1].get("state") == "idle")
+    assert len(backend.calls) == 1 and stream.fed_text == "দুঃখিত"

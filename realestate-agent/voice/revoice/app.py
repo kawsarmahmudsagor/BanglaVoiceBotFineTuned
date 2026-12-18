@@ -1,7 +1,9 @@
-"""The voice service's FastAPI app: /health and the per-call /ws (spec §4.2, §5)."""
+"""The voice service's FastAPI app: /health, the per-call /ws (spec §4.2, §5) and /internal/* (revoice.internal).
+start_service() loads the shared models and the slots in the app's lifespan (python -m revoice)."""
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +16,8 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from reapp.config import get_settings
 from revoice.auth import Ticket, TicketError, verify_ticket
 from revoice.config import VoiceConfig
+from revoice.internal import create_internal_router
+from revoice.settings_apply import Applier
 from revoice.slots import Slot, SlotPool
 
 log = logging.getLogger(__name__)
@@ -49,12 +53,40 @@ def _forbidden(command: dict) -> bool:
     return kind in FORBIDDEN_COMMANDS or (isinstance(kind, str) and kind.startswith("rag_"))
 
 
-def create_app(config: VoiceConfig, pool: SlotPool, call_factory: Callable[[Slot, Ticket, Callable], object],
-               allowed_origins: list[str] | None = None) -> FastAPI:
+@dataclass
+class Runtime:
+    """What the running service holds: start_service()'s product, closed when the app stops."""
+    pool: SlotPool
+    call_factory: Callable[[Slot, Ticket, Callable], object]
+    applier: Applier
+    close: Callable[[], None]
+
+
+def create_app(config: VoiceConfig, pool: SlotPool | None = None,
+               call_factory: Callable[[Slot, Ticket, Callable], object] | None = None,
+               allowed_origins: list[str] | None = None, *, applier: Applier | None = None,
+               startup: Callable[[], Runtime] | None = None) -> FastAPI:
+    """Either the pool, call_factory and applier directly (tests) or startup, run in the lifespan off the event loop,
+    which builds them (the service)."""
     if allowed_origins is None:
         allowed_origins = get_settings().cors_origins
     allowed = [o.rstrip("/") for o in allowed_origins]
-    app = FastAPI(title="Real-estate voice service")
+    state: dict = {"pool": pool, "call_factory": call_factory, "applier": applier}
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        runtime = await asyncio.to_thread(startup) if startup is not None else None
+        if runtime is not None:
+            state.update(pool=runtime.pool, call_factory=runtime.call_factory, applier=runtime.applier)
+            log.info("voice service ready: %d slot(s)", len(runtime.pool.slots))
+        try:
+            yield
+        finally:
+            if runtime is not None:
+                await asyncio.to_thread(runtime.close)
+
+    app = FastAPI(title="Real-estate voice service", lifespan=lifespan)
+    app.include_router(create_internal_router(config.internal_token, lambda: state["applier"]))
 
     @app.get("/health")
     def health() -> dict:
@@ -72,7 +104,8 @@ def create_app(config: VoiceConfig, pool: SlotPool, call_factory: Callable[[Slot
         except TicketError:
             await ws.close(code=CLOSE_BAD_TICKET)
             return
-        slot = pool.acquire()
+        pool, call_factory = state["pool"], state["call_factory"]
+        slot = pool.acquire() if pool is not None else None
         if slot is None:
             await ws.send_json({"type": "error", "code": "busy", "message": BUSY_TEXT})
             await ws.close(code=CLOSE_TRY_AGAIN_LATER)
@@ -206,3 +239,44 @@ def create_app(config: VoiceConfig, pool: SlotPool, call_factory: Callable[[Slot
                 await ws.close(code=code)
 
     return app
+
+
+def start_service(config: VoiceConfig) -> Runtime:
+    """Loads the shared parts (catalog, the shared llama-server for a local LLM on port 8092 with 3 parallel slots,
+    GPU sampler) and builds the slot plan's slots one at a time on the saved settings (spec §6.4). A slot that fails
+    to load is left failed (status shows it); the next apply retries it."""
+    from voicebot.config import Settings
+    from voicebot.slot_parts import build_shared
+
+    from reapp.services import agent_config_service
+    from revoice.call import CallController
+    from revoice.settings_apply import SlotBuilder, from_config, service_settings
+
+    env = service_settings(Settings.load())
+    applied = from_config(agent_config_service.load(), env)
+    shared = build_shared(dataclasses.replace(env, llm_model=applied.llm_model))
+    builder = SlotBuilder(shared, config.logs_dir)
+    pool = SlotPool(lambda slot_id, version: builder(slot_id, applied), 0)
+    applier = Applier(pool, shared, env, agent_config_service.load, applied=applied, build=builder,
+                      max_slots=config.slots, drain_timeout_s=config.drain_timeout_s)
+
+    def close() -> None:
+        applier.close()
+        for slot in list(pool.slots):
+            if slot.session is not None:
+                try:
+                    slot.session.close()
+                except Exception:
+                    log.exception("closing slot %d failed", slot.id)
+        shared.close()
+
+    try:
+        applier.start()
+    except BaseException:
+        close()
+        raise
+
+    def call_factory(slot: Slot, ticket: Ticket, emit: Callable) -> CallController:
+        return CallController(slot, ticket, emit, metrics=builder.dispatcher(slot.id))
+
+    return Runtime(pool=pool, call_factory=call_factory, applier=applier, close=close)

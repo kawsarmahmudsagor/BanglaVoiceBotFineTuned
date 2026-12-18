@@ -10,6 +10,7 @@ slot alone and finalizes only what it wrote itself.
 import logging
 import random
 import threading
+import time
 from typing import Callable
 
 from reapp.agent import client_history
@@ -23,7 +24,7 @@ from reapp.agent.tools.registry import tools_for
 from reapp.agent.userdata import SessionUserdata
 from reapp.services import agent_config_service
 from reapp.services.agent_config_service import ResolvedAgentConfig, render_template
-from revoice.app import CLOSE_INTERNAL_ERROR, CloseCall
+from revoice.app import CLOSE_INTERNAL_ERROR, CLOSE_TRY_AGAIN_LATER, CloseCall
 from revoice.auth import Ticket
 from revoice.persist import (CallTranscript, MetricsDispatcher, TurnPersister, WriteBuffer, mark_answered,
                              mark_completed)
@@ -40,6 +41,8 @@ CLOSE_NORMAL = 1000
 CLOSE_BAD_CALL = 4400
 # After the agent's end_call: wait this long for its goodbye's assistant_done before closing the socket.
 END_CALL_WAIT_S = 10.0
+# hang_up: how long a running reply may take to stop before the line is spoken.
+TURN_STOP_WAIT_S = 3.0
 SESSION_COMMANDS = frozenset({"start_listening", "stop_listening", "stop_speaking", "send_text", "playback_started",
                               "playback_cut"})
 BOOKING_COMMANDS = frozenset({"booking_form_submit", "booking_form_confirm", "booking_form_edit"})
@@ -97,6 +100,7 @@ class CallController:
         self._greeting_pending = False
         self._end_call_seen = False
         self._reply_done = threading.Event()
+        self._status: str | None = None   # the session's last status event (thinking, speaking, listening, idle)
 
     # ---------- start ----------
 
@@ -190,6 +194,8 @@ class CallController:
         elif kind == "user_transcript":
             with self._event_lock:
                 self._greeting_pending = False   # a greeting that never finished: replies come from turn records
+        elif kind == "status":
+            self._status = event.get("state")
         elif kind == "end_call":
             with self._event_lock:
                 if self._end_call_seen:
@@ -198,12 +204,43 @@ class CallController:
             self._reply_done.clear()   # end_call comes mid-reply: wait for that reply's assistant_done
             threading.Thread(target=self._close_after_goodbye, name="end-call", daemon=True).start()
 
-    def _close_after_goodbye(self) -> None:
+    def _close_after_goodbye(self, code: int = CLOSE_NORMAL, reason: str = "end_call") -> None:
         self._reply_done.wait(self._end_call_wait_s)
         with self._lock:
             if self._state == "ended":
                 return
-        self._emit(CloseCall(CLOSE_NORMAL, "end_call"))
+        self._emit(CloseCall(code, reason))
+
+    # ---------- service-side hang-up ----------
+
+    def hang_up(self, text: str, reason: str) -> None:
+        """Ends the call from the service's side (revoice.settings_apply, an LLM switch): the running reply stops,
+        text is spoken through the TTS (the text greeting path) and kept in the transcript, and once it has played
+        (end_call_wait_s at most) the socket closes with 1013 (try again later) and ends the call with reason."""
+        with self._lock:
+            live = self._state == "live"
+            if live:
+                for command in ({"type": "stop_listening"}, {"type": "stop_speaking"}):
+                    try:
+                        self.slot.session.handle(command)
+                    except Exception:
+                        log.exception("session %s failed", command["type"])
+        if not live:
+            self._emit(CloseCall(CLOSE_TRY_AGAIN_LATER, reason))
+            return
+        deadline = time.monotonic() + TURN_STOP_WAIT_S
+        while self._status in ("thinking", "speaking") and time.monotonic() < deadline:
+            time.sleep(0.05)   # start_call is refused while the stopped reply still holds the session
+        with self._event_lock:
+            self._end_call_seen = True      # an end_call from the agent no longer starts its own close
+            self._greeting_pending = True   # the line's assistant_done goes into the transcript
+        self._reply_done.clear()
+        with self._lock:
+            if self._state != "live":
+                return
+            self.slot.session.handle({"type": "start_call", "greeting_mode": "text", "greeting_text": text})
+        threading.Thread(target=self._close_after_goodbye, args=(CLOSE_TRY_AGAIN_LATER, reason), name="hang-up",
+                         daemon=True).start()
 
     # ---------- commands ----------
 

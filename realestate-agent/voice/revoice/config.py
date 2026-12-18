@@ -12,6 +12,7 @@ class VoiceConfig:
     internal_token: str
     jwt_secret: str
     port: int = 8030
+    host: str = "127.0.0.1"   # VOICE_HOST: the internal API must stay on localhost unless set
     slots: int = 3
     logs_dir: Path = Path("logs")
     heartbeat_s: float = 30
@@ -25,6 +26,7 @@ class VoiceConfig:
             internal_token=settings.internal_token,
             jwt_secret=settings.jwt_secret,
             port=int(env.get("VOICE_PORT", cls.port)),
+            host=env.get("VOICE_HOST") or cls.host,
             slots=int(env.get("VOICE_SLOTS", cls.slots)),
             logs_dir=Path(env.get("VOICE_LOGS_DIR", cls.logs_dir)),
             heartbeat_s=float(env.get("VOICE_HEARTBEAT_S", cls.heartbeat_s)),

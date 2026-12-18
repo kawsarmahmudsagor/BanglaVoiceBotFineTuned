@@ -406,3 +406,26 @@ def test_reply_naming_one_listing_focuses_it_without_a_marker():
     c.controller.userdata.shown_listings.update(cards())
     assert run_filter(c, ["Mirpur Studio টা ", "ভালো।"]) == "Mirpur Studio টা ভালো।"
     assert [e["card"]["title"] for e in c.events("listing_focus")] == ["Mirpur Studio"]
+
+
+def test_hang_up_speaks_the_line_then_closes():
+    c = Call()
+    c.controller.start()
+    c.session.play({"type": "assistant_done", "text": "আসসালামু আলাইকুম!", "interrupted": False, "heard": None})
+    c.session.commands.clear()
+    c.controller.hang_up("দুঃখিত, এখন কলটি শেষ করতে হচ্ছে।", "model_switch")
+    assert c.session.types() == ["stop_listening", "stop_speaking", "start_call"]
+    assert c.session.commands[-1] == {"type": "start_call", "greeting_mode": "text",
+                                      "greeting_text": "দুঃখিত, এখন কলটি শেষ করতে হচ্ছে।"}
+    time.sleep(0.2)
+    assert c.closes() == []                              # the line is still playing
+    c.session.play({"type": "assistant_done", "text": "দুঃখিত, এখন কলটি শেষ করতে হচ্ছে।", "interrupted": False,
+                    "heard": None})
+    assert wait_for(lambda: c.closes())
+    assert [(x.code, x.reason) for x in c.closes()] == [(1013, "model_switch")]
+
+
+def test_hang_up_before_the_call_is_live_just_closes():
+    c = Call()
+    c.controller.hang_up("x", "model_switch")
+    assert c.session.commands == [] and [(x.code, x.reason) for x in c.closes()] == [(1013, "model_switch")]

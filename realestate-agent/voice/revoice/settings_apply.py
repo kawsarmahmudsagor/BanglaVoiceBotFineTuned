@@ -1,0 +1,528 @@
+"""The voice settings a slot runs and how a saved change reaches the slots (spec §6.3-§6.5).
+
+AppliedSettings is the dashboard's agent_config voice fields with the .env defaults filled in. The Applier keeps a
+settings version: POST /internal/apply loads the saved settings as a new version and, off the request thread, rebuilds
+the idle slots now (loading -> idle, or the old session kept on a failed load) and the busy ones when their call ends,
+resizes the pool to the VRAM slot plan, and for a local GGUF LLM change drains the pool (new calls get busy) and
+restarts the shared llama-server. SlotBuilder and the functions after it are the voicebot side: they build a slot's
+VoiceSession and synthesize WAV from a slot's TTS.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import io
+import logging
+import threading
+import time
+import wave
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from voicebot.config import Settings
+
+from reapp.services.agent_config_service import ResolvedAgentConfig
+from revoice.persist import MetricsDispatcher
+from revoice.slots import Slot, SlotPool
+from revoice.speech_text import to_speech
+
+log = logging.getLogger(__name__)
+
+DRAIN_END_TEXT = "দুঃখিত, এখন কলটি শেষ করতে হচ্ছে। একটু পরে আবার কল করুন।"
+PREVIEW_TEXT = "আসসালামু আলাইকুম, আমি আপনাকে কীভাবে সাহায্য করতে পারি?"
+APOLOGY_TEXT = "দুঃখিত, একটু সমস্যা হচ্ছে। আরেকবার বলবেন?"
+BUSY_DETAIL = "All voice slots are busy"
+APOLOGY_WAV = "apology.wav"   # in each slot's logs dir
+HEADROOM_MB = 2048
+PREVIEW_MAX_CHARS = 300
+# The shared llama-server of this service (spec §4): its own port and container so the playground's (8091) can stay
+# installed, and one llama.cpp slot per call slot. Context sizing stays in the env (LLAMA_CTX).
+SERVICE_LLAMA = {"llama_parallel": 3, "llama_port": 8092, "llama_container": "realestate-llama"}
+# voicebot.bn.tts_worker's DEFAULT_NFE_STEP / DEFAULT_F5_FAST (that module needs RealtimeTTS, absent on a PC venv).
+DEFAULT_NFE_STEP = 16
+DEFAULT_F5_FAST = True
+NFE_STEP_MIN, NFE_STEP_MAX = 8, 64
+# The dashboard's OpenRouter effort -> voicebot's LLM_REASONING choices.
+_REASONING = {"none": "off", "minimal": "off", "low": "low", "medium": "medium", "high": "high"}
+# agent_config fields a preview's draft may override.
+DRAFT_FIELDS = ("tts_model", "tts_ref", "tts_fast", "tts_nfe_step", "tts_sh_voices")
+
+
+class SlotsBusy(Exception):
+    """No idle slot for a preview."""
+
+
+@dataclass(frozen=True)
+class AppliedSettings:
+    stt_model: str
+    tts_model: str
+    tts_ref: str | None
+    tts_fast: bool
+    nfe_step: int
+    sh_voices: tuple[str, ...]
+    llm_model: str
+    reasoning: str
+    temperature: float
+    max_tokens: int
+    api_key: str = field(default="", repr=False)   # the OpenRouter key (dashboard, else OPENROUTER_API_KEY)
+
+
+def from_config(cfg: ResolvedAgentConfig, env: Settings) -> AppliedSettings:
+    """The saved settings, each NULL replaced by the voice service's .env default."""
+    if cfg.tts_sh_voices is None:
+        sh_voices = tuple(env.tts_sh_voices)
+    else:
+        sh_voices = tuple(v.strip() for v in cfg.tts_sh_voices.split(",") if v.strip())
+    return AppliedSettings(
+        stt_model=cfg.stt_model or env.stt_final,
+        tts_model=cfg.tts_model or env.tts_model,
+        tts_ref=cfg.tts_ref or env.tts_ref or None,
+        tts_fast=DEFAULT_F5_FAST if cfg.tts_fast is None else cfg.tts_fast,
+        nfe_step=DEFAULT_NFE_STEP if cfg.tts_nfe_step is None else cfg.tts_nfe_step,
+        sh_voices=sh_voices,
+        llm_model=cfg.llm_model or env.llm_model,
+        reasoning=_REASONING.get(cfg.reasoning_effort or "", env.llm_reasoning),
+        temperature=env.llm_temperature if cfg.temperature is None else cfg.temperature,
+        max_tokens=env.llm_max_tokens if cfg.max_output_tokens is None else cfg.max_output_tokens,
+        api_key=cfg.api_key or env.openrouter_api_key,
+    )
+
+
+def slot_overrides(s: AppliedSettings) -> dict:
+    """The voicebot Settings fields of a slot (build_slot overrides). F5 fast/steps are not Settings: configure_stream
+    sets them on the built stream."""
+    return {"stt_final": s.stt_model, "tts_model": s.tts_model, "tts_ref": s.tts_ref or "",
+            "tts_sh_voices": s.sh_voices, "llm_model": s.llm_model, "llm_reasoning": s.reasoning,
+            "llm_temperature": s.temperature, "llm_max_tokens": s.max_tokens, "openrouter_api_key": s.api_key}
+
+
+def service_settings(env: Settings) -> Settings:
+    """The env Settings with this service's llama-server port, container and parallel slots."""
+    return dataclasses.replace(env, **SERVICE_LLAMA)
+
+
+def _entry(entries, kind: str, slug: str):
+    return next((e for e in entries if e.kind == kind and e.slug == slug), None)
+
+
+def _is_local_llm(entries, slug: str) -> bool:
+    entry = _entry(entries, "llm", slug)
+    return entry is not None and entry.engine == "llamacpp"
+
+
+def slot_limit(entries, s: AppliedSettings, gpu_total_mb: int, max_slots: int = 3) -> int:
+    """How many slots fit: the GPU less the local LLM's llama-server and 2 GB headroom, over one slot's TTS + STT
+    (each slot loads its own, catalog vram_mb). At least 1, at most max_slots."""
+    llm = _entry(entries, "llm", s.llm_model)
+    llm_mb = llm.vram_mb if llm is not None and llm.engine == "llamacpp" else 0
+    tts, stt = _entry(entries, "tts", s.tts_model), _entry(entries, "stt", s.stt_model)
+    per_slot = (tts.vram_mb if tts is not None else 0) + (stt.vram_mb if stt is not None else 0)
+    if per_slot <= 0:
+        return max(1, max_slots)
+    return max(1, min(max_slots, (gpu_total_mb - llm_mb - HEADROOM_MB) // per_slot))
+
+
+def _close_session(session) -> None:
+    if session is None:
+        return
+    try:
+        session.close()
+    except Exception:
+        log.exception("closing a slot session failed")
+
+
+class Applier:
+    """Applies saved settings to the pool (spec §6.3) and serves previews (§6.5). build(slot_id, settings) makes a
+    slot's session; synthesize(session, text, settings) returns WAV bytes from it; restart_llm(shared, settings)
+    restarts the shared llama-server on settings.llm_model. Builds run one at a time on the applier's own thread."""
+
+    def __init__(self, pool: SlotPool, shared, env: Settings, load_config: Callable[[], ResolvedAgentConfig], *,
+                 applied: AppliedSettings, build: Callable[[int, AppliedSettings], Any],
+                 synthesize: Callable[[Any, str, AppliedSettings], bytes] | None = None,
+                 restart_llm: Callable[[Any, AppliedSettings], None] | None = None,
+                 list_refs: Callable[[Any, list], list[dict]] | None = None,
+                 load_entries: Callable[[], list] | None = None,
+                 gpu_total_mb: int | None = None, max_slots: int = 3, drain_timeout_s: float = 300.0,
+                 hangup_wait_s: float = 30.0, poll_s: float = 0.5) -> None:
+        self.pool, self.shared, self.env = pool, shared, env
+        self._load_config = load_config
+        self._build = build
+        self._synthesize = synthesize or make_synthesizer(shared)
+        self._restart_llm = restart_llm or restart_llm_server
+        self._list_refs = list_refs or _list_refs
+        self._load_entries = load_entries or (lambda: _load_entries(shared))
+        self._gpu_total_mb = env.gpu_total_mb if gpu_total_mb is None else gpu_total_mb
+        self._max_slots = max_slots
+        self._drain_timeout_s, self._hangup_wait_s, self._poll_s = drain_timeout_s, hangup_wait_s, poll_s
+        self._lock = threading.Lock()
+        self._settings = applied
+        self._version = max((s.version for s in pool.slots), default=1)
+        self._limit = slot_limit(shared.entries, applied, self._gpu_total_mb, max_slots)
+        self._last_error: str | None = None
+        self._switching = 0   # local LLM switches queued or waiting for calls to end: slots are rebuilt after them
+        self._jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="settings-apply")
+        pool.on_release = self._on_release
+
+    # ---------- apply ----------
+
+    def start(self) -> None:
+        """Builds the slots the pool is missing for the current settings, now, one at a time (service startup)."""
+        self._reconcile()
+
+    def apply(self) -> dict:
+        """Loads the saved settings as a new version and starts applying them; returns at once with the status."""
+        new = from_config(self._load_config(), self.env)
+        with self._lock:
+            old, self._settings = self._settings, new
+            self._version += 1
+            self._limit = slot_limit(self.shared.entries, new, self._gpu_total_mb, self._max_slots)
+            self._last_error = None
+            switch = old.llm_model != new.llm_model and (_is_local_llm(self.shared.entries, old.llm_model)
+                                                          or _is_local_llm(self.shared.entries, new.llm_model))
+            if switch:
+                self._switching += 1
+            version = self._version
+        if switch:
+            self.pool.draining = True   # before returning: no new call starts on the old LLM
+        log.info("applying settings version %d%s", version, " (LLM switch: draining)" if switch else "")
+        self._jobs.submit(self._guarded, self._apply_job, switch)
+        return {"version": version, **self.status()}
+
+    def _guarded(self, job: Callable, *args) -> None:
+        try:
+            job(*args)
+        except Exception as exc:
+            log.exception("applying settings failed")
+            self._record_error(str(exc))
+
+    def _record_error(self, message: str) -> None:
+        with self._lock:
+            self._last_error = message
+
+    def _apply_job(self, switch: bool) -> None:
+        if switch:
+            try:
+                self._drain()
+                with self._lock:
+                    settings = self._settings
+                log.info("restarting the shared llama-server on %s", settings.llm_model)
+                self._restart_llm(self.shared, settings)
+            except Exception as exc:
+                log.exception("switching the LLM failed")
+                self._record_error(f"LLM switch failed: {exc}")
+            finally:
+                with self._lock:
+                    self._switching -= 1
+                    last = self._switching == 0
+            try:
+                self._reconcile()
+            finally:
+                if last:
+                    self.pool.draining = False
+        else:
+            self._reconcile()
+
+    def _busy(self) -> bool:
+        return any(s.state in ("in_call", "preview") for s in self.pool.slots)
+
+    def _wait_idle(self, seconds: float) -> None:
+        deadline = time.monotonic() + seconds
+        while self._busy() and time.monotonic() < deadline:
+            time.sleep(self._poll_s)
+
+    def _drain(self) -> None:
+        """Waits for the live calls to end, at most drain_timeout_s; then each remaining call speaks DRAIN_END_TEXT and
+        hangs up (model_switch), and the calls get hangup_wait_s more."""
+        self._wait_idle(self._drain_timeout_s)
+        for slot in [s for s in self.pool.slots if s.state == "in_call"]:
+            hang_up = getattr(slot.call, "hang_up", None)
+            if hang_up is None:
+                continue
+            log.info("slot %d: ending its call for the LLM switch", slot.id)
+            try:
+                hang_up(DRAIN_END_TEXT, "model_switch")
+            except Exception:
+                log.exception("slot %d: hang_up failed", slot.id)
+        self._wait_idle(self._hangup_wait_s)
+
+    def _reconcile(self) -> None:
+        """Brings the pool to the current version and slot limit: retires idle slots over the limit, rebuilds stale
+        or failed idle slots, adds missing ones. Busy slots are handled when released (_on_release)."""
+        with self._lock:
+            limit, version = self._limit, self._version
+        while len(self.pool.slots) > limit:
+            slot = self.pool.retire_idle()
+            if slot is None:
+                break
+            log.info("slot %d retired (slot limit %d)", slot.id, limit)
+            _close_session(slot.session)
+        for slot in list(self.pool.slots):
+            if (slot.version < version or slot.state == "failed") and self.pool.reserve(slot):
+                self._rebuild(slot)
+        while True:
+            with self._lock:
+                limit = self._limit
+            if len(self.pool.slots) >= limit:
+                break
+            self._rebuild(self.pool.add())
+
+    def _rebuild(self, slot: Slot) -> None:
+        """Builds a reserved (loading) slot on the current settings; a failure keeps its old session."""
+        with self._lock:
+            version, settings = self._version, self._settings
+        log.info("slot %d: building settings version %d", slot.id, version)
+        try:
+            session = self._build(slot.id, settings)
+        except Exception as exc:
+            log.exception("slot %d: building settings version %d failed", slot.id, version)
+            self._record_error(f"slot {slot.id}: {exc}")
+            self.pool.restore(slot)
+            return
+        _close_session(self.pool.install(slot, session, version))
+
+    def _on_release(self, slot: Slot) -> None:
+        """A call or preview gave the slot back: retire it if the pool is over its limit, else rebuild it if its
+        settings are stale (not while an LLM switch waits: that rebuilds every slot after the restart)."""
+        with self._lock:
+            limit, version, switching = self._limit, self._version, self._switching
+        if len(self.pool.slots) > limit:
+            if self.pool.retire(slot):
+                log.info("slot %d retired after its call (slot limit %d)", slot.id, limit)
+                self._jobs.submit(_close_session, slot.session)
+            return
+        if slot.version < version and not switching and self.pool.reserve(slot):
+            self._jobs.submit(self._guarded, self._rebuild, slot)
+
+    # ---------- status, preview, catalog ----------
+
+    def status(self) -> dict:
+        status = self.pool.status()
+        with self._lock:
+            version, limit, error = self._version, self._limit, self._last_error
+        stale = any(s["version"] < version for s in status["slots"]) or len(status["slots"]) != limit
+        status.update(version=version, pending_version=version if stale else None, last_error=error,
+                      slot_limit=limit)
+        return status
+
+    def preview_settings(self, draft: dict) -> AppliedSettings:
+        """The saved settings with the draft's voice fields laid over them. ValueError: a bad draft."""
+        cfg = self._load_config()
+        values = {k: draft[k] for k in DRAFT_FIELDS if k in draft}
+        _check_draft(values)
+        if values.get("tts_model") not in (None, cfg.tts_model) and "tts_ref" not in values:
+            values["tts_ref"] = None   # the saved reference belongs to the saved model
+        settings = from_config(dataclasses.replace(cfg, **values), self.env)
+        if _entry(self.shared.entries, "tts", settings.tts_model) is None:
+            raise ValueError(f"unknown TTS model {settings.tts_model!r}")
+        return settings
+
+    def preview(self, text: str | None, draft: dict) -> bytes:
+        """WAV of text (None: PREVIEW_TEXT) from an idle slot's TTS in the draft settings. SlotsBusy: none idle."""
+        text = (text or "").strip() or PREVIEW_TEXT
+        if len(text) > PREVIEW_MAX_CHARS:
+            raise ValueError(f"preview text is limited to {PREVIEW_MAX_CHARS} characters")
+        settings = self.preview_settings(draft or {})
+        slot = self.pool.take_for_preview()
+        if slot is None:
+            raise SlotsBusy(BUSY_DETAIL)
+        try:
+            return self._synthesize(slot.session, text, settings)
+        finally:
+            self.pool.release(slot)
+
+    def catalog(self) -> list[dict]:
+        """The models the dashboard can pick (realtime STT is not one): slug, kind, label, family, vram_mb, and
+        whether the LLM takes a reasoning effort (OpenRouter models)."""
+        return [{"slug": e.slug, "kind": e.kind, "label": e.label or e.slug, "family": e.family,
+                 "vram_mb": e.vram_mb, "reasoning": e.kind == "llm" and e.engine == "openrouter"}
+                for e in self.shared.entries if not (e.kind == "stt" and e.role != "final")]
+
+    def refs(self, model: str) -> list[dict] | None:
+        """The reference voices of a TTS model; None: no such TTS model."""
+        entry = _entry(self.shared.entries, "tts", model)
+        if entry is None:
+            return None
+        return self._list_refs(entry, list(self.shared.entries))
+
+    def rescan(self) -> list[dict]:
+        """Reloads the catalog (new training runs appear); slots built from now on see it."""
+        self.shared.entries = list(self._load_entries())
+        return self.catalog()
+
+    # ---------- lifetime ----------
+
+    def wait(self, timeout: float | None = 10.0) -> None:
+        """Returns when every apply job queued so far (and rebuilds they queue on release) has run."""
+        self._jobs.submit(lambda: None).result(timeout)
+
+    def close(self) -> None:
+        self._jobs.shutdown(wait=True, cancel_futures=True)
+
+
+def _check_draft(values: dict) -> None:
+    checks = {"tts_model": lambda v: isinstance(v, str) and v,
+              "tts_ref": lambda v: v is None or isinstance(v, str),
+              "tts_fast": lambda v: v is None or isinstance(v, bool),
+              "tts_nfe_step": lambda v: v is None or (isinstance(v, int) and not isinstance(v, bool)
+                                                      and NFE_STEP_MIN <= v <= NFE_STEP_MAX),
+              "tts_sh_voices": lambda v: v is None or isinstance(v, str)}
+    bad = [k for k, v in values.items() if not checks[k](v)]
+    if bad:
+        raise ValueError(f"invalid draft field(s): {', '.join(bad)}")
+
+
+# ---------- the voicebot side (not loaded by the tests) ----------
+
+class SlotBuilder:
+    """build(slot_id, settings) for the Applier and the pool: one voicebot slot over the shared parts, logging to
+    <logs_dir>/slot-<n>/, with no RAG (spec §7.2), the Bangla TTS text hook, the slot's MetricsDispatcher (also the
+    call controller's, see dispatcher()), F5 fast/steps and the reference set, and the apology clip synthesized once
+    (spec §8: played when a reply's LLM fails twice)."""
+
+    def __init__(self, shared, logs_dir: Path, *, build_slot: Callable | None = None,
+                 configure: Callable | None = None, synthesize: Callable[[Any, str], bytes] | None = None) -> None:
+        self.shared = shared
+        self.logs_dir = Path(logs_dir)
+        self._build_slot = build_slot
+        self._configure = configure or configure_stream
+        self._synthesize = synthesize or (lambda stream, text: synthesize_wav(stream, text, shared.settings))
+        self._dispatchers: dict[int, MetricsDispatcher] = {}
+        self._lock = threading.Lock()
+
+    def dispatcher(self, slot_id: int) -> MetricsDispatcher:
+        with self._lock:
+            return self._dispatchers.setdefault(slot_id, MetricsDispatcher())
+
+    def __call__(self, slot_id: int, settings: AppliedSettings):
+        build_slot = self._build_slot
+        if build_slot is None:
+            from voicebot.slot_parts import build_slot
+        logs = self.logs_dir / f"slot-{slot_id}"
+        overrides = slot_overrides(settings)
+        clips = getattr(self.shared.settings, "clip_record_dir", None)
+        if clips is not None:   # CLIP_RECORD_DIR: each slot's benchmark clips apart
+            overrides["clip_record_dir"] = Path(clips) / f"slot-{slot_id}"
+        session = build_slot(self.shared, logs_dir=logs, overrides=overrides, shop=None,
+                             tts_text_hook=to_speech, rag=False, metrics_sink=self.dispatcher(slot_id))
+        try:
+            self._configure(session.stream, settings, list(self.shared.entries))
+            session.apology_text, session.llm_retries = APOLOGY_TEXT, 1
+            try:
+                wav = self._synthesize(session.stream, to_speech(APOLOGY_TEXT))
+                path = logs / APOLOGY_WAV
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(wav)
+                session.apology_clip = (APOLOGY_TEXT, path)
+            except Exception:
+                log.warning("slot %d: the apology clip could not be synthesized; the apology is synthesized when "
+                            "needed", slot_id, exc_info=True)
+        except BaseException:
+            _close_session(session)
+            raise
+        return session
+
+
+def configure_stream(stream, settings: AppliedSettings, entries: list) -> None:
+    """A worker TTS stream on settings' reference (a list_refs id; a speaker name was already matched at load by
+    TTS_REF), F5 steps, fast path and স->শ voices. Other TTS streams have none of these."""
+    if not getattr(stream, "worker", False):
+        return
+    from voicebot.bn import tts_worker
+    stream.engine.sh_voices = tuple(settings.sh_voices)
+    rid = settings.tts_ref
+    if rid and rid != stream.tts_ref and rid in {r["id"] for r in tts_worker.list_refs(stream.entry, entries)}:
+        tts_worker.select_ref(stream, rid, entries)
+    tts_worker.set_f5_fast(stream, settings.tts_fast)
+    tts_worker.set_nfe_step(stream, settings.nfe_step)   # also re-reads sh_voices for the current reference
+
+
+def synthesize_wav(stream, text: str, settings: Settings) -> bytes:
+    """text spoken by a TTS stream nobody else is using, as a 16-bit WAV."""
+    from voicebot.audio_io import play_kwargs
+    from voicebot.tts import output_format
+
+    chunks: list[bytes] = []
+    stream.feed(text)
+    stream.play(on_audio_chunk=lambda c: chunks.append(c.tobytes() if hasattr(c, "tobytes") else bytes(c)),
+                muted=True, **play_kwargs(settings))
+    pcm = b"".join(chunks)
+    if not pcm:
+        raise RuntimeError("the TTS produced no audio")
+    fmt = output_format(stream)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(fmt["channels"])
+        w.setsampwidth(2)
+        w.setframerate(fmt["sample_rate"])
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+def make_synthesizer(shared) -> Callable[[Any, str, AppliedSettings], bytes]:
+    """synthesize(session, text, settings) for previews: the lent slot's own TTS stream set to the draft and set back
+    after; a draft TTS model other than the slot's loads beside it for the preview and is closed after."""
+
+    def synthesize(session, text: str, settings: AppliedSettings) -> bytes:
+        text = to_speech(text)
+        entries = list(shared.entries)
+        current = session.models.current.get("tts") if getattr(session, "models", None) is not None else None
+        if settings.tts_model != current:
+            from voicebot.tts import make_tts
+            entry = _entry(entries, "tts", settings.tts_model)
+            stream = make_tts(dataclasses.replace(shared.settings, **slot_overrides(settings)), entry=entry)
+            try:
+                configure_stream(stream, settings, entries)
+                return synthesize_wav(stream, text, shared.settings)
+            finally:
+                try:
+                    stream.shutdown()
+                except Exception:
+                    log.exception("closing the preview TTS failed")
+        stream = session.stream
+        saved = _stream_settings(stream, settings)
+        try:
+            configure_stream(stream, settings, entries)
+            return synthesize_wav(stream, text, shared.settings)
+        finally:
+            configure_stream(stream, saved, entries)
+
+    return synthesize
+
+
+def _stream_settings(stream, base: AppliedSettings) -> AppliedSettings:
+    """A worker stream's current reference, steps, fast path and স->শ voices, as settings to set back."""
+    if not getattr(stream, "worker", False):
+        return base
+    return dataclasses.replace(base, tts_ref=stream.tts_ref, nfe_step=stream.nfe_step, tts_fast=stream.f5_fast,
+                               sh_voices=tuple(stream.engine.sh_voices))
+
+
+def restart_llm_server(shared, settings: AppliedSettings) -> None:
+    """The shared llama-server on settings.llm_model: the old one is stopped, a new one started for a local model
+    (none for an OpenRouter model). Slots built after this use the new entry."""
+    from voicebot.llm.llama_server import LlamaServer
+    from voicebot.llm.llamacpp_backend import is_cloud
+    from voicebot.llm.select import startup_llm
+
+    old, shared.llm_server = shared.llm_server, None
+    if old is not None:
+        old.close()
+    shared.settings = dataclasses.replace(shared.settings, llm_model=settings.llm_model)
+    shared.llm_entry = startup_llm(shared.entries, shared.settings)
+    if shared.settings.llama_autostart and not is_cloud(shared.llm_entry):
+        server = LlamaServer(shared.settings, model=shared.llm_entry)
+        server.start()
+        shared.llm_server = server
+
+
+def _list_refs(entry, entries: list) -> list[dict]:
+    from voicebot.bn.tts_worker import list_refs
+    return list_refs(entry, entries)
+
+
+def _load_entries(shared) -> list:
+    from voicebot.bn.runs import load_entries
+    from voicebot.web import CATALOG
+    return load_entries(CATALOG, shared.settings.voice_runs_root)
