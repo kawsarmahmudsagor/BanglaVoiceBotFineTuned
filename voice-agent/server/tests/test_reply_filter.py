@@ -141,9 +141,10 @@ def test_clear_drops_queued_instructions(make, events, backend):
     s.inject_instruction("Say the form was saved.")
     s.handle({"type": "clear"})
     backend.gate.set()
-    assert wait_for(lambda: len(done(events)) == 1)
+    assert s.wait_idle(2.0)
     time.sleep(0.2)
     assert len(backend.calls) == 1
+    assert done(events) == []   # the turn running at the clear belongs to no conversation: no done event
 
 
 def test_blank_instruction_is_ignored(make, backend):

@@ -18,7 +18,8 @@ export interface SocketHandlers {
 
 /**
  * One call's WebSocket: JSON events + binary PCM, a ping every HEARTBEAT_MS while open. It does not
- * reconnect: a ticket is single use, so a new call needs a new ticket.
+ * reconnect: the voice service accepts a ticket once (it remembers the ticket's jti), so a new
+ * call needs a new ticket.
  */
 export class VoiceSocket {
   private readonly ws: WebSocket;

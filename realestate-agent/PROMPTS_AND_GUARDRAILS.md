@@ -366,20 +366,16 @@ Args:
 
 ### 6.2 `book_appointment` — `backend/reapp/agent/tools/book_appointment.py`
 
+A booking needs the customer's **full name and mobile number** (no email). They are collected on the
+booking form with `update_booking_form` (listing, time, name, phone), read back, and only then booked.
+The description (`_BOOK_APPOINTMENT` in `backend/reapp/agent/tools/registry.py`):
+
 ```text
-Book a property viewing and send a confirmation to the customer and the agency.
-
-Call this only once the customer has given their full name and email in this
-conversation; ask for
-whatever is missing first. Never pass empty or made-up values.
-
-Args:
-    proposed_datetime: Local ISO 8601 date/time for the viewing, e.g. "2026-08-25T15:00:00".
-    client_full_name: The customer's full name.
-    client_email: The customer's email address, to send the confirmation to.
-    listing_number: The #number search_apartments gave the listing being viewed.
-    property_title: Human-readable title of the listing, only if it wasn't from a search.
-    client_phone: The customer's phone number, if provided.
+Book the viewing on the booking form, as it was last read back to the
+customer. Call it only after update_booking_form said the form is complete,
+you read the name, phone number, property and time back to the customer, and
+they clearly said yes. It takes no arguments: to change a detail, call
+update_booking_form instead.
 ```
 
 ### 6.3 `confirm_interest` (outbound only) — `tools/confirm_interest.py`

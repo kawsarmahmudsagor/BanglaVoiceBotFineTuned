@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type SlotAttempt, retryUntilSlot } from '@/lib/incoming-retry';
+import { type SlotAttempt, retryUntilSlot, wasMissed } from '@/lib/incoming-retry';
 
 const OPTIONS = { everyMs: 5000, maxMs: 60_000 };
 
@@ -65,5 +65,14 @@ describe('retryUntilSlot', () => {
       throw new Error('voice service down');
     });
     await expect(retryUntilSlot(start, OPTIONS)).rejects.toThrow('voice service down');
+  });
+});
+
+describe('wasMissed', () => {
+  it('reads a row the sweep already marked missed as a missed call', () => {
+    expect(wasMissed('missed')).toBe(true);
+    for (const status of ['dispatched', 'in_progress', 'completed', 'cancelled', null, undefined]) {
+      expect(wasMissed(status)).toBe(false);
+    }
   });
 });

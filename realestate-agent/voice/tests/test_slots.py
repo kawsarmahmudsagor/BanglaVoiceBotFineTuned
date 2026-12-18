@@ -47,3 +47,17 @@ def test_status_and_on_release():
     pool.release(slot)
     assert released == [slot]
     assert pool.status()["slots"][slot.id]["state"] == "idle"
+
+
+def test_a_slot_needing_a_rebuild_is_released_failed_until_installed():
+    pool = SlotPool(lambda slot_id, version: object(), 1)
+    slot = pool.acquire()
+    slot.needs_rebuild = True
+    pool.release(slot)
+    assert pool.status()["slots"][0]["state"] == "failed" and pool.acquire() is None
+    assert pool.reserve(slot)
+    pool.restore(slot)   # the rebuild failed: still not reusable
+    assert pool.status()["slots"][0]["state"] == "failed"
+    assert pool.reserve(slot)
+    pool.install(slot, object(), 2)
+    assert slot.needs_rebuild is False and pool.acquire() is slot

@@ -165,6 +165,9 @@ class VoiceSession:
         self._instructions: list[tuple[int, str]] = []
         self._instr_draining = False
         self._instr_gen = 0
+        # Bumped by clear (under _state_lock): a turn that started before a clear keeps nothing of itself (history,
+        # assistant_done, turn record), so a stopped reply cannot leak into the next conversation (wait_idle).
+        self._clear_gen = 0
         self.tools_enabled = bool(tools_enabled and shop is not None)
         self.metrics_sink = metrics_sink
         self.ack_timeout = ack_timeout
@@ -330,6 +333,38 @@ class VoiceSession:
             except Exception:
                 # The drainer must survive a failed turn: later instructions (and later calls on this slot) need it.
                 log.exception("instruction turn failed")
+
+    def wait_idle(self, timeout: float) -> bool:
+        """Waits up to timeout seconds for the running turn (a reply, the greeting, a queued instruction) and the
+        stop of its TTS stream to finish. True when the session is idle in time. Stop the turn first (stop_speaking)
+        and clear it, or this waits for the whole reply."""
+        deadline = time.monotonic() + max(0.0, timeout)
+
+        def left() -> float:
+            return max(0.0, deadline - time.monotonic())
+
+        while True:   # the instruction drainer: after a clear it ends with its running turn
+            with self._instr_lock:
+                draining = self._instr_draining
+            if not draining:
+                break
+            if left() <= 0:
+                return False
+            time.sleep(0.01)
+        if not self._turn_lock.acquire(timeout=left()):
+            return False
+        self._turn_lock.release()
+        stopper = self._stopper
+        if stopper is not None and stopper is not threading.current_thread():
+            stopper.join(left())
+            if stopper.is_alive():
+                return False
+        return True
+
+    def _current_conversation(self, gen: int) -> bool:
+        """Whether no clear happened since a turn that read _clear_gen as gen started."""
+        with self._state_lock:
+            return self._clear_gen == gen
 
     def set_system_prompt(self, prompt: str) -> None:
         """Replaces the system prompt for the next turns (what update_settings {"system_prompt"} does, without the
@@ -597,6 +632,7 @@ class VoiceSession:
             self._cut.clear()
             self._cut_heard = None
             voice, self._pending_voice = self._pending_voice, None
+            gen = self._clear_gen
         armed, _min_ms, fire_now = self._arm_barge(turn_id, "greeting", stop_event)
         if not armed:
             self.audio.mute_input(True)
@@ -642,10 +678,7 @@ class VoiceSession:
             self._wait_for_browser_playback(seconds, stop_event)
             interrupted = stop_event.is_set()
             heard = self._await_cut() if interrupted and browser else None
-            stored = text if heard is None else heard
-            if stored:
-                self.conversation.set_greeting(stored)
-            self._emit({"type": "assistant_done", "text": text, "interrupted": interrupted, "heard": heard})
+            self._finish_greeting(gen, text, interrupted, heard)
         except Exception as e:
             log.exception("greeting turn %d failed", turn_id)
             self._error("tts_error", str(e))
@@ -700,6 +733,7 @@ class VoiceSession:
             self._ack.clear()
             self._cut.clear()
             self._cut_heard = None
+            gen = self._clear_gen
         armed, _min_ms, fire_now = self._arm_barge(turn_id, "greeting", stop_event)
         if not armed:
             self.audio.mute_input(True)
@@ -718,10 +752,7 @@ class VoiceSession:
             self._wait_for_browser_playback(sent, stop_event)
             interrupted = stop_event.is_set()
             heard = self._await_cut() if interrupted else None
-            stored = text if heard is None else heard
-            if stored:
-                self.conversation.set_greeting(stored)
-            self._emit({"type": "assistant_done", "text": text, "interrupted": interrupted, "heard": heard})
+            self._finish_greeting(gen, text, interrupted, heard)
         except Exception as e:
             log.exception("greeting turn %d failed", turn_id)
             self._error("tts_error", str(e))
@@ -734,6 +765,16 @@ class VoiceSession:
             if not armed:
                 self.audio.mute_input(False)
             self._set_status("listening" if self._listening else "idle")
+
+    def _finish_greeting(self, gen: int, text: str, interrupted: bool, heard: str | None) -> None:
+        """The greeting's history entry (what was heard) and assistant_done, unless a clear came since it started."""
+        stored = text if heard is None else heard
+        with self._state_lock:
+            current = self._clear_gen == gen
+            if current and stored:
+                self.conversation.set_greeting(stored)
+        if current:
+            self._emit({"type": "assistant_done", "text": text, "interrupted": interrupted, "heard": heard})
 
     def _playback_started(self, cmd: dict) -> None:
         with self._state_lock:
@@ -1402,7 +1443,8 @@ class VoiceSession:
         self._disarm()
         with self._state_lock:
             self._barge_pending = None
-        self.conversation.clear()
+            self._clear_gen += 1
+            self.conversation.clear()
         self._reset_diarizer()
 
     # ---------- barge-in (spec §2) ----------
@@ -1794,6 +1836,7 @@ class VoiceSession:
             params = self.params
             voice, self._pending_voice = self._pending_voice, None
             messages = self.conversation.messages(llm_user)
+            gen = self._clear_gen
             backend = self.backend
             tool_turn = (ToolTurn(backend, self.shop, self.shop.schemas(), on_call=lambda c: self._on_tool_call(turn_id, c))
                          if self.tools_enabled and getattr(backend, "supports_tools", False) else None)
@@ -1913,7 +1956,8 @@ class VoiceSession:
                 # error there). Without this the turn would end silently as an empty reply.
                 log.error("turn %d: text-to-speech never read the LLM stream; see the RealtimeTTS error above", turn_id)
                 self._error("tts_error", "Text-to-speech failed before speaking; see the server log.")
-                self._emit({"type": "assistant_done", "text": "", "interrupted": False, "heard": None})
+                if self._current_conversation(gen):
+                    self._emit({"type": "assistant_done", "text": "", "interrupted": False, "heard": None})
                 return
             if not errors:
                 self._wait_for_browser_playback(audio_seconds, stop_event)
@@ -1927,7 +1971,8 @@ class VoiceSession:
                     log.error("unexpected error during turn %d", turn_id, exc_info=e)
                 self._error("llm_error", str(e))
                 apology = self._play_apology(browser)
-                self._emit({"type": "assistant_done", "text": apology, "interrupted": False, "heard": None})
+                if self._current_conversation(gen):
+                    self._emit({"type": "assistant_done", "text": apology, "interrupted": False, "heard": None})
                 return
 
             reply = "".join(parts)
@@ -1936,8 +1981,15 @@ class VoiceSession:
             # History keeps only what the user heard (spec §3): the acked text, nothing for an empty
             # ack, or the full reply when no ack came.
             stored = reply if heard is None else heard
-            if stored:
-                self.conversation.add_exchange(llm_user, stored, steps=tool_turn.steps if tool_turn is not None else None)
+            with self._state_lock:
+                current = self._clear_gen == gen
+                if current and stored:
+                    self.conversation.add_exchange(llm_user, stored,
+                                                   steps=tool_turn.steps if tool_turn is not None else None)
+            if not current:
+                # Cleared mid-turn (the call ended): its reply, done event and record belong to no conversation.
+                log.info("turn %d: the conversation was cleared during the turn; its reply is dropped", turn_id)
+                return
             self._emit({"type": "assistant_done", "text": reply, "interrupted": interrupted, "heard": heard})
             with self._state_lock:
                 # Barge-in settings and counts, plus heard (also set by a Stop-button cut with barge-in off).

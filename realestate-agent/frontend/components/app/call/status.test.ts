@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUSY_TEXT, VOICE_DOWN_TEXT, callNotice, statusLabel } from './status';
+import { BUSY_TEXT, SERVICE_ENDED_TEXT, VOICE_DOWN_TEXT, callNotice, statusLabel } from './status';
 
 describe('statusLabel', () => {
   it('names what the agent is doing while connected', () => {
@@ -14,6 +14,7 @@ describe('statusLabel', () => {
     expect(statusLabel('ended', 'idle')).toBe('Call ended');
     expect(statusLabel('error', 'idle')).toBe('Call ended');
     expect(statusLabel('busy', 'idle')).toBe('Call ended');
+    expect(statusLabel('service_ended', 'idle')).toBe('Call ended');
   });
 });
 
@@ -23,6 +24,11 @@ describe('callNotice', () => {
     expect(BUSY_TEXT).toBe('আমাদের এজেন্ট এখন অন্য কলে আছেন, একটু পরে আবার চেষ্টা করুন।');
     expect(callNotice('error')).toBe(VOICE_DOWN_TEXT);
     expect(VOICE_DOWN_TEXT).toBe('ভয়েস সার্ভিস চালু নেই');
+  });
+
+  it('says neutrally that the call ended when the service ended it', () => {
+    expect(callNotice('service_ended')).toBe(SERVICE_ENDED_TEXT);
+    expect(SERVICE_ENDED_TEXT).toBe('কলটি শেষ হয়েছে।');
   });
 
   it('has nothing to say otherwise', () => {

@@ -46,3 +46,5 @@ export type ClientCommand =
 /** Close codes the server uses (voice/revoice/app.py). */
 export const CLOSE_BUSY = 1013;
 export const CLOSE_BAD_TICKET = 4401;
+/** The service ended the call itself (a model switch): shown as a neutral "call ended". */
+export const CLOSE_SERVICE_ENDED = 4000;

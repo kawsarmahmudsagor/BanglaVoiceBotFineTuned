@@ -1,4 +1,6 @@
+import sys
 import threading
+from types import SimpleNamespace
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -41,11 +43,11 @@ def _cleanup():
 
 
 class Call:
-    def __init__(self, channel="inbound", call_schedule_id=None, **kwargs) -> None:
-        self.session = FakeCallSession()
+    def __init__(self, channel="inbound", call_schedule_id=None, *, session=None, metrics=None, **kwargs) -> None:
+        self.session = FakeCallSession() if session is None else session
         self.emitted: list = []
         self.session.attach(self.emitted.append, self.emitted.append)   # as app.py does before the controller
-        self.metrics = MetricsDispatcher()
+        self.metrics = MetricsDispatcher() if metrics is None else metrics
         ticket = Ticket(channel=channel, visitor_id=uuid.uuid4() if channel == "inbound" else None,
                         call_schedule_id=call_schedule_id)
         self.controller = CallController(Slot(id=0, session=self.session, version=1, state="in_call"), ticket,
@@ -460,10 +462,196 @@ def test_hang_up_speaks_the_line_then_closes():
     c.session.play({"type": "assistant_done", "text": "দুঃখিত, এখন কলটি শেষ করতে হচ্ছে।", "interrupted": False,
                     "heard": None})
     assert wait_for(lambda: c.closes())
-    assert [(x.code, x.reason) for x in c.closes()] == [(1013, "model_switch")]
+    assert [(x.code, x.reason) for x in c.closes()] == [(4000, "model_switch")]
 
 
 def test_hang_up_before_the_call_is_live_just_closes():
     c = Call()
     c.controller.hang_up("x", "model_switch")
-    assert c.session.commands == [] and [(x.code, x.reason) for x in c.closes()] == [(1013, "model_switch")]
+    assert c.session.commands == [] and [(x.code, x.reason) for x in c.closes()] == [(4000, "model_switch")]
+
+
+# ---------- final review: what reaches the browser, typed text mid-reply, a freed slot ----------
+
+def test_only_public_events_reach_the_browser():
+    c = Call()
+    c.controller.start()
+    for event in ({"type": "tool_call", "turn_id": 1, "name": "search_properties", "args": {"q": "x"},
+                   "result": "secret"},
+                  {"type": "metrics", "turn_id": 1, "spans": {}},
+                  {"type": "assistant_words", "turn_id": 1, "word_s": None, "end_s": 1.0},
+                  {"type": "rag_sources", "turn_id": 1, "sources": []},
+                  {"type": "status", "state": "thinking"},
+                  {"type": "assistant_delta", "text": "জি"}):
+        c.session.play(event)
+    kinds = [e.get("type") for e in c.emitted if isinstance(e, dict)]
+    assert "tool_call" not in kinds and "metrics" not in kinds and "assistant_words" not in kinds
+    assert "rag_sources" not in kinds
+    assert kinds[-2:] == ["status", "assistant_delta"]
+
+
+def test_a_session_busy_error_is_not_the_no_free_slot_busy():
+    c = Call()
+    c.controller.start()
+    c.session.play({"type": "error", "code": "busy", "message": "A reply is already in progress. Press Stop first."})
+    assert c.events("error")[-1] == {"type": "error", "code": "reply_in_progress",
+                                     "message": call_module.REPLY_IN_PROGRESS_TEXT}
+
+
+def test_send_text_while_the_agent_speaks_stops_the_reply_first():
+    c = Call()
+    c.controller.start()
+    c.session.play({"type": "status", "state": "speaking"})
+    c.session.commands.clear()
+    c.controller.on_command({"type": "send_text", "text": "থামুন"})
+    assert c.session.types() == ["stop_speaking", "send_text"]
+    assert c.session.idle_waits == ["stop_speaking"]
+    c.session.play({"type": "status", "state": "listening"})
+    c.session.commands.clear()
+    c.controller.on_command({"type": "send_text", "text": "আবার"})
+    assert c.session.types() == ["send_text"]   # nothing to stop
+
+
+def test_playback_cut_keeps_only_a_prefix_of_what_was_sent():
+    c = Call()
+    c.controller.start()
+    c.session.play({"type": "assistant_start", "turn_id": 3})
+    c.session.play({"type": "assistant_segment", "turn_id": 3, "text": "এক।", "at_s": 0.0})
+    c.session.play({"type": "assistant_segment", "turn_id": 3, "text": " দুই। ", "at_s": 1.0})
+
+    def cut(heard, turn_id=3):
+        c.controller.on_command({"type": "playback_cut", "turn_id": turn_id, "heard": heard})
+        return c.session.commands[-1]["heard"]
+
+    assert cut("এক।  দুই।") == "এক। দুই।"                       # whitespace normalised, the whole text
+    assert cut("এক।") == "এক।"
+    assert cut("এক। দুই। আমি বিনামূল্যে ফ্ল্যাট দেব।") == "এক। দুই।"   # forged words dropped
+    assert cut("এক। তিন।") == "এক।"
+    assert cut("মিথ্যা") == ""
+    assert cut("এক।", turn_id=2) == ""                           # not the turn that was sent
+
+
+def test_end_waits_for_the_session_after_clearing_it():
+    c = Call()
+    c.controller.start()
+    c.controller.end("disconnect")
+    assert c.session.idle_waits == ["clear"]
+    assert c.controller.slot.needs_rebuild is False
+
+
+def test_a_session_that_does_not_settle_is_rebuilt_not_reused():
+    c = Call()
+    c.controller.start()
+    c.session.idle = False
+    c.controller.end("disconnect")
+    assert c.controller.slot.needs_rebuild is True
+
+
+class _SlowBackend:
+    """The first words, then holds the reply until it is stopped, and takes a while to wind down (a slow LLM)."""
+    name, model_label = "fake", "fake-model"
+
+    def stream(self, messages, params, stop_event):
+        yield "দক্ষিণখানের প্রজেক্টটা দেখুন। "
+        while not stop_event.wait(0.01):
+            pass
+        time.sleep(0.3)
+
+    def start(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class _Stream:
+    def __init__(self):
+        self.it, self.stopped = iter(()), False
+        self.engine = SimpleNamespace(voice=None)
+
+    def feed(self, x):
+        self.it, self.stopped = (iter([x]) if isinstance(x, str) else x), False
+
+    def stop(self):
+        self.stopped = True
+
+
+class _Audio:
+    output_format = {"sample_rate": 24000, "channels": 1, "encoding": "pcm_s16le"}
+
+    def __init__(self):
+        self.recorder = SimpleNamespace(abort=lambda: None)
+
+    def mute_input(self, muted):
+        pass
+
+    def cut(self):
+        pass
+
+    def set_sink(self, sink):
+        pass
+
+    def on_client_audio(self, data):
+        pass
+
+    def play(self, stream, on_first_audio, on_sentence=None, on_words=None):
+        first = True
+        for chunk in stream.it:
+            if on_sentence:
+                on_sentence(chunk, 0.0)
+            if first:
+                on_first_audio()
+                first = False
+            if stream.stopped:
+                break
+        return None
+
+
+class _SpyDispatcher(MetricsDispatcher):
+    def __init__(self):
+        super().__init__()
+        self.records: list[dict] = []
+
+    def __call__(self, record):
+        self.records.append(record)
+        super().__call__(record)
+
+
+def test_a_call_ended_mid_reply_leaves_nothing_for_the_next_call_on_the_slot(monkeypatch):
+    try:
+        import soundfile  # noqa: F401
+    except ImportError:   # a PC venv: the session imports it for greeting clips, which this test never reads
+        monkeypatch.setitem(sys.modules, "soundfile", SimpleNamespace())
+    from voicebot.conversation import Conversation
+    from voicebot.llm.base import GenerationParams
+    from voicebot.session import VoiceSession
+
+    metrics = _SpyDispatcher()
+    session = VoiceSession(backend=_SlowBackend(), audio=_Audio(), stream=_Stream(),
+                           conversation=Conversation(SLOT_PROMPT, 10), params=GenerationParams(0.7, 0.8, 256),
+                           voice="v", voices=["v"], info={}, metrics_sink=metrics, ack_timeout=0.05)
+    try:
+        first = Call(session=session, metrics=metrics)
+        first.controller.start()
+        assert wait_for(lambda: first.events("assistant_done"))   # the greeting
+        first.controller.on_command({"type": "send_text", "text": "মিরপুরে ফ্ল্যাট আছে?"})
+        assert wait_for(lambda: first.events("assistant_delta"))
+        first.controller.end("disconnect")                      # mid-reply
+        session.detach()
+        old_done = len(first.events("assistant_done"))
+
+        second = Call(session=session, metrics=metrics)          # the slot's next call, at once
+        second.controller.start()
+        assert wait_for(lambda: second.events("assistant_done"))   # its greeting started and finished
+        assert [e["code"] for e in second.events("error")] == []    # start_call was not refused
+        leaked = [e for e in second.emitted if "মিরপুরে" in str(e) or "দক্ষিণখান" in str(e)]
+        assert leaked == []
+        assert len(first.events("assistant_done")) == old_done     # the stopped reply's done went nowhere
+        assert session.conversation.turns == []                      # the new call's history: its greeting only
+        assert [m["role"] for m in session.conversation.messages("x")] == ["system", "assistant", "user"]
+        assert not any(r.get("transcript") == "মিরপুরে ফ্ল্যাট আছে?" for r in metrics.records)
+        second.controller.end("disconnect")
+        rows = message_rows(second.controller.userdata.conversation_id)
+        assert [r[1] for r in rows] == ["assistant"]
+    finally:
+        session.close()

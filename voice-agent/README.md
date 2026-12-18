@@ -46,7 +46,7 @@ Open `http://localhost:5180` (and `/call` for the call page).
 | `LLM_BACKEND` / `LLAMA_HF_REPO` | `llamacpp` / `unsloth/Qwen3.5-9B-GGUF:Q4_K_M` | LLM; another GGUF is only an env change |
 | `LLM_MODEL` | empty | catalog slug of the LLM to start with (`qwen3-5-9b`, `gemma-4-e4b`, `bangla-llm-qwen2-5-7b` or a run id with a GGUF export; a catalog entry whose `.gguf` file is missing on this machine is not listed); empty = the llm entry whose model is `LLAMA_HF_REPO`. The UI's LLM dropdown switches it (restarts llama-server; needs `LLAMA_AUTOSTART=true`) |
 | `LLAMA_PARALLEL` | 1 | llama-server `--parallel` slots (concurrent chats); 1 keeps the command unchanged; `LLAMA_CTX` is split across the slots |
-| `OPENROUTER_PROVIDER_SORT` | `throughput` | provider routing sent with every OpenRouter request (LLM, TTS, STT): `throughput`, `latency`, `price`, or `off` for none |
+| `OPENROUTER_PROVIDER_SORT` | `throughput` | provider routing sent with every OpenRouter request (LLM, TTS, STT): `throughput`, `latency`, `price`, or `off` for none. The playground now defaults to `throughput` too (the real-estate voice service shares this setting); `off` restores the old behaviour (no provider field) |
 | `LLAMA_PORT`, `WEB_PORT` | 8091, 8020 | own ports so the bot runs beside LocalVoiceAgent |
 | `STT_FINAL` / `STT_REALTIME` | `r-5af3e11f` / `off` | startup model slugs from `catalog.toml` or the runs |
 | `TTS_MODEL` | `r-238b721e` | startup TTS slug |

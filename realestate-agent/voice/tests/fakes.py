@@ -76,6 +76,8 @@ class FakeCallSession(FakeSession):
         self.conversation = SimpleNamespace(system_prompt=SLOT_PROMPT)
         self.reply_filter_factory = None
         self.instructions: list[str] = []
+        self.idle = True          # what wait_idle answers
+        self.idle_waits: list = []   # per wait_idle call: the type of the last command before it
         self.audio = SimpleNamespace(output_format={"sample_rate": 32000, "channels": 1, "encoding": "pcm_s16le"})
 
     @property
@@ -105,6 +107,10 @@ class FakeCallSession(FakeSession):
 
     def inject_instruction(self, text: str) -> None:
         self.instructions.append(text)
+
+    def wait_idle(self, timeout: float) -> bool:
+        self.idle_waits.append(self.commands[-1]["type"] if self.commands else None)
+        return self.idle
 
     def play(self, event: dict) -> None:
         self.emit(event)

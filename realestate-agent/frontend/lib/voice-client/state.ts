@@ -1,7 +1,15 @@
 import type { AgentState, ServerEvent } from './protocol';
-import { CLOSE_BAD_TICKET, CLOSE_BUSY } from './protocol';
+import { CLOSE_BAD_TICKET, CLOSE_BUSY, CLOSE_SERVICE_ENDED } from './protocol';
 
-export type Connection = 'idle' | 'connecting' | 'connected' | 'busy' | 'error' | 'ended';
+/** service_ended: the voice service ended the call itself (e.g. a model switch), not the visitor or agent. */
+export type Connection =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'busy'
+  | 'error'
+  | 'ended'
+  | 'service_ended';
 
 export interface TranscriptItem {
   id: string;
@@ -17,6 +25,11 @@ export interface VoiceState {
   micOn: boolean;
   /** The last error the server (or the ticket request) reported, for display. */
   error: string | null;
+  /**
+   * The call is up on a voice slot (its config event came). The socket opens before the server
+   * looks for a free slot, so until then a busy error means no free slot; after it, never.
+   */
+  callStarted: boolean;
 }
 
 export type Action =
@@ -36,6 +49,7 @@ export const initialState: VoiceState = {
   transcript: [],
   micOn: false,
   error: null,
+  callStarted: false,
 };
 
 function last(items: TranscriptItem[]): TranscriptItem | undefined {
@@ -65,6 +79,8 @@ function openAssistant(items: TranscriptItem[]): TranscriptItem | undefined {
 function applyServer(state: VoiceState, e: ServerEvent): VoiceState {
   const items = state.transcript;
   switch (e.type) {
+    case 'config':
+      return { ...state, callStarted: true };
     case 'status':
       return { ...state, agentState: e.state };
     case 'user_partial': {
@@ -109,7 +125,9 @@ function applyServer(state: VoiceState, e: ServerEvent): VoiceState {
       return { ...state, transcript: replaceLast(items, { text, final: true }) };
     }
     case 'error':
-      if (e.code === 'busy') return { ...state, connection: 'busy', error: e.message };
+      // No free slot: only while the call is being set up. Mid-call, nothing ends the call on "busy".
+      if (e.code === 'busy' && !state.callStarted)
+        return { ...state, connection: 'busy', error: e.message };
       return { ...state, error: e.message };
     default:
       return state;
@@ -127,8 +145,9 @@ export function reducer(state: VoiceState, action: Action): VoiceState {
     case 'closed': {
       const base = { ...state, agentState: 'idle' as const, micOn: false };
       // The busy error is followed by 1013; keep "busy" (and its message) instead of "ended".
-      if (state.connection === 'busy' || action.code === CLOSE_BUSY)
+      if (state.connection === 'busy' || (action.code === CLOSE_BUSY && !state.callStarted))
         return { ...base, connection: 'busy' };
+      if (action.code === CLOSE_SERVICE_ENDED) return { ...base, connection: 'service_ended' };
       if (action.code === CLOSE_BAD_TICKET) {
         return {
           ...base,

@@ -57,6 +57,12 @@ def test_ticket_roundtrip():
     assert claims["call_schedule_id"] == str(call)
 
 
+def test_each_ticket_has_its_own_jti():
+    # The voice service accepts a ticket once: it remembers the jti until the ticket expires.
+    first, second = _decode(issue_ticket("inbound")), _decode(issue_ticket("inbound"))
+    assert first["jti"] and second["jti"] and first["jti"] != second["jti"]
+
+
 def test_ticket_leaves_out_ids_not_given_and_takes_a_ttl():
     claims = _decode(issue_ticket("inbound", ttl_s=5))
     assert claims["exp"] - claims["iat"] == 5

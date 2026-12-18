@@ -53,10 +53,11 @@ class Settings(BaseSettings):
     viewing_start_hour: int = Field(8, ge=0, le=23)
     viewing_end_hour: int = Field(18, ge=1, le=24)
 
-    # Outbound cold calls: how long the agent waits for someone to answer
-    # (join the room) before marking the call "missed" and exiting. The
-    # dashboard's incoming-call screen rings for 60s, so keep this above that.
-    coldcall_ring_timeout_s: float = 120.0
+    # Outbound cold calls: how long a dispatched call may go unanswered before
+    # the scheduler's sweep marks it "missed". The dashboard's incoming-call
+    # screen rings for up to 60 s and then retries a busy line for up to ~64 s
+    # more, so keep this well above 124 s or the sweep wins that race.
+    coldcall_ring_timeout_s: float = 180.0
 
     # Knowledge base: Chroma server (chromadb/chroma, HTTP only -- the embedded
     # client must never be shared between processes) and where uploaded

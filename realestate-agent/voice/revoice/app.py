@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from reapp.config import get_settings
-from revoice.auth import Ticket, TicketError, verify_ticket
+from revoice.auth import Ticket, TicketError, UsedTickets, verify_ticket
 from revoice.config import VoiceConfig
 from revoice.internal import create_internal_router
 from revoice.settings_apply import Applier
@@ -26,6 +26,8 @@ CLOSE_TRY_AGAIN_LATER = 1013
 CLOSE_GOING_AWAY = 1001
 CLOSE_BAD_TICKET = 4401
 CLOSE_INTERNAL_ERROR = 1011
+# The service ended the call (a model switch): the browser shows a neutral "call ended", not the busy line (1013).
+CLOSE_SERVICE_ENDED = 4000
 DRAIN_S = 0.5
 BUSY_TEXT = "আমাদের এজেন্ট এখন অন্য কলে আছেন, একটু পরে আবার চেষ্টা করুন।"
 FORBIDDEN_COMMANDS = frozenset({"update_settings", "select_model", "update_rag", "clear", "rescan"})
@@ -39,13 +41,26 @@ class CloseCall:
     reason: str = "end_call"
 
 
-def _same_origin(origin: str | None, host: str | None, allowed: list[str]) -> bool:
-    """Non-browser clients (no Origin), pages served from this host, and the configured CORS origins."""
+_LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def _same_origin(origin: str | None, host: str | None, allowed: list[str], *, peer: str | None = None,
+                 forwarded_host: str | None = None) -> bool:
+    """Non-browser clients (no Origin), pages served from this host, and the configured CORS origins. Behind the
+    frontend's proxy (Next.js rewrites /voice/* to this service from the same machine) the page's host arrives as
+    X-Forwarded-Host: trusted only when the TCP peer is loopback, so a LAN or tunnel origin works through the proxy
+    while direct access from elsewhere still needs BACKEND_CORS_ORIGINS."""
     if not origin:
         return True
     if origin.rstrip("/") in allowed:
         return True
-    return bool(host) and urlsplit(origin).netloc.lower() == host.lower()
+    netloc = urlsplit(origin).netloc.lower()
+    if host and netloc == host.lower():
+        return True
+    if forwarded_host and peer in _LOOPBACK:
+        # The first entry is the host the browser asked for (a chain of proxies appends theirs).
+        return netloc == forwarded_host.split(",")[0].strip().lower()
+    return False
 
 
 def _forbidden(command: dict) -> bool:
@@ -72,6 +87,7 @@ def create_app(config: VoiceConfig, pool: SlotPool | None = None,
         allowed_origins = get_settings().cors_origins
     allowed = [o.rstrip("/") for o in allowed_origins]
     state: dict = {"pool": pool, "call_factory": call_factory, "applier": applier}
+    used_tickets = UsedTickets()
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -94,7 +110,9 @@ def create_app(config: VoiceConfig, pool: SlotPool | None = None,
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
-        if not _same_origin(ws.headers.get("origin"), ws.headers.get("host"), allowed):
+        peer = ws.client.host if ws.client is not None else None
+        if not _same_origin(ws.headers.get("origin"), ws.headers.get("host"), allowed, peer=peer,
+                            forwarded_host=ws.headers.get("x-forwarded-host")):
             log.warning("rejected WebSocket from origin %r", ws.headers.get("origin"))
             await ws.close(code=1008)
             return
@@ -102,6 +120,10 @@ def create_app(config: VoiceConfig, pool: SlotPool | None = None,
         try:
             ticket = verify_ticket(ws.query_params.get("ticket", ""), config.jwt_secret)
         except TicketError:
+            await ws.close(code=CLOSE_BAD_TICKET)
+            return
+        if not used_tickets.claim(ticket.jti, ticket.expires_at):
+            log.warning("rejected a reused call ticket")
             await ws.close(code=CLOSE_BAD_TICKET)
             return
         pool, call_factory = state["pool"], state["call_factory"]
@@ -242,9 +264,9 @@ def create_app(config: VoiceConfig, pool: SlotPool | None = None,
 
 
 def start_service(config: VoiceConfig) -> Runtime:
-    """Loads the shared parts (catalog, the shared llama-server for a local LLM on port 8092 with 3 parallel slots,
-    GPU sampler) and builds the slot plan's slots one at a time on the saved settings (spec §6.4). A slot that fails
-    to load is left failed (status shows it); the next apply retries it."""
+    """Loads the shared parts (catalog, the shared llama-server for a local LLM on port 8092 with one parallel slot
+    per call slot (VOICE_SLOTS), GPU sampler) and builds the slot plan's slots one at a time on the saved settings
+    (spec §6.4). A slot that fails to load is left failed (status shows it); the next apply retries it."""
     from voicebot.config import Settings
     from voicebot.slot_parts import build_shared
 
@@ -252,7 +274,7 @@ def start_service(config: VoiceConfig) -> Runtime:
     from revoice.call import CallController
     from revoice.settings_apply import SlotBuilder, from_config, service_settings
 
-    env = service_settings(Settings.load())
+    env = service_settings(Settings.load(), config.slots)
     applied = from_config(agent_config_service.load(), env)
     shared = build_shared(dataclasses.replace(env, llm_model=applied.llm_model))
     builder = SlotBuilder(shared, config.logs_dir)

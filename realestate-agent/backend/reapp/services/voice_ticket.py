@@ -1,6 +1,7 @@
 """Short-lived tickets the browser presents to the voice service's /ws.
 
-The voice service verifies them with the same JWT_SECRET (HS256, audience "voice")."""
+The voice service verifies them with the same JWT_SECRET (HS256, audience "voice") and accepts each one once:
+it remembers the jti until the ticket expires."""
 
 import time
 import uuid
@@ -30,6 +31,7 @@ def issue_ticket(
         "channel": channel,
         "iat": issued_at,
         "exp": issued_at + ttl_s,
+        "jti": uuid.uuid4().hex,
     }
     if visitor_id is not None:
         claims["visitor_id"] = str(visitor_id)

@@ -46,3 +46,12 @@ export async function retryUntilSlot(
     await wait(Math.min(everyMs, left), signal);
   }
 }
+
+/**
+ * Whether a call whose start failed was missed meanwhile: while the page rings and retries a busy
+ * line, the scheduler's sweep (or another tab) can mark the row missed first, and the ticket request
+ * is then refused (409). That is a missed call, not a voice service that is down.
+ */
+export function wasMissed(status: string | null | undefined): boolean {
+  return status === 'missed';
+}

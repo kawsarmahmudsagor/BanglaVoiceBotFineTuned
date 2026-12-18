@@ -16,6 +16,8 @@ class Slot:
     version: int
     state: SlotState
     call: Any = None
+    # Set by a call whose session did not settle after it (revoice.call): released as failed and rebuilt, never reused.
+    needs_rebuild: bool = False
 
 
 class SlotPool:
@@ -47,10 +49,11 @@ class SlotPool:
         return None
 
     def release(self, slot: Slot) -> None:
+        """Gives a slot back: idle, or failed when it needs a rebuild (the settings applier rebuilds it)."""
         with self._lock:
             slot.call = None
             if slot.state in ("in_call", "preview"):
-                slot.state = "idle"
+                slot.state = "failed" if slot.needs_rebuild else "idle"
         if self.on_release is not None:
             self.on_release(slot)
 
@@ -68,12 +71,14 @@ class SlotPool:
         """A loading slot's new session: the slot is idle on version. Returns the session it replaced."""
         with self._lock:
             old, slot.session, slot.version, slot.state = slot.session, session, version, "idle"
+            slot.needs_rebuild = False
             return old
 
     def restore(self, slot: Slot) -> None:
-        """A loading slot whose rebuild failed: idle on its old session, failed if it never had one."""
+        """A loading slot whose rebuild failed: idle on its old session, failed if it never had one or that session needs
+        a rebuild."""
         with self._lock:
-            slot.state = "idle" if slot.session is not None else "failed"
+            slot.state = "idle" if slot.session is not None and not slot.needs_rebuild else "failed"
 
     def add(self) -> Slot:
         """A new slot, loading, with no session yet (install or restore it), on the lowest free id."""

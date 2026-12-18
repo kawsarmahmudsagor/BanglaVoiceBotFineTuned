@@ -1600,3 +1600,37 @@ def test_no_retry_by_default_and_apology_text_is_spoken(make, backend, events, s
     _flaky(backend, 5); s = make(apology_text="দুঃখিত")
     s.handle({"type": "send_text", "text": "x"}); wait_for(lambda: events and events[-1].get("state") == "idle")
     assert len(backend.calls) == 1 and stream.fed_text == "দুঃখিত"
+
+
+# ---------- clear mid-turn and wait_idle (the real-estate service reuses a session for the next call) ----------
+
+def test_a_turn_cleared_midway_keeps_nothing(gated_session, backend, events, conv, sink):
+    s = gated_session
+    s.handle({"type": "send_text", "text": "Hi"}); wait_for(lambda: "assistant_delta" in types(events))
+    s.handle({"type": "stop_speaking"}); s.handle({"type": "clear"})
+    assert s.wait_idle(2.0) is True
+    assert conv.turns == []
+    assert "assistant_done" not in types(events) and "metrics" not in types(events)
+    assert not any("turn_id" in r and "event" not in r for r in sink)
+    backend.gate.set()
+    s.handle({"type": "send_text", "text": "Again"}); wait_for(lambda: "assistant_done" in types(events))
+    assert conv.turns == [("Again", "Hello there.")]
+
+def test_wait_idle_times_out_while_a_turn_runs(gated_session, backend, events):
+    gated_session.handle({"type": "send_text", "text": "Hi"}); wait_for(lambda: "assistant_delta" in types(events))
+    assert gated_session.wait_idle(0.1) is False
+    backend.gate.set()
+    assert gated_session.wait_idle(2.0) is True
+    assert "assistant_done" in types(events)
+
+def test_wait_idle_on_an_idle_session_returns_at_once(session):
+    started = time.monotonic()
+    assert session.wait_idle(1.0) is True and time.monotonic() - started < 0.5
+
+def test_a_greeting_cleared_midway_keeps_nothing(session, stream, events, conv, tmp_path):
+    stream.greeting = lambda: (GREETING, greeting_wav(tmp_path, seconds=3))
+    session.handle({"type": "start_call"}); wait_for(lambda: "speaking" in [e.get("state") for e in events])
+    session.handle({"type": "stop_speaking"}); session.handle({"type": "clear"})
+    assert session.wait_idle(2.0) is True
+    assert "assistant_done" not in types(events)
+    assert [m["role"] for m in conv.messages("x")] == ["system", "user"]

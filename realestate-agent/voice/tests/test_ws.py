@@ -7,14 +7,14 @@ from fastapi.testclient import TestClient
 from jose import jwt
 from starlette.websockets import WebSocketDisconnect
 
-from revoice.app import BUSY_TEXT, CloseCall, create_app
+from revoice.app import BUSY_TEXT, CloseCall, _same_origin, create_app
 from revoice.config import VoiceConfig
 from revoice.slots import SlotPool
 from fakes import FakeController, FakeSession
 
 
 def make_ticket(secret: str) -> str:
-    claims = {"aud": "voice", "channel": "inbound", "visitor_id": str(uuid.uuid4()),
+    claims = {"aud": "voice", "channel": "inbound", "visitor_id": str(uuid.uuid4()), "jti": uuid.uuid4().hex,
               "exp": datetime.now(timezone.utc) + timedelta(minutes=5)}
     return jwt.encode(claims, secret, algorithm="HS256")
 
@@ -46,10 +46,15 @@ class Harness:
         self.pool = SlotPool(build, size)
         config = VoiceConfig(internal_token="t", jwt_secret=secret, heartbeat_s=heartbeat_s)
         self.client = TestClient(create_app(config, self.pool, factory, allowed_origins=["http://allowed.test"]))
-        self.url = "/ws?ticket=" + make_ticket(secret)
+        self.secret = secret
         # A persistent portal keeps the event loop alive after a socket closes, so the shielded cleanup can finish.
         self.client.__enter__()
         OPEN.append(self.client)
+
+    @property
+    def url(self) -> str:
+        """A fresh ticket each time: a ticket opens one call."""
+        return "/ws?ticket=" + make_ticket(self.secret)
 
 
 def wait_for(cond, timeout=3.0):
@@ -198,3 +203,39 @@ def test_close_request_during_start_closes(secret):
         assert exc.value.code == 4400
     assert wait_for(lambda: all(s["state"] == "idle" for s in h.pool.status()["slots"]))
     assert h.controllers[0].ended == ["bad_call"]
+
+
+def test_a_ticket_opens_one_call(h):
+    url = h.url
+    with h.client.websocket_connect(url) as ws:
+        ws.send_json({"type": "ping"})
+        assert wait_for(lambda: h.controllers and h.controllers[0].started)
+    with h.client.websocket_connect(url) as again:
+        with pytest.raises(WebSocketDisconnect) as exc:
+            again.receive_json()
+        assert exc.value.code == 4401
+    assert len(h.controllers) == 1
+
+
+def test_same_origin_trusts_the_forwarded_host_only_from_loopback():
+    lan = "http://192.168.1.20:3000"
+    # Through the Next.js proxy: the peer is loopback and X-Forwarded-Host names the page's host.
+    assert _same_origin(lan, "127.0.0.1:8030", [], peer="127.0.0.1", forwarded_host="192.168.1.20:3000")
+    assert _same_origin(lan, "127.0.0.1:8030", [], peer="::1", forwarded_host="192.168.1.20:3000, proxy:80")
+    # Another page's host, or a header from a peer that is not the local proxy: refused.
+    assert not _same_origin(lan, "127.0.0.1:8030", [], peer="127.0.0.1", forwarded_host="evil.test")
+    assert not _same_origin(lan, "127.0.0.1:8030", [], peer="192.168.1.50", forwarded_host="192.168.1.20:3000")
+    assert not _same_origin(lan, "127.0.0.1:8030", [], peer="127.0.0.1")
+    # BACKEND_CORS_ORIGINS and the service's own host still work, and a non-browser client has no Origin.
+    assert _same_origin(lan, "127.0.0.1:8030", [lan])
+    assert _same_origin("http://127.0.0.1:8030", "127.0.0.1:8030", [])
+    assert _same_origin(None, "127.0.0.1:8030", [])
+
+
+def test_forwarded_host_from_a_remote_peer_is_rejected(h):
+    # The test client's peer is "testclient", not loopback: its X-Forwarded-Host is not trusted.
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with h.client.websocket_connect(h.url, headers={"origin": "http://lan.test:3000",
+                                                        "x-forwarded-host": "lan.test:3000"}):
+            pass
+    assert exc.value.code == 1008

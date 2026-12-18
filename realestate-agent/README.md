@@ -55,6 +55,11 @@ ssh -L 3000:localhost:3000 <user>@<vm-ip>
 The browser only allows the microphone on `localhost` or HTTPS, so use the tunnel (or put HTTPS in
 front); opening the VM's plain-HTTP address from the PC gives no mic.
 
+The call WebSocket goes through the frontend's proxy (`/voice/ws`, rewritten by `next.config.ts`), so any
+origin that reaches the frontend (localhost, a LAN address, a tunnel or an HTTPS front) is accepted: the voice
+service trusts the page host in `X-Forwarded-Host` from its local proxy only. A browser that opens the voice
+service directly, not through the frontend, needs its origin in `BACKEND_CORS_ORIGINS`.
+
 Trained STT/TTS runs from the MLOps dashboard show up in the dashboard's Model lists after you press
 **Rescan runs** there.
 
@@ -65,13 +70,18 @@ exports it into the voice process). `.env.example` documents every key. The voic
 
 - `INTERNAL_TOKEN`, `JWT_SECRET`: shared by the backend and voice service.
 - `VOICE_HOST` (default 127.0.0.1), `VOICE_PORT` (8030), `VOICE_SLOTS` (3), `VOICE_LOGS_DIR`,
-  `VOICE_HEARTBEAT_S`, `VOICE_DRAIN_TIMEOUT_S`.
+  `VOICE_HEARTBEAT_S`, `VOICE_DRAIN_TIMEOUT_S` (how long a local LLM switch waits for running calls to end
+  before hanging them up).
 - `OPENROUTER_API_KEY`, `OPENROUTER_PROVIDER_SORT=throughput`.
-- `LLAMA_CTX` (see below). The voice service fixes the llama-server itself at `--parallel 3`, port 8092,
-  container `realestate-llama`; those are not env settings.
+- `LLAMA_CTX` (see below). The voice service runs the llama-server itself with `--parallel` = `VOICE_SLOTS`
+  (one llama.cpp slot per call slot), port 8092, container `realestate-llama`; port and container are not env
+  settings.
+- `COLDCALL_RING_TIMEOUT_S` (180): an unanswered dispatched cold call is marked missed after this; keep it
+  above the incoming-call screen's 60 s ring plus its ~64 s of busy-line retries.
 
 **llama.cpp splits `-c` (`LLAMA_CTX`) across its `--parallel` slots.** With 3 slots every call gets a third
-of it, so set `LLAMA_CTX` to 3x the context one call needs (8192 per call means `LLAMA_CTX=24576`).
+of it, so set `LLAMA_CTX` to `VOICE_SLOTS` x the context one call needs (3 x 8192 per call means
+`LLAMA_CTX=24576`).
 A too-small value truncates the prompt on long calls.
 
 ## Tests

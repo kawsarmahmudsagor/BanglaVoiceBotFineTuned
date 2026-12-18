@@ -38,8 +38,9 @@ APOLOGY_WAV = "apology.wav"   # in each slot's logs dir
 HEADROOM_MB = 2048
 PREVIEW_MAX_CHARS = 300
 # The shared llama-server of this service (spec §4): its own port and container so the playground's (8091) can stay
-# installed, and one llama.cpp slot per call slot. Context sizing stays in the env (LLAMA_CTX).
-SERVICE_LLAMA = {"llama_parallel": 3, "llama_port": 8092, "llama_container": "realestate-llama"}
+# installed; its --parallel is one llama.cpp slot per call slot (VOICE_SLOTS, service_settings). Context sizing stays
+# in the env (LLAMA_CTX).
+SERVICE_LLAMA = {"llama_port": 8092, "llama_container": "realestate-llama"}
 # voicebot.bn.tts_worker's DEFAULT_NFE_STEP / DEFAULT_F5_FAST (that module needs RealtimeTTS, absent on a PC venv).
 DEFAULT_NFE_STEP = 16
 DEFAULT_F5_FAST = True
@@ -98,9 +99,9 @@ def slot_overrides(s: AppliedSettings) -> dict:
             "llm_temperature": s.temperature, "llm_max_tokens": s.max_tokens, "openrouter_api_key": s.api_key}
 
 
-def service_settings(env: Settings) -> Settings:
-    """The env Settings with this service's llama-server port, container and parallel slots."""
-    return dataclasses.replace(env, **SERVICE_LLAMA)
+def service_settings(env: Settings, slots: int = 3) -> Settings:
+    """The env Settings with this service's llama-server port, container and parallel slots (one per call slot)."""
+    return dataclasses.replace(env, llama_parallel=max(1, slots), **SERVICE_LLAMA)
 
 
 def _entry(entries, kind: str, slug: str):
@@ -284,7 +285,8 @@ class Applier:
 
     def _on_release(self, slot: Slot) -> None:
         """A call or preview gave the slot back: retire it if the pool is over its limit, else rebuild it if its
-        settings are stale (not while an LLM switch waits: that rebuilds every slot after the restart)."""
+        settings are stale or its session needs a rebuild (released failed), not while an LLM switch waits: that
+        rebuilds every stale or failed slot after the restart."""
         with self._lock:
             limit, version, switching = self._limit, self._version, self._switching
         if len(self.pool.slots) > limit:
@@ -292,7 +294,7 @@ class Applier:
                 log.info("slot %d retired after its call (slot limit %d)", slot.id, limit)
                 self._jobs.submit(_close_session, slot.session)
             return
-        if slot.version < version and not switching and self.pool.reserve(slot):
+        if (slot.version < version or slot.state == "failed") and not switching and self.pool.reserve(slot):
             self._jobs.submit(self._guarded, self._rebuild, slot)
 
     # ---------- status, preview, catalog ----------

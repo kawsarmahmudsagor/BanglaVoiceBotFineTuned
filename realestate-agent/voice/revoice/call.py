@@ -9,6 +9,7 @@ slot alone and finalizes only what it wrote itself.
 
 import logging
 import random
+import re
 import threading
 import time
 from typing import Callable
@@ -25,7 +26,7 @@ from reapp.agent.tools.registry import tools_for
 from reapp.agent.userdata import SessionUserdata
 from reapp.services import agent_config_service
 from reapp.services.agent_config_service import ResolvedAgentConfig, render_template
-from revoice.app import CLOSE_INTERNAL_ERROR, CLOSE_TRY_AGAIN_LATER, CloseCall
+from revoice.app import CLOSE_INTERNAL_ERROR, CLOSE_SERVICE_ENDED, CloseCall
 from revoice.auth import Ticket
 from revoice.persist import (CallTranscript, MetricsDispatcher, TurnPersister, WriteBuffer, mark_answered,
                              mark_completed)
@@ -38,15 +39,26 @@ log = logging.getLogger(__name__)
 BAD_CALL_TEXT = "এই কলটি শুরু করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।"
 START_FAILED_TEXT = "একটু সমস্যা হয়েছে, কলটি শুরু করা যায়নি। একটু পরে আবার চেষ্টা করুন।"
 BAD_COMMAND_TEXT = "এই কমান্ডটি চেনা যায়নি।"
+REPLY_IN_PROGRESS_TEXT = "এজেন্ট এখনও উত্তর দিচ্ছেন, একটু পরে আবার লিখুন।"
 CLOSE_NORMAL = 1000
 CLOSE_BAD_CALL = 4400
 # After the agent's end_call: wait this long for its goodbye's assistant_done before closing the socket.
 END_CALL_WAIT_S = 10.0
-# hang_up: how long a running reply may take to stop before the line is spoken.
+# hang_up and send_text: how long a running reply may take to stop before the line is spoken or the text sent.
 TURN_STOP_WAIT_S = 3.0
+# end: how long the stopped reply may take to finish before the slot is freed; past it the slot is rebuilt, not reused.
+IDLE_WAIT_S = 5.0
+# The session events a visitor's browser gets (spec §5); tool calls, metrics and the rest stay on the server.
+PUBLIC_EVENTS = frozenset({"config", "status", "user_partial", "user_transcript", "assistant_start", "assistant_delta",
+                           "assistant_segment", "assistant_done", "barge_in", "error", "shortlist", "listing_focus",
+                           "booking_form", "booking_form_result", "end_call"})
 SESSION_COMMANDS = frozenset({"start_listening", "stop_listening", "stop_speaking", "send_text", "playback_started",
                               "playback_cut"})
 BOOKING_COMMANDS = frozenset({"booking_form_submit", "booking_form_confirm", "booking_form_edit"})
+
+
+def _normalise(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _drop_event(event: dict) -> None:
@@ -103,6 +115,10 @@ class CallController:
         self._end_call_seen = False
         self._reply_done = threading.Event()
         self._status: str | None = None   # the session's last status event (thinking, speaking, listening, idle)
+        # The text the browser was sent for the running turn (its assistant_segments), for playback_cut: a visitor
+        # can only say they heard a prefix of it.
+        self._spoken_turn: int | None = None
+        self._spoken: list[str] = []
 
     # ---------- start ----------
 
@@ -188,8 +204,20 @@ class CallController:
     # ---------- session events ----------
 
     def _on_event(self, event: dict) -> None:
-        self._emit(event)
         kind = event.get("type") if isinstance(event, dict) else None
+        if kind not in PUBLIC_EVENTS:
+            return
+        if kind == "error" and event.get("code") == "busy":
+            # The session's "a reply is already in progress": not the no-free-slot busy the browser ends a call on.
+            event = {"type": "error", "code": "reply_in_progress", "message": REPLY_IN_PROGRESS_TEXT}
+        self._emit(event)
+        if kind == "assistant_start":
+            with self._event_lock:
+                self._spoken_turn, self._spoken = event.get("turn_id"), []
+        elif kind == "assistant_segment":
+            with self._event_lock:
+                if event.get("turn_id") == self._spoken_turn and isinstance(event.get("text"), str):
+                    self._spoken.append(event["text"])
         if kind == "assistant_done":
             with self._event_lock:
                 greeting, self._greeting_pending = self._greeting_pending, False
@@ -222,7 +250,8 @@ class CallController:
     def hang_up(self, text: str, reason: str) -> None:
         """Ends the call from the service's side (revoice.settings_apply, an LLM switch): the running reply stops,
         text is spoken through the TTS (the text greeting path) and kept in the transcript, and once it has played
-        (end_call_wait_s at most) the socket closes with 1013 (try again later) and ends the call with reason."""
+        (end_call_wait_s at most) the socket closes with CLOSE_SERVICE_ENDED (4000: the browser shows a neutral "call
+        ended", not the busy line) and ends the call with reason."""
         with self._lock:
             live = self._state == "live"
             if live:
@@ -232,7 +261,7 @@ class CallController:
                     except Exception:
                         log.exception("session %s failed", command["type"])
         if not live:
-            self._emit(CloseCall(CLOSE_TRY_AGAIN_LATER, reason))
+            self._emit(CloseCall(CLOSE_SERVICE_ENDED, reason))
             return
         deadline = time.monotonic() + TURN_STOP_WAIT_S
         while self._status in ("thinking", "speaking") and time.monotonic() < deadline:
@@ -245,7 +274,7 @@ class CallController:
             if self._state != "live":
                 return
             self.slot.session.handle({"type": "start_call", "greeting_mode": "text", "greeting_text": text})
-        threading.Thread(target=self._close_after_goodbye, args=(CLOSE_TRY_AGAIN_LATER, reason), name="hang-up",
+        threading.Thread(target=self._close_after_goodbye, args=(CLOSE_SERVICE_ENDED, reason), name="hang-up",
                          daemon=True).start()
 
     # ---------- commands ----------
@@ -254,14 +283,16 @@ class CallController:
         kind = cmd.get("type")
         if kind == "ping":
             return
+        if kind == "send_text":
+            self._send_text(cmd)
+            return
         with self._lock:
             if self._state != "live":
                 log.info("command %r ignored: call is %s", kind, self._state)
                 return
             if kind in SESSION_COMMANDS:
-                if kind == "send_text":
-                    with self._event_lock:
-                        self._greeting_pending = False
+                if kind == "playback_cut":
+                    cmd = {**cmd, "heard": self._heard_prefix(cmd.get("turn_id"), cmd.get("heard"))}
                 self.slot.session.handle(cmd)
                 return
         if kind in BOOKING_COMMANDS:
@@ -271,6 +302,39 @@ class CallController:
             self._viewing_command(cmd.get("property_id"))
             return
         self._emit({"type": "error", "code": "bad_command", "message": BAD_COMMAND_TEXT})
+
+    def _send_text(self, cmd: dict) -> None:
+        """Typed text while the agent is speaking stops that reply first (as the voice's barge-in does), waits for it
+        to wind down (TURN_STOP_WAIT_S at most), then goes to the session."""
+        with self._lock:
+            if self._state != "live":
+                log.info("command 'send_text' ignored: call is %s", self._state)
+                return
+            with self._event_lock:
+                self._greeting_pending = False
+            replying = self._status in ("thinking", "speaking")
+            if replying:
+                self.slot.session.handle({"type": "stop_speaking"})
+        if replying and not self.slot.session.wait_idle(TURN_STOP_WAIT_S):
+            log.info("the stopped reply did not finish within %.1fs; sending the text anyway", TURN_STOP_WAIT_S)
+        with self._lock:
+            if self._state == "live":
+                self.slot.session.handle(cmd)
+
+    def _heard_prefix(self, turn_id, heard) -> str:
+        """What a playback_cut may claim was heard: the longest prefix of heard (whitespace normalised) that is also a
+        prefix of the text sent for that turn, so a visitor cannot put words in the agent's mouth."""
+        if not isinstance(heard, str):
+            return heard
+        with self._event_lock:
+            spoken = " ".join(s.strip() for s in self._spoken) if turn_id == self._spoken_turn else ""
+        heard, spoken = _normalise(heard), _normalise(spoken)
+        n = 0
+        for a, b in zip(heard, spoken):
+            if a != b:
+                break
+            n += 1
+        return heard[:n].rstrip()
 
     def _viewing_command(self, property_id) -> None:
         """The website page the caller has open: its listing id ('' once they leave it). The listing is numbered
@@ -344,6 +408,17 @@ class CallController:
             session.handle({"type": "clear"})
         except Exception:
             log.exception("clearing the session conversation failed")
+        # The stopped reply must finish before the slot takes another call: it would otherwise still hold the session
+        # when the next call's greeting starts. A session that does not settle is rebuilt, never reused.
+        try:
+            idle = session.wait_idle(IDLE_WAIT_S)
+        except Exception:
+            log.exception("waiting for the session to go idle failed")
+            idle = False
+        if not idle:
+            log.warning("slot %d: the session did not go idle within %.1fs after the call; rebuilding it",
+                        self.slot.id, IDLE_WAIT_S)
+            self.slot.needs_rebuild = True
 
     def _finalize(self, userdata: SessionUserdata, transcript: CallTranscript, persister: TurnPersister | None,
                   reason: str) -> None:

@@ -11,7 +11,7 @@ import { VoiceSessionProvider, useVoiceSession } from '@/components/voice/voice-
 import { useAgentErrors } from '@/hooks/useAgentErrors';
 import { useRingtone } from '@/hooks/useRingtone';
 import { type CallDeclineReason, type Client, type IncomingCall, api } from '@/lib/api-client';
-import { type SlotAttempt, retryUntilSlot } from '@/lib/incoming-retry';
+import { type SlotAttempt, retryUntilSlot, wasMissed } from '@/lib/incoming-retry';
 
 const RING_TIMEOUT_MS = 60_000;
 // Answering while every voice slot is busy: try again this often, for this long, then miss the call.
@@ -142,11 +142,19 @@ function IncomingCallScreen() {
         setPhase('live');
         return;
       }
-      // Nobody could take the call: it is missed, and the schedule page says so.
+      // Nobody could take the call: it is missed, and the schedule page says so. A 409 means the
+      // row is already missed (the scheduler's sweep got there first): the same outcome.
       await api.markCallMissed(id, NO_SLOT_REASON).catch(() => {});
       router.replace(SCHEDULE_PATH);
     } catch (error) {
       if (abort.signal.aborted) return;
+      // A refused ticket (409) while retrying usually means the sweep marked the call missed.
+      const latest = await api.incomingCall(id).catch(() => null);
+      if (abort.signal.aborted) return;
+      if (wasMissed(latest?.status)) {
+        router.replace(SCHEDULE_PATH);
+        return;
+      }
       console.error('Could not start the call:', error);
       setPhase('failed');
     }

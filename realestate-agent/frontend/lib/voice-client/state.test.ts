@@ -69,12 +69,45 @@ describe('voice state', () => {
 
   it('busy error sets the connection to busy; other errors only set the message', () => {
     expect(run([{ type: 'error', code: 'busy', message: 'b' }]).connection).toBe('busy');
+    // The socket opens before the server looks for a slot: still setting up until config comes.
+    const opened = reducer(reducer(initialState, { kind: 'connecting' }), { kind: 'opened' });
+    expect(run([{ type: 'error', code: 'busy', message: 'b' }], opened).connection).toBe('busy');
     const s = run([{ type: 'error', code: 'tts_error', message: 'tts' }], {
       ...initialState,
       connection: 'connected',
     });
     expect(s.connection).toBe('connected');
     expect(s.error).toBe('tts');
+  });
+
+  it('a busy error mid-call does not end the call', () => {
+    const live = run([{ type: 'config', output_format: null }], {
+      ...initialState,
+      connection: 'connected',
+    });
+    const s = run(
+      [
+        { type: 'error', code: 'busy', message: 'b' },
+        { type: 'error', code: 'reply_in_progress', message: 'r' },
+      ],
+      live
+    );
+    expect(s.connection).toBe('connected');
+    expect(s.error).toBe('r');
+    expect(reducer(live, { kind: 'closed', code: 1013 }).connection).toBe('ended');
+  });
+
+  it('a close by the service (model switch) is a neutral ended state, not busy', () => {
+    const live = run([{ type: 'config', output_format: null }], {
+      ...initialState,
+      connection: 'connected',
+    });
+    expect(reducer(live, { kind: 'closed', code: 4000 }).connection).toBe('service_ended');
+  });
+
+  it('a busy close before the call started is still busy', () => {
+    const opened = reducer(reducer(initialState, { kind: 'connecting' }), { kind: 'opened' });
+    expect(reducer(opened, { kind: 'closed', code: 1013 }).connection).toBe('busy');
   });
 
   it('starting a call clears the previous transcript', () => {

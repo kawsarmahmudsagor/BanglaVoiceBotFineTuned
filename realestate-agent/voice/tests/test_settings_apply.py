@@ -148,6 +148,8 @@ def test_slot_overrides_and_service_settings():
                  "openrouter_api_key": "k"}
     s = service_settings(ENV)
     assert (s.llama_parallel, s.llama_port, s.llama_container) == (3, 8092, "realestate-llama")
+    assert service_settings(ENV, 2).llama_parallel == 2   # one llama.cpp slot per call slot (VOICE_SLOTS)
+    assert service_settings(ENV, 5).llama_parallel == 5
 
 
 # ---------- slot plan ----------
@@ -273,6 +275,15 @@ def test_heavier_tts_shrinks_the_pool_and_lighter_grows_it(h):
     h.applier.apply()
     h.applier.wait()
     assert [s.id for s in h.pool.slots] == [0, 1, 2] and h.versions() == [3, 3, 3]
+
+
+def test_a_slot_released_needing_a_rebuild_is_rebuilt(h):
+    slot = h.pool.acquire()
+    old = slot.session
+    slot.needs_rebuild = True
+    h.pool.release(slot)
+    h.applier.wait()
+    assert slot.session is not old and old.closed and h.states()[slot.id] == "idle" and not slot.needs_rebuild
 
 
 def test_extra_busy_slot_is_retired_on_release(h):
