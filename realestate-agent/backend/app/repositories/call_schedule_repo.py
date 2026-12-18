@@ -102,3 +102,25 @@ def claim_due_entries(db: Session, *, limit: int = 5) -> list[CallScheduleEntry]
     if not claimed_ids:
         return []
     return list(db.scalars(select(CallScheduleEntry).where(CallScheduleEntry.id.in_(claimed_ids))))
+
+
+def mark_unanswered_missed(db: Session, *, dispatched_before: datetime) -> list[uuid.UUID]:
+    """Dispatched rows nobody answered (answered_at NULL) since before
+    `dispatched_before` become 'missed' in one UPDATE. Returns their ids."""
+    stmt = (
+        update(CallScheduleEntry)
+        .where(
+            CallScheduleEntry.status == CallStatus.dispatched,
+            CallScheduleEntry.answered_at.is_(None),
+            CallScheduleEntry.dispatched_at < dispatched_before,
+        )
+        .values(
+            status=CallStatus.missed,
+            outcome="not answered",
+            completed_at=datetime.now(timezone.utc),
+        )
+        .returning(CallScheduleEntry.id)
+    )
+    ids = list(db.scalars(stmt))
+    db.commit()
+    return ids

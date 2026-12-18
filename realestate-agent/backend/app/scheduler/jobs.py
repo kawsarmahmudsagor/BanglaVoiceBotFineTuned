@@ -1,10 +1,11 @@
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from psycopg.errors import UndefinedTable
 from sqlalchemy.exc import ProgrammingError
 
+from app.config import get_settings
 from app.db.session import SessionLocal
 from app.rag import jobs as rag_jobs
 from app.repositories import call_schedule_repo, conversation_repo
@@ -25,6 +26,23 @@ async def poll_due_calls() -> None:
 
     for entry in due_entries:
         logger.info("dispatched cold call for call_schedule=%s", entry.id)
+
+
+async def sweep_unanswered_calls() -> None:
+    """Marks dispatched cold calls nobody answered within coldcall_ring_timeout_s
+    as missed (no dashboard tab open, or nobody picked up). Runs on an interval
+    via APScheduler (see worker.py)."""
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=get_settings().coldcall_ring_timeout_s)
+
+    def _sweep() -> list:
+        db = SessionLocal()
+        try:
+            return call_schedule_repo.mark_unanswered_missed(db, dispatched_before=cutoff)
+        finally:
+            db.close()
+
+    for entry_id in await asyncio.to_thread(_sweep):
+        logger.info("cold call call_schedule=%s not answered, marked missed", entry_id)
 
 
 # A conversation still "active" this long after its last message lost its agent

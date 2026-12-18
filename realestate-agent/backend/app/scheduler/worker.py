@@ -7,6 +7,7 @@ from app.scheduler.jobs import (
     poll_due_calls,
     process_embedding_jobs,
     sweep_stale_conversations,
+    sweep_unanswered_calls,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -16,6 +17,7 @@ logger = logging.getLogger("scheduler")
 async def main() -> None:
     scheduler = AsyncIOScheduler()
     scheduler.add_job(poll_due_calls, "interval", seconds=30, id="poll_due_calls")
+    scheduler.add_job(sweep_unanswered_calls, "interval", seconds=30, id="sweep_unanswered_calls")
     scheduler.add_job(
         sweep_stale_conversations,
         "interval",
