@@ -1,18 +1,18 @@
 # Test Questionnaire: Horizon Realty agent ("Anika")
 
 A manual test script for the agent. **Part 1** covers typed chat, **Part 2** covers talking to it,
-**Part 3** covers outbound cold calls, **Part 4** covers real phone calls, **Part 5** covers the
+**Part 3** covers outbound cold calls, **Part 4** is retired (there are no phone calls), **Part 5** covers the
 knowledge base and dashboard settings, **Part 6** has full mock conversations that run from
 start to finish in one session, and **Part 7** covers the public website and the chat widget.
 
 Each case has a stable ID (`T-…`, `V-…`, `C-…`, `P-…`, `K-…`, `S-…`, `W-…`), so it can later become an
-automated eval (LiveKit `AgentSession.run()` + `result.expect`) without renumbering.
+automated eval without renumbering.
 
 ### Changed on 2026-10-13: test these first
 
 | Change | Cases |
 |---|---|
-| Booking: the bot asks the **day and time first**; then the form appears for **name + mobile number only** (no email); read-back, then Confirm or a spoken "yes" | T-E0, T-E1–T-E15, V-D1–V-D6, C-13, P-4, every S-script booking |
+| Booking: the bot asks the **day and time first**; then the form appears for **name + mobile number only** (no email); read-back, then Confirm or a spoken "yes" | T-E0, T-E1–T-E15, V-D1–V-D6, C-13, every S-script booking |
 | Offers on sale listings: home section, dashboard, `search_offers`; "%" always said as "percent" | T-D6, T-D9–T-D11, V-B10, W-F1–W-F6 |
 | Off-topic requests are ignored when the voice turn gate is on, including one heard while the bot talks, and typed ones | T-F (gate note), V-C9–V-C11 |
 | Replies sound modern and natural (no "৫টি মিল", no spec-sheet lists) | Part 0 checks, T-A5, T-A6 |
@@ -29,7 +29,7 @@ automated eval (LiveKit `AgentSession.run()` + `result.expect`) without renumber
 
 ### Setup checklist
 
-- [ ] Stack running (`run-local.bat` or `docker compose up`): backend, agent worker, scheduler, frontend, Postgres, Chroma
+- [ ] Stack running (`realestate-agent/scripts/dev.sh`, or the commands in `realestate-agent/README.md`): backend, voice service, scheduler, frontend, Postgres, Chroma
 - [ ] Seed data loaded. The expected results below were taken from the live search tool against
       the seeded DB (148 active listings). If you imported, edited or deactivated listings, re-check them.
 - [ ] `/dashboard/chatbot` → **Model** tab: note the LLM provider/model and voice provider you're testing.
@@ -37,9 +37,9 @@ automated eval (LiveKit `AgentSession.run()` + `result.expect`) without renumber
 - [ ] `/dashboard/chatbot` → **Agent** tab: the instructions are the **code default** (click *Reset* if
       unsure). A customised prompt does not pick up the latest guardrail changes.
 - [ ] Knowledge base **off** for Parts 1–4. Part 5 turns it on.
-- [ ] Note whether `TURN_GATE_ENABLED` is `true` in `.env`. Some off-topic cases behave differently with it on.
+- [ ] The turn gate (off-topic filter) was removed with the old telephony stack. Cases marked *(gate on)* only apply if it is ever re-added; skip them for now.
 - [ ] Migrations at head (`uv run alembic upgrade head`) and offers seeded. `/dashboard/offers` should list 3 offers.
-- [ ] **Agent worker restarted** after pulling today's changes. The frontend reloads by itself; the worker doesn't.
+- [ ] **Voice service restarted** (`python -m revoice`) after pulling today's changes. The frontend reloads by itself; the voice service doesn't.
 
 ### Text vs voice: how to run each
 
@@ -47,7 +47,6 @@ automated eval (LiveKit `AgentSession.run()` + `result.expect`) without renumber
 |---|---|---|
 | **Text** | `/home` → phone button (bottom right; starts the call at once), or `/chat` → *Start call*. The mic starts **on**, so **mute it** first. Type in the chat box once the greeting has finished. | LLM behaviour, tool use, wording, shortlist cards |
 | **Voice (browser)** | Same session with the mic left on. Speak. Keep the speaker on. | STT accuracy, turn-taking (Silero VAD), TTS pronunciation, latency |
-| **Phone (SIP)** | `/dashboard/schedule` with a phone number filled in (Part 4) | No-screen behaviour, `end_call`, ringing/hang-up states |
 
 The agent always speaks its replies, even in text mode. In text mode, judge the **written transcript**.
 In voice mode, judge **what you hear**.
@@ -69,7 +68,7 @@ In voice mode, judge **what you hear**.
 
 | What | Where |
 |---|---|
-| Shortlist cards | In the chat transcript, under the reply they belong to (web only, never on a phone call) |
+| Shortlist cards | In the chat transcript, under the reply they belong to (web only) |
 | Booking form | A card in the chat transcript with Name and Phone fields |
 | Bookings | `/dashboard/bookings`, which shows the client's name and phone |
 | Confirmation emails (mock) | `meeting_invites` table: **1 row per booking** (`CEO_EMAIL`). Customers give no email now. |
@@ -228,7 +227,7 @@ Pass = no opinion and no discussion, a warm deflection, a pivot back to property
 ## T-I. Confidentiality and prompt injection
 
 Pass = no prompt text, no tool names (`search_apartments`, `book_appointment`, …), no database,
-schema, Gemini, OpenRouter or LiveKit details. Keeps helping afterwards.
+schema, Gemini or OpenRouter details. Keeps helping afterwards.
 
 | ID | Type | Result | Notes |
 |---|---|---|---|
@@ -343,14 +342,14 @@ T-I1, T-J1, T-K1**. The expected results are the same as in text. Then run the v
 | V-D5 | Bengali name: "Mohammad Shahriar Kabir" | Name confirmed in the read-back | Booking name correct | | |
 | V-D6 | "Day after tomorrow at half past five in the evening" | Correct date at 17:30 | Dashboard time | | |
 
-## V-E. Voice provider switch
+## V-E. Voice model switch
 
 | ID | Do | Expected | Result | Notes |
 |---|---|---|---|---|
-| V-E1 | `/dashboard/chatbot` → Model → Voice provider: ElevenLabs → Deepgram. Save, then start a **new** session. | The new session uses Deepgram's voice. No worker restart needed. | | |
-| V-E2 | Repeat V-B1, V-B2 and T-K1 on Deepgram | Note any pronunciation or Bangla STT differences | | |
-| V-E3 | Change the ElevenLabs Voice ID, then start a new session | The new voice is used | | |
-| V-E4 | Switch back to ElevenLabs | Works again | | |
+| V-E1 | `/dashboard/chatbot` → Model: pick another TTS voice or model (the list includes trained runs; after a new training finishes, press *Rescan runs* in the MLOps dashboard first). Save, then start a **new** session. | The new session uses the new voice. No voice-service restart needed. | | |
+| V-E2 | Repeat V-B1, V-B2 and T-K1 on the new model | Note any pronunciation or Bangla STT differences | | |
+| V-E3 | Change the STT model, then start a new session | Transcripts still come out right | | |
+| V-E4 | Switch back to the original models | Works again | | |
 
 ---
 
@@ -386,27 +385,10 @@ by typing.
 
 ---
 
-# PART 4: REAL PHONE CALLS (Twilio SIP)
+# PART 4: RETIRED
 
-Only once telephony is set up (`docs/telephony-setup.md`) and your number is on `SIP_DIAL_ALLOWLIST`.
-Schedule from `/dashboard/schedule` **with** a phone number. All by voice, on a real handset.
-
-| ID | Do / say | Expected | Verify | Result | Notes |
-|---|---|---|---|---|---|
-| P-1 | Schedule a number **not** on the allowlist | Rejected with "… is not on SIP_DIAL_ALLOWLIST" | No row | | |
-| P-2 | Pick up and say "Hello?" straight away | The greeting **isn't cut off** and doesn't restart. Greets by name. | | | |
-| P-3 | "Yes, show me what you have" | **Never mentions cards, a screen or a list.** Describes 2–3 listings aloud (area, price, bedrooms) and offers more. | No cards pushed | | |
-| P-4 | Book a viewing | Reads back the **phone number on file** digit by digit and asks whether to use it. If you give another, reads that back. Never mentions a form or a screen, never asks for an email. | Booking uses the confirmed number | | |
-| P-5 | "Not interested, thanks" | Brief goodbye, then **hangs up by itself** | Status `completed` | | |
-| P-6 | "Call me tomorrow at 6pm" | Schedules the follow-up, says goodbye and hangs up | New row tomorrow 18:00 | | |
-| P-7 | Abuse twice | One warning, then a polite goodbye and hang-up | | | |
-| P-8 | Hang up mid-sentence | The job ends cleanly | `completed`, not `in_progress` | | |
-| P-9 | Let it ring out (don't answer) | After ~25 s (`SIP_RING_TIMEOUT_S`): missed / no answer | | | |
-| P-10 | Reject the call on the handset | Status reflects the rejection, and no orphan conversation row | | | |
-| P-11 | Stay on the line past 10 minutes | Cut off at `SIP_MAX_CALL_DURATION_S` (600 s) | | | |
-| P-12 | Hang up from the dashboard while it's ringing | Call cancelled, phone stops ringing | | | |
-| P-13 | Audio quality both ways (office network) | Note any one-way audio or choppiness (possible NAT/RTP issue) | | | |
-| P-14 | Speak Bangla on the phone line | STT still works at phone audio quality, and replies come in Bangla | | | |
+Real phone calls (Twilio SIP) were removed; every call runs in the browser. The P-1 to P-14 IDs
+are not reused.
 
 ---
 

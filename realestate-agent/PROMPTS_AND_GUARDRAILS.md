@@ -15,7 +15,7 @@ block so a change can be made in the right place.
   └─ contains {knowledge_scope}  → §2A or §2B (B only if knowledge base is enabled)
 [Show-one-listing rule] → §4A, browser sessions only
 [B. Call task]          → §3A inbound  OR  §3B outbound cold call (cold call only if the lead loaded)
-[C. Phone note]         → §4, only on real phone (SIP) calls
+[C. Phone note]         → §4: retired, there are no phone calls any more
 ```
 
 Then, separately from the system prompt:
@@ -173,7 +173,7 @@ don't have it".
 
 `backend/reapp/agent/persona.py`
 
-### 3A. Inbound (web chat/talk, or inbound phone) — `_INBOUND_TASK`
+### 3A. Inbound (web chat/talk) — `_INBOUND_TASK`
 
 ```text
 CURRENT CALL: an inbound customer has connected. Find out what kind of place they're looking
@@ -258,36 +258,13 @@ this viewing and asking whether it's a good time to talk.
 
 ---
 
-## 4. Phone-call note  (C)  — only when `is_phone_call`
+## 4. Phone-call note  (C)  — retired
 
-`backend/reapp/agent/persona.py` → `_PHONE_CALL_NOTE`
-
-```text
-PHONE CALL: the customer has no screen — never mention cards, a screen or a list. Describe at
-most two or three listings aloud, briefly (area, price, bedrooms), and offer more. Keep every
-turn short.
-Booking a viewing: {email_instruction}
-When the conversation is over ({end_reasons}), call end_call on its own, with no goodbye
-first: it then asks you for the goodbye, and the call ends once you've said it. Never leave the
-line open.
-```
-
-`{email_instruction}` is one of (`_phone_email_instruction`):
-
-- Email on file:
-  `the email on file is {client.email}. Read it back and ask them to confirm it rather than spell an address; once confirmed, use it for book_appointment.`
-- No email on file:
-  `no email is on file, so ask for one and read it back to confirm before booking.`
-
-`{end_reasons}` depends on the channel (only a cold call can schedule a callback):
-
-- Cold call (`_END_REASONS_OUTBOUND`):
-  `they've booked, asked to be called later, aren't interested, or stay abusive after a warning`
-- Inbound phone (`_END_REASONS_INBOUND`):
-  `they've booked, said they'll call back later, aren't interested, or stay abusive after a warning`
-
-> §3A says "kindly ask for their full name and email" and §4 overrides the email part on phone calls.
-> The two are concatenated in the same prompt (3A then 4).
+Telephony (Twilio/SIP) was removed. Every call is a browser call to the voice service
+(`realestate-agent/voice`), so no prompt carries a phone-call note, and `{email_instruction}` /
+`{end_reasons}` no longer exist. Cold calls are rung in the browser on the dashboard's
+incoming-call page. The `is_phone_call` column on conversations is a legacy flag kept for
+old rows.
 
 ### 4A. Showing one listing — browser sessions only
 
@@ -311,8 +288,7 @@ listing. Examples:
 `backend/reapp/agent/listing_focus.py` strips the marker from the LLM stream, so TTS, the
 transcript and chat history never see it. It then sends that card on the `listing-focus` topic.
 If a reply has no marker, a fallback checks the finished reply. When the reply names exactly one
-shown listing, by its title or its price, that listing's card is sent. Nothing is sent on a phone
-call, in a reply that searched or touched the booking, or while the booking form is on screen.
+shown listing, by its title or its price, that listing's card is sent. Nothing is sent in a reply that searched or touched the booking, or while the booking form is on screen.
 The browser search-result string (§7) also reminds the model: "When a later reply is about just
 one of these, open it with [show:#number]".
 
@@ -357,7 +333,7 @@ In Bangla, greet {client_name} by name, introduce yourself and {agency_name}, sa
 ## 6. Tool descriptions (what the model sees)
 
 Tools available: inbound = `search_apartments`, `book_appointment` (+ `search_knowledge_base` if
-KB enabled, + `end_call` on phone). Outbound adds `confirm_interest`, `schedule_followup`.
+KB enabled, + `end_call`). Outbound adds `confirm_interest`, `schedule_followup`.
 
 ### 6.1 `search_apartments` — `backend/reapp/agent/tools/search_apartments.py`
 
@@ -394,7 +370,7 @@ Args:
 Book a property viewing and send a confirmation to the customer and the agency.
 
 Call this only once the customer has given their full name and email in this
-conversation (on a phone call, confirming the email on file counts); ask for
+conversation ; ask for
 whatever is missing first. Never pass empty or made-up values.
 
 Args:
@@ -444,34 +420,21 @@ Args:
         query (e.g. "service charge for rentals").
 ```
 
-### 6.6 `end_call` — `backend/reapp/agent/entrypoint.py`
+### 6.6 `end_call` — `backend/reapp/agent/tools/registry.py`
 
-**Phone calls** (`_END_CALL_DESCRIPTION`, LiveKit's `EndCallTool`): the built-in description says
-to generate no text with the call, so the model calls end_call alone and says the goodbye from
-the tool's result (`end_instructions`); the library deletes the room once that has played.
-
-```text
-Call it on its own, with no goodbye first (its result asks you for one): once they've booked, asked to be called later, said they're not interested, or want to end the call.
-```
-
-**Browser calls** (`_BROWSER_END_CALL_DESCRIPTION`, `backend/reapp/agent/browser_end_call.py`):
-a wrap-up ("thanks, that's all") gets "anything else?" first. A goodbye, or a no to that
-question, gets the goodbye and end_call in the same reply. The tool waits until the goodbye has
-played, then calls the browser's `end_call` RPC (`frontend/hooks/useAgentEndCall.ts`). The
-browser waits until the agent stops speaking, then ends the call the way the End call button
-does. If the model calls end_call with no goodbye before it, the result asks for one, and the
-browser is told after that reply. If the browser never ends the call, the agent deletes the
-room after 2 minutes.
+One description for every call (the voice service's `revoice/call.py` closes the WebSocket once the
+goodbye has played, waiting at most `END_CALL_WAIT_S` = 10 s for the reply's `assistant_done`):
 
 ```text
-Call it once the customer says goodbye (bye, আল্লাহ হাফেজ, আসি তাহলে), or says no when you ask whether they need anything else -- in your goodbye reply, after the goodbye. When they only thank you or say that's all, ask whether they need anything else first, and don't call it. Not when a thanks comes with a question or they clearly want to go on.
+Ends the call. Say your goodbye first, then call this in the same reply: the call ends once
+the goodbye has played. Nothing more can be said after it.
 ```
 
 **Tool availability**
 - Inbound sessions never get `confirm_interest` / `schedule_followup` (they'd only fail).
 - `search_knowledge_base` is registered only when the KB is enabled; the prompt mentions it only
   in that case (§2B), so the prompt never points at a missing tool.
-- `end_call` on every call: `EndCallTool` on phone calls, `BrowserEndCall` in the browser.
+- `end_call` on every call (it emits an `end_call` event; the voice service closes the call after the goodbye).
 - `confirm_interest` / `schedule_followup` refuse to run outside an outbound cold-call session.
 - A cold call whose lead can't be loaded runs as inbound (prompt and tools).
 - `backend/tests/test_prompts.py` asserts, for every channel, that the prompt never mentions a
@@ -483,7 +446,6 @@ Call it once the customer says goodbye (bye, আল্লাহ হাফেজ,
   stored card, not from the model.
 - Date/time must parse as ISO 8601 and be in the future; a naive time is read as the agency
   timezone.
-- Phone calls: the email on file is read back for confirmation rather than spelled out.
 
 **Search**
 - Unknown amenities are dropped from the query and the model is told (so it can't claim them).
@@ -514,32 +476,21 @@ Call it once the customer says goodbye (bye, আল্লাহ হাফেজ,
     before the first letter, so a reply opening with "25 লাখ" isn't read in English first.
   - The taka sign `৳` (U+09F3) doesn't count as Bengali script. Phone-like numbers (including
     ones in Bengali digits) are left as digits.
-- STT: ElevenLabs Scribe v2 Realtime with no `language_code` (auto-detects per turn; Bengali is
-  officially supported). TTS: ElevenLabs, model from `ELEVENLABS_TTS_MODEL` (Deepgram selectable).
-  **There is no hard language allow-list in code; the English/Bangla/Banglish limit lives only in
+- STT and TTS run in the voice service (`realestate-agent/voice`) on the BanglaVoiceBot pipeline: the
+  STT and TTS models and the TTS reference voice come from the dashboard's Model tab (the catalog and
+  the trained runs of the voice-agent), each falling back to the voice service's `.env`
+  (`STT_FINAL`, `TTS_MODEL`, `TTS_REF`). New training runs appear in the model lists after
+  "Rescan runs" in the MLOps dashboard.
+- The LLM is called through OpenRouter (`OPENROUTER_API_KEY`, or the key saved in the dashboard) with
+  `OPENROUTER_PROVIDER_SORT=throughput`, or through the local llama.cpp server. llama.cpp splits
+  `LLAMA_CTX` across its `--parallel` slots (`LLAMA_PARALLEL=3` here), so `LLAMA_CTX` must be 3x the
+  per-call context the model needs.
+- Latin words in a reply are respelled for the TTS only (`voicebot.bn.latin`); the transcript keeps
+  them as written.
+- **There is no hard language allow-list in code; the English/Bangla/Banglish limit lives only in
   the prompt (§1).**
-- **TTS model** (env `ELEVENLABS_TTS_MODEL`; both list Bengali, `eleven_multilingual_v2` does not):
-  - `eleven_v4_turbo`, the default: built for voice agents, ~0.4 s to first audio in a short
-    Bangla test.
-  - `eleven_v3`: more expressive, ~0.95 s to first audio.
-  - Each sentence is synthesized over REST (`StreamAdapter` in `entrypoint.py`), so `eleven_v3`
-    works even though ElevenLabs offers no WebSocket streaming for it.
-  - The Deepgram fallback voices are English-only (`aura-2-*-en`), so Bangla replies degrade
-    once every ElevenLabs key is spent.
-- **ElevenLabs through OpenRouter**: the dashboard's voice provider "ElevenLabs via OpenRouter"
-  (env default: `ELEVENLABS_PROVIDER=openrouter`). Same voice, paid with the OpenRouter key
-  (`reapp/agent/openrouter_audio.py`).
-  - The voice model is picked in the dashboard (the env default is
-    `ELEVENLABS_OPENROUTER_TTS_MODEL`, `elevenlabs/eleven-v4-turbo`). Transcription uses
-    `ELEVENLABS_OPENROUTER_STT_MODEL` (`elevenlabs/scribe-v2`).
-  - The dashboard's Voice card previews any provider/model/voice in English and Bangla
-    (`reapp/services/voice_preview.py`). Each preview spends that provider's credits.
-  - OpenRouter has no realtime Scribe: each turn is uploaded once the VAD hears the caller stop,
-    so no interim transcripts. One English sentence took ~2.7 s to transcribe and ~1.9 s to
-    synthesize in a live test. Each transcription is capped at 8 s, with one retry.
-  - Scribe still auto-detects the language (no hint sent), but transcripts carry no language tag.
-  - Deepgram stays the last-resort fallback when `DEEPGRAM_API_KEY` is set.
-- SIP calls are capped at `sip_max_call_duration_s` (default 600 s).
+- The call length is not capped by a SIP limit; the voice service has per-call slots (`VOICE_SLOTS`,
+  default 3) and drains active calls on shutdown (`VOICE_DRAIN_TIMEOUT_S`).
 
 **Config**
 - Prompt templates are validated against an allowed-placeholder list per field
@@ -552,13 +503,13 @@ Call it once the customer says goodbye (bye, আল্লাহ হাফেজ,
 
 | # | Item | Status | What was done / recommended |
 |---|------|--------|-----------------------------|
-| 1 | **Language limit is prompt-only** — nothing in STT/TTS enforces it. | *Advice* | Add a cheap per-turn check on the STT transcript by Unicode range (Latin / Bengali / other). When "other" dominates a turn, inject a one-line reminder to answer in English asking the customer to switch. Add eval transcripts (Hindi, Urdu, Arabic, Chinese, mixed Bangla-English) as regression tests. Banglish and English are both Latin script and can't be told apart this way, so that distinction stays in the prompt. The voice side is handled: the default TTS is now `eleven_v4_turbo`, with `eleven_v3` selectable in env; both list Bengali (§9). |
+| 1 | **Language limit is prompt-only** — nothing in STT/TTS enforces it. | *Advice* | Add a cheap per-turn check on the STT transcript by Unicode range (Latin / Bengali / other). When "other" dominates a turn, inject a one-line reminder to answer in English asking the customer to switch. Add eval transcripts (Hindi, Urdu, Arabic, Chinese, mixed Bangla-English) as regression tests. Banglish and English are both Latin script and can't be told apart this way, so that distinction stays in the prompt. The voice side is handled by the Bangla STT/TTS models of the voice service (§9). |
 | 2 | **Banglish digits** — a Banglish reply has no Bengali characters, so digits were spoken as English words ("twenty-two thousand taka"). | *Fixed* | Reversed the earlier "keep English numbers" decision: the agent no longer replies in Banglish. Bangla or Banglish input gets a Bengali-script reply with Bengali digits, so the speech step speaks the numbers in Bangla ("বাইশ হাজার টাকা"), and English replies stay fully English (§1, §9). The speech step still speaks Latin-script digits in English if a Banglish line does slip through. |
 | 3 | **Dashboard overrides** — a customised §1/§5 prompt doesn't receive default edits. | *Advice* | Store a hash/version of the default each override was based on. Show a "default changed" badge with a diff in the dashboard, and offer a one-click merge or reset. Longer term, split the prompt: a code-owned block (hard rules, BOUNDARIES, language, date) always appended, plus an editable persona/tone block. **Note:** installs with a customised identity prompt do not get the compaction or the new BOUNDARIES/currency lines. The task and phone notes are code-owned and changed for everyone. |
 | 4 | **Prompt-injection defence for user messages** is the "HARD RULE" text only. | *Advice* | Keep the prompt rule; a regex input filter is easy to bypass and blocks honest messages. The real protection is that tools validate their inputs (booking already checks name, email, listing number and future date), and KB content is sandboxed (§8). Log turns matching "ignore previous instructions"/"system prompt" patterns for review, and add a few injection probes to an eval set. |
 | 5 | **"I can't schedule a callback" (§3A)** vs. the phone note, which listed "asked to be called later" as a reason to hang up. | *Fixed* | The phone note's end reasons are now per channel (`{end_reasons}`, §4). Inbound phone callers "said they'll call back later"; only cold calls say "asked to be called later" (which is `schedule_followup`). §3A keeps "never say you have". |
 | 6 | **Currency** — tool results printed `৳` while the prompt used lakh/crore. Also, `৳` sat inside the Bengali range, so any English reply containing it skipped number-to-words entirely. | *Fixed* | (a) Tool results print `N taka`. (b) The LANGUAGE rule says digits in every language, lakh/crore for sales, thousands for rent, "taka" (টাকা in Bangla script), never "৳". (c) `speech_numbers.py` excludes `৳` from the Bangla check and turns `৳<amount>[ lakh/crore]` into "<words>[ lakh/crore] taka", including when `৳` and the amount arrive in separate stream chunks. Tests cover all three. |
-| 7 | **No explicit guardrail** on PII beyond name/email, legal/commission advice, discrimination-sensitive requests, or abusive customers. | *Fixed* | New BOUNDARIES rule (§1): name and email only, phone only if offered; no legal/tax/commission advice (point to the team); never filter or advise by religion, ethnicity or other personal traits; abuse gets one calm warning, then brief, polite replies with no argument. On phone calls, continued abuse is an end-call reason (§4). With the KB on, quoting KB fee/policy facts is allowed but advising on them isn't (§2B). |
+| 7 | **No explicit guardrail** on PII beyond name/email, legal/commission advice, discrimination-sensitive requests, or abusive customers. | *Fixed* | New BOUNDARIES rule (§1): name and email only, phone only if offered; no legal/tax/commission advice (point to the team); never filter or advise by religion, ethnicity or other personal traits; abuse gets one calm warning, then brief, polite replies with no argument. Continued abuse is an end-call reason. With the KB on, quoting KB fee/policy facts is allowed but advising on them isn't (§2B). |
 
 ---
 

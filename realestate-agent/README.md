@@ -14,14 +14,79 @@ via a mock email service, not sent for real yet.
 ## Stack
 
 - Backend: Python / FastAPI, SQLAlchemy + Alembic, Postgres
-- Voice: runs on the BanglaVoiceBot pipeline (`realestate-agent/voice`, added in later tasks).
-  The LiveKit telephony, turn gate, router, quick replies and ElevenLabs/Deepgram speech of the
-  original project were removed in the copy; `livekit-agents` stays only for the tool modules
-  until they are ported.
+- Voice: the `revoice` service (`realestate-agent/voice`, `python -m revoice`, port 8030) runs the call
+  on the BanglaVoiceBot pipeline (Bangla STT, TTS and the LLM). The browser opens its call WebSocket
+  on the frontend's own origin at `/voice/ws`, which Next.js forwards to the service. Telephony,
+  LiveKit and ElevenLabs/Deepgram speech are gone.
 - Scheduler: APScheduler, polling a `call_schedule` table
-- Frontend: Next.js/TypeScript, based on LiveKit's `agent-starter-react`
+- Frontend: Next.js/TypeScript (public site, chat bubble, call UI, admin dashboard)
 
-## Local dev setup
+## Ports
+
+| Service | Port |
+|---|---|
+| Frontend (Next.js) | 3000 |
+| Backend (FastAPI) | 8010 |
+| Voice service (`revoice`, internal API + call WebSocket) | 8030 |
+| llama.cpp server for the local LLM | 8092 (container `realestate-llama`) |
+| Postgres | 5433 |
+| Chroma | 8001 |
+
+## Setup on the VM
+
+Prereqs: Ubuntu with an NVIDIA driver, Docker with Compose and nvidia-container-toolkit, uv, Node 24 with
+pnpm, tmux.
+
+```bash
+cd realestate-agent
+cp .env.example .env            # fill in the secrets, see "Environment" below
+voice/scripts/setup_venv.sh     # voice/.venv: CUDA torch, voicebot runtime, backend, revoice
+scripts/dev.sh                  # Postgres + Chroma, migrations, then tmux windows:
+                                # backend, scheduler, voice, frontend. Attach: tmux attach -t realestate
+scripts/dev.sh stop             # stops the tmux session and the two containers
+```
+
+Reach it from your PC with an SSH tunnel and open http://localhost:3000:
+
+```bash
+ssh -L 3000:localhost:3000 <user>@<vm-ip>
+```
+
+The browser only allows the microphone on `localhost` or HTTPS, so use the tunnel (or put HTTPS in
+front); opening the VM's plain-HTTP address from the PC gives no mic.
+
+Trained STT/TTS runs from the MLOps dashboard show up in the dashboard's Model lists after you press
+**Rescan runs** there.
+
+## Environment
+
+One `.env` in `realestate-agent/` serves the backend, scheduler and voice service (the dev script
+exports it into the voice process). `.env.example` documents every key. The voice-specific ones:
+
+- `INTERNAL_TOKEN`, `JWT_SECRET`: shared by the backend and voice service.
+- `VOICE_HOST` (default 127.0.0.1), `VOICE_PORT` (8030), `VOICE_SLOTS` (3), `VOICE_LOGS_DIR`,
+  `VOICE_HEARTBEAT_S`, `VOICE_DRAIN_TIMEOUT_S`.
+- `OPENROUTER_API_KEY`, `OPENROUTER_PROVIDER_SORT=throughput`.
+- `LLAMA_PARALLEL=3`, `LLAMA_PORT=8092`, `LLAMA_CONTAINER=realestate-llama`, `LLAMA_CTX`.
+
+**llama.cpp splits `-c` (`LLAMA_CTX`) across its `--parallel` slots.** With 3 slots every call gets a third
+of it, so set `LLAMA_CTX` to 3x the context one call needs (8192 per call means `LLAMA_CTX=24576`).
+A too-small value truncates the prompt on long calls.
+
+## Tests
+
+```bash
+docker compose up -d postgres chroma   # the backend suite needs them
+scripts/test.sh                         # backend, voice, frontend
+```
+
+By hand: backend `cd backend && env -u VIRTUAL_ENV uv run --extra dev pytest -q`; voice
+`cd voice && .venv/bin/python -m pytest -q` (PC: `.venv/Scripts/python -m pytest -q` after
+`voice/scripts/setup_venv_pc.sh`); frontend `pnpm test`, `pnpm exec tsc --noEmit`, `pnpm lint`,
+`pnpm build`. On Windows `pnpm build` fails in the standalone trace step (symlink EPERM); build on
+Linux. The shared voicebot suite runs from the repo root: `cd voice-agent/server && .venv/bin/python -m pytest -q`.
+
+## Local dev setup (manual)
 
 Prereqs: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node 20+, pnpm, Docker (for
 Postgres and Chroma — or install them natively if you prefer).
@@ -53,6 +118,14 @@ uv run uvicorn reapp.main:app --reload --port 8010   # terminal 1
 uv run python -m reapp.scheduler.worker   # terminal 2
 ```
 
+Voice service (VM, after `voice/scripts/setup_venv.sh`):
+
+```bash
+cd voice
+set -a; . ../.env; set +a
+.venv/bin/python -m revoice   # terminal 3
+```
+
 Frontend:
 
 ```bash
@@ -74,7 +147,9 @@ admin dashboard (credentials from `.env`).
 docker compose up -d postgres chroma
 ```
 
-The compose file holds local infrastructure only (Postgres and Chroma).
+The compose file holds local infrastructure only (Postgres and Chroma). `backend/Dockerfile` and its
+`docker-entrypoint.sh` (`api`, `scheduler`, `seed`) build the backend image; the voice service is not
+containerised (it needs the GPU and the voice-agent code).
 
 ## Verification checklist
 
