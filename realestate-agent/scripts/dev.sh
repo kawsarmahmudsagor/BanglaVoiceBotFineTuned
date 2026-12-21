@@ -23,13 +23,16 @@ docker compose up -d --wait postgres chroma
 
 # The voice service reads the voicebot settings (OPENROUTER_API_KEY, LLAMA_CTX, ...) from its environment.
 LOAD_ENV='set -a; . ./.env; set +a'
+# Each window gets this shell's PATH (uv, pnpm, nvm's node): a tmux server that was already running would give them
+# its own, older one, and the voice service starts its F5 workers with uv.
+KEEP_PATH="export PATH=$(printf '%q' "$PATH")"
 tmux new-session -d -s "$SESSION" -n backend -c "$PWD/backend" \
-  "env -u VIRTUAL_ENV uv run uvicorn reapp.main:app --host 127.0.0.1 --port 8010; read"
+  "$KEEP_PATH; env -u VIRTUAL_ENV uv run uvicorn reapp.main:app --host 127.0.0.1 --port 8010; read"
 tmux new-window -t "$SESSION" -n scheduler -c "$PWD/backend" \
-  "env -u VIRTUAL_ENV uv run python -m reapp.scheduler.worker; read"
+  "$KEEP_PATH; env -u VIRTUAL_ENV uv run python -m reapp.scheduler.worker; read"
 tmux new-window -t "$SESSION" -n voice -c "$PWD" \
-  "$LOAD_ENV; voice/.venv/bin/python -m revoice; read"
-tmux new-window -t "$SESSION" -n frontend -c "$PWD/frontend" "pnpm dev; read"
+  "$KEEP_PATH; $LOAD_ENV; voice/.venv/bin/python -m revoice; read"
+tmux new-window -t "$SESSION" -n frontend -c "$PWD/frontend" "$KEEP_PATH; pnpm dev; read"
 
 echo "Started. tmux attach -t $SESSION"
 echo "From your PC: ssh -L 3000:localhost:3000 <user>@<vm-ip>, then open http://localhost:3000"

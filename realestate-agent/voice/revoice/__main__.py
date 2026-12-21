@@ -1,6 +1,8 @@
 """python -m revoice: the voice service on VOICE_HOST (default 127.0.0.1) : VOICE_PORT (default 8030)."""
 
 import logging
+import os
+import signal
 
 import uvicorn
 
@@ -10,6 +12,10 @@ from revoice.config import VoiceConfig
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # tmux kill-session / respawn-window send SIGHUP, which would end the process without the lifespan shutdown: the
+    # slots' TTS servers (fish-speech runs in its own process group) would outlive it and hold their VRAM and port.
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, lambda *_: os.kill(os.getpid(), signal.SIGTERM))
     config = VoiceConfig.load()
     app = create_app(config, startup=lambda: start_service(config))
     uvicorn.run(app, host=config.host, port=config.port)

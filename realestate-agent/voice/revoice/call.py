@@ -65,6 +65,25 @@ def _drop_event(event: dict) -> None:
     """A finished call's tools emit nowhere."""
 
 
+# How a reference clip that is an opening line starts. Any other clip (a long reference, a sentence from the dataset)
+# is not played as the greeting: the rendered template is spoken instead.
+GREETING_OPENERS = ("আসসালামু", "আস্সালামু", "সালাম", "হ্যালো", "হেলো", "নমস্কার", "শুভ")
+
+
+def _clip_greets(session) -> bool:
+    """False when the voice's reference clip exists but is not a greeting; True otherwise (no clip: the session speaks
+    the text itself)."""
+    greeting = getattr(getattr(session, "stream", None), "greeting", None)
+    if not callable(greeting):
+        return True
+    try:
+        clip = greeting()
+    except Exception:
+        log.warning("could not read the voice's greeting clip", exc_info=True)
+        return True
+    return clip is None or clip[0].lstrip().startswith(GREETING_OPENERS)
+
+
 def greeting_text(userdata: SessionUserdata, config: ResolvedAgentConfig) -> str:
     """The call's opening line: one of the canned Bangla lines while the greeting template is the default (NULL),
     else the saved template rendered. A lead with a booked viewing gets the follow-up greeting, whatever the call's
@@ -191,7 +210,7 @@ class CallController:
         # the whole config here; only the format is for a visitor's eyes, the config also carries the prompts).
         self._emit({"type": "config", "output_format": getattr(session.audio, "output_format", None)})
         # Inbound: the voice's greeting clip, the rendered template if it has none (D7); outbound: the personal line.
-        mode = "text" if userdata.channel.is_outbound else "clip"
+        mode = "text" if userdata.channel.is_outbound or not _clip_greets(session) else "clip"
         session.handle({"type": "start_call", "greeting_mode": mode, "greeting_text": greeting})
 
     def _fail(self, code: str, message: str, close_code: int) -> None:

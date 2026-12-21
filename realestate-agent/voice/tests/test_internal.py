@@ -15,6 +15,7 @@ from reapp.services import agent_config_service
 from revoice.app import create_app, start_service
 from revoice.auth import Ticket
 from revoice.config import VoiceConfig
+from revoice import settings_apply
 from revoice.settings_apply import SlotBuilder
 from test_settings_apply import ENTRIES, ENV, FakeSession, Harness, cfg
 
@@ -112,6 +113,7 @@ def test_start_service_builds_the_slot_plan(monkeypatch, tmp_path):
     monkeypatch.setattr(Settings, "load", classmethod(lambda cls, *a, **kw: ENV))
     monkeypatch.setattr(agent_config_service, "load", lambda: cfg(tts_model="fish-s2-pro"))
     monkeypatch.setattr(SlotBuilder, "__call__", build)
+    monkeypatch.setattr(settings_apply, "gpu_free_mb", lambda: 32000)   # not this machine's GPU
     runtime = start_service(VoiceConfig(internal_token="t", jwt_secret="s", logs_dir=tmp_path))
     try:
         s = seen["settings"]

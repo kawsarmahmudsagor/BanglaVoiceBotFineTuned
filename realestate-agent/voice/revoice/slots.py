@@ -74,6 +74,12 @@ class SlotPool:
             slot.needs_rebuild = False
             return old
 
+    def unload(self, slot: Slot) -> Any:
+        """Takes a loading slot's session out (the caller closes it) so its VRAM is free before the new one loads."""
+        with self._lock:
+            old, slot.session = slot.session, None
+            return old
+
     def restore(self, slot: Slot) -> None:
         """A loading slot whose rebuild failed: idle on its old session, failed if it never had one or that session needs
         a rebuild."""

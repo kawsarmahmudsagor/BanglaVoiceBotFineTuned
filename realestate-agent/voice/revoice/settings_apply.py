@@ -36,6 +36,9 @@ APOLOGY_TEXT = "দুঃখিত, একটু সমস্যা হচ্ছ
 BUSY_DETAIL = "All voice slots are busy"
 APOLOGY_WAV = "apology.wav"   # in each slot's logs dir
 HEADROOM_MB = 2048
+# Measured on the RTX 5090 VM (2026-12-21) for catalog entries whose vram_mb is missing (0) or lower: an F5 worker,
+# one faster-whisper copy (with its CUDA context), the fish-speech server at its synthesis peak.
+FAMILY_VRAM_MB = {"f5": 3400, "faster-whisper": 2000, "fish": 22000}
 PREVIEW_MAX_CHARS = 300
 # The shared llama-server of this service (spec §4): its own port and container so the playground's (8091) can stay
 # installed; its --parallel is one llama.cpp slot per call slot (VOICE_SLOTS, service_settings). Context sizing stays
@@ -113,16 +116,31 @@ def _is_local_llm(entries, slug: str) -> bool:
     return entry is not None and entry.engine == "llamacpp"
 
 
-def slot_limit(entries, s: AppliedSettings, gpu_total_mb: int, max_slots: int = 3) -> int:
-    """How many slots fit: the GPU less the local LLM's llama-server and 2 GB headroom, over one slot's TTS + STT
-    (each slot loads its own, catalog vram_mb). At least 1, at most max_slots."""
+def _model_mb(entry) -> int:
+    if entry is None:
+        return 0
+    return max(entry.vram_mb or 0, FAMILY_VRAM_MB.get(entry.family or "", 0))
+
+
+def slot_mb(entries, s: AppliedSettings) -> int:
+    """One slot's VRAM: its TTS + final STT (each slot loads its own): the catalog's vram_mb or the measured family
+    figure, whichever is larger; 0 when neither is known."""
+    return _model_mb(_entry(entries, "tts", s.tts_model)) + _model_mb(_entry(entries, "stt", s.stt_model))
+
+
+def slots_budget_mb(entries, s: AppliedSettings, gpu_total_mb: int) -> int:
+    """The VRAM the slots may use: the GPU less the local LLM's llama-server and 2 GB headroom."""
     llm = _entry(entries, "llm", s.llm_model)
-    llm_mb = llm.vram_mb if llm is not None and llm.engine == "llamacpp" else 0
-    tts, stt = _entry(entries, "tts", s.tts_model), _entry(entries, "stt", s.stt_model)
-    per_slot = (tts.vram_mb if tts is not None else 0) + (stt.vram_mb if stt is not None else 0)
+    llm_mb = llm.vram_mb or 0 if llm is not None and llm.engine == "llamacpp" else 0
+    return gpu_total_mb - llm_mb - HEADROOM_MB
+
+
+def slot_limit(entries, s: AppliedSettings, gpu_total_mb: int, max_slots: int = 3) -> int:
+    """How many slots fit: slots_budget_mb over slot_mb. At least 1, at most max_slots."""
+    per_slot = slot_mb(entries, s)
     if per_slot <= 0:
         return max(1, max_slots)
-    return max(1, min(max_slots, (gpu_total_mb - llm_mb - HEADROOM_MB) // per_slot))
+    return max(1, min(max_slots, slots_budget_mb(entries, s, gpu_total_mb) // per_slot))
 
 
 def _close_session(session) -> None:
@@ -145,7 +163,8 @@ class Applier:
                  restart_llm: Callable[[Any, AppliedSettings], None] | None = None,
                  list_refs: Callable[[Any, list], list[dict]] | None = None,
                  load_entries: Callable[[], list] | None = None,
-                 gpu_total_mb: int | None = None, max_slots: int = 3, drain_timeout_s: float = 300.0,
+                 gpu_total_mb: int | None = None, free_mb: Callable[[], int | None] | None = None,
+                 max_slots: int = 3, drain_timeout_s: float = 300.0,
                  hangup_wait_s: float = 30.0, poll_s: float = 0.5) -> None:
         self.pool, self.shared, self.env = pool, shared, env
         self._load_config = load_config
@@ -155,6 +174,7 @@ class Applier:
         self._list_refs = list_refs or _list_refs
         self._load_entries = load_entries or (lambda: _load_entries(shared))
         self._gpu_total_mb = env.gpu_total_mb if gpu_total_mb is None else gpu_total_mb
+        self._free_mb = free_mb or gpu_free_mb
         self._max_slots = max_slots
         self._drain_timeout_s, self._hangup_wait_s, self._poll_s = drain_timeout_s, hangup_wait_s, poll_s
         self._lock = threading.Lock()
@@ -163,6 +183,8 @@ class Applier:
         self._limit = slot_limit(shared.entries, applied, self._gpu_total_mb, max_slots)
         self._last_error: str | None = None
         self._switching = 0   # local LLM switches queued or waiting for calls to end: slots are rebuilt after them
+        # The settings each slot's loaded session was built on (its VRAM, for the build budget below).
+        self._built: dict[int, AppliedSettings] = {s.id: applied for s in pool.slots if s.session is not None}
         self._jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="settings-apply")
         pool.on_release = self._on_release
 
@@ -264,15 +286,75 @@ class Applier:
                 self._rebuild(slot)
         while True:
             with self._lock:
-                limit = self._limit
-            if len(self.pool.slots) >= limit:
+                limit, settings = self._limit, self._settings
+            if len(self.pool.slots) >= limit or not self._fits(settings) or not self._gpu_has_room(settings)[0]:
                 break
             self._rebuild(self.pool.add())
 
+    def _loaded_mb(self, exclude: Slot | None = None) -> int:
+        """The VRAM of the slot sessions still loaded, but exclude's."""
+        entries = self.shared.entries
+        return sum(slot_mb(entries, self._built[s.id]) for s in list(self.pool.slots)
+                   if s is not exclude and s.id in self._built)
+
+    def _fits(self, settings: AppliedSettings, exclude: Slot | None = None) -> bool:
+        """Whether one more slot on settings fits beside the loaded sessions (exclude's not counted)."""
+        entries = self.shared.entries
+        return (self._loaded_mb(exclude) + slot_mb(entries, settings)
+                <= slots_budget_mb(entries, settings, self._gpu_total_mb))
+
+    def _gpu_has_room(self, settings: AppliedSettings) -> tuple[bool, str]:
+        """Whether the GPU's free memory now (nvidia-smi) holds one more slot on settings and the headroom; the catalog
+        figures miss what they do not know (other processes, a model without a figure). Unmeasurable: assumed so."""
+        free = self._free_mb()
+        if free is None:
+            return True, ""
+        need = slot_mb(self.shared.entries, settings) + HEADROOM_MB
+        return free >= need, f"not enough free GPU memory: {free} MB free, {need} MB needed"
+
+    def _room_only_after_closing(self, slot: Slot, settings: AppliedSettings) -> bool:
+        """The GPU has no room for the new session now, but would with this slot's own old session closed."""
+        free = self._free_mb()
+        if free is None:
+            return False
+        need = slot_mb(self.shared.entries, settings) + HEADROOM_MB
+        built = self._built.get(slot.id)
+        own = slot_mb(self.shared.entries, built) if built is not None else 0
+        return free < need <= free + own
+
+    def _forget(self, slot: Slot) -> None:
+        self._built.pop(slot.id, None)
+
     def _rebuild(self, slot: Slot) -> None:
-        """Builds a reserved (loading) slot on the current settings; a failure keeps its old session."""
+        """Builds a reserved (loading) slot on the current settings, never beside sessions it does not fit with: a
+        slot over the limit is retired instead; one that does not fit even with its own session closed stays as it is
+        until another slot is released; its own old session is closed first when both do not fit or the TTS/STT model
+        changes (a failure then leaves it failed), else kept on a failure."""
         with self._lock:
-            version, settings = self._version, self._settings
+            version, settings, limit = self._version, self._settings, self._limit
+        if len(self.pool.slots) > limit and self.pool.retire(slot):
+            log.info("slot %d retired (slot limit %d)", slot.id, limit)
+            self._forget(slot)
+            _close_session(slot.session)
+            return
+        if not self._fits(settings, exclude=slot):
+            log.info("slot %d: settings version %d waits for VRAM (other slots still loaded)", slot.id, version)
+            self.pool.restore(slot)
+            return
+        built = self._built.get(slot.id)
+        model_change = built is not None and (built.tts_model, built.stt_model) != (settings.tts_model,
+                                                                                    settings.stt_model)
+        if slot.session is not None and (model_change or not self._fits(settings)
+                                         or self._room_only_after_closing(slot, settings)):
+            log.info("slot %d: closing its old session before loading settings version %d", slot.id, version)
+            self._forget(slot)
+            _close_session(self.pool.unload(slot))
+        room, why = self._gpu_has_room(settings)
+        if not room:
+            log.warning("slot %d: settings version %d waits: %s", slot.id, version, why)
+            self._record_error(f"slot {slot.id}: {why}")
+            self.pool.restore(slot)
+            return
         log.info("slot %d: building settings version %d", slot.id, version)
         try:
             session = self._build(slot.id, settings)
@@ -281,7 +363,9 @@ class Applier:
             self._record_error(f"slot {slot.id}: {exc}")
             self.pool.restore(slot)
             return
-        _close_session(self.pool.install(slot, session, version))
+        old = self.pool.install(slot, session, version)
+        self._built[slot.id] = settings
+        _close_session(old)
 
     def _on_release(self, slot: Slot) -> None:
         """A call or preview gave the slot back: retire it if the pool is over its limit, else rebuild it if its
@@ -292,10 +376,13 @@ class Applier:
         if len(self.pool.slots) > limit:
             if self.pool.retire(slot):
                 log.info("slot %d retired after its call (slot limit %d)", slot.id, limit)
+                self._forget(slot)
                 self._jobs.submit(_close_session, slot.session)
-            return
-        if (slot.version < version or slot.state == "failed") and not switching and self.pool.reserve(slot):
+        elif (slot.version < version or slot.state == "failed") and not switching and self.pool.reserve(slot):
             self._jobs.submit(self._guarded, self._rebuild, slot)
+        if not switching:
+            # Its VRAM is free now: builds that waited for it (and slots still missing) go ahead.
+            self._jobs.submit(self._guarded, self._reconcile)
 
     # ---------- status, preview, catalog ----------
 
@@ -517,6 +604,17 @@ def restart_llm_server(shared, settings: AppliedSettings) -> None:
         server = LlamaServer(shared.settings, model=shared.llm_entry)
         server.start()
         shared.llm_server = server
+
+
+def gpu_free_mb() -> int | None:
+    """GPU 0's free memory in MB from nvidia-smi (no CUDA context of our own); None when it cannot be read."""
+    import subprocess
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits", "-i", "0"],
+                             capture_output=True, text=True, timeout=10, check=True).stdout
+        return int(out.strip().splitlines()[0])
+    except Exception:
+        return None
 
 
 def _list_refs(entry, entries: list) -> list[dict]:

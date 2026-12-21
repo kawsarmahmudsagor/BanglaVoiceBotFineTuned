@@ -86,6 +86,7 @@ class FishServerClient:
             if not Path(self.checkpoint, "codec.pth").is_file():
                 raise WorkerError(f"S2 Pro checkpoint not found at {self.checkpoint} (no codec.pth)")
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            log_start = self.log_path.stat().st_size if self.log_path.exists() else 0
             log_file = open(self.log_path, "ab")
             try:
                 self._proc = self._popen(self.command(), cwd=str(self.server_dir), stdout=log_file,
@@ -97,6 +98,9 @@ class FishServerClient:
                 if self._proc.poll() is not None:
                     raise WorkerError(f"the fish-speech server exited during startup (code {self._proc.returncode})"
                                       f"; see {self.log_path}")
+                if self._ran_out_of_memory(log_start):
+                    self.close()
+                    raise WorkerError(f"the fish-speech server ran out of GPU memory while starting; see {self.log_path}")
                 if time.monotonic() > deadline:
                     self.close()
                     raise WorkerError(f"the fish-speech server did not answer within {self.start_timeout_s:g} s; "
@@ -104,6 +108,17 @@ class FishServerClient:
                 time.sleep(1.0)
         self.sample_rate = SAMPLE_RATE
         return {"ev": "loaded", "sample_rate": SAMPLE_RATE}
+
+    def _ran_out_of_memory(self, log_start: int) -> bool:
+        """Whether this start's server log reports a CUDA OOM: its model worker thread then dies while the process
+        stays up and never answers /v1/health."""
+        try:
+            with open(self.log_path, "rb") as f:
+                f.seek(log_start)
+                tail = f.read()
+        except OSError:
+            return False
+        return b"OutOfMemoryError" in tail or b"CUDA out of memory" in tail
 
     def close(self) -> None:
         proc, self._proc, self._external = self._proc, None, False

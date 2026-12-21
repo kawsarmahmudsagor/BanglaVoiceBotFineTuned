@@ -108,6 +108,28 @@ def test_load_fails_clearly(fish_dir, tmp_path, monkeypatch):
         c.load()
 
 
+def test_a_startup_out_of_memory_fails_fast_and_stops_the_server(fish_dir, monkeypatch):
+    # The server's model worker thread dies on the OOM but the process stays up and never answers /v1/health.
+    monkeypatch.setattr("voicebot.bn.fish_tts.time.sleep", lambda s: None)
+    log = fish_dir[0] / "log.txt"
+    log.write_text("torch.OutOfMemoryError: an earlier run\n")   # an earlier run's failure is not this one's
+    procs = []
+    c = client(fish_dir, Server(up_after=10**6), procs, start_timeout_s=2)
+    polls = {"n": 0}
+    real = c._healthy
+    def healthy():
+        polls["n"] += 1
+        if polls["n"] == 3:
+            with open(log, "a") as f:
+                f.write("torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 64.00 MiB\n")
+        return real()
+    c._healthy = healthy
+    monkeypatch.setattr("voicebot.bn.fish_tts.os.killpg", lambda pid, sig: procs[0].terminate())
+    with pytest.raises(WorkerError, match="ran out of GPU memory"):
+        c.load()
+    assert polls["n"] < 10 and procs[0].returncode is not None and not c.alive()
+
+
 def test_synth_streams_pcm_with_reference_and_seed(fish_dir, tmp_path):
     ref = tmp_path / "Sonya.wav"
     ref.write_bytes(b"RIFFsonya")

@@ -99,7 +99,7 @@ Linux. The shared voicebot suite runs from the repo root: `cd voice-agent/server
 
 ## Local dev setup (manual)
 
-Prereqs: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node 20+, pnpm, Docker (for
+Prereqs: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node 24 (package.json engines; vitest's jsdom needs it), pnpm, Docker (for
 Postgres and Chroma — or install them natively if you prefer).
 
 ```bash

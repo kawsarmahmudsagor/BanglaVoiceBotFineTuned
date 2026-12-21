@@ -13,7 +13,7 @@ from voicebot.config import Settings
 from reapp.services.agent_config_service import ResolvedAgentConfig
 from revoice.persist import MetricsDispatcher
 from revoice.settings_apply import (APOLOGY_TEXT, DRAIN_END_TEXT, Applier, AppliedSettings, SlotBuilder,
-                                    from_config, service_settings, slot_limit, slot_overrides)
+                                    from_config, service_settings, slot_limit, slot_mb, slot_overrides)
 from revoice.slots import SlotPool
 from revoice.speech_text import to_speech
 
@@ -47,11 +47,23 @@ def applied(**kw) -> AppliedSettings:
 
 
 class FakeSession:
-    def __init__(self, slot_id: int, settings: AppliedSettings) -> None:
-        self.slot_id, self.settings, self.closed = slot_id, settings, False
+    def __init__(self, slot_id: int, settings: AppliedSettings, log: list | None = None) -> None:
+        self.slot_id, self.settings, self.closed, self.log = slot_id, settings, False, log
 
     def close(self) -> None:
         self.closed = True
+        if self.log is not None:
+            self.log.append(("close", self.slot_id, self.settings.tts_model))
+
+
+def cat_mb(s: AppliedSettings) -> int:
+    """One slot's catalog VRAM (TTS + final STT), as the applier counts it."""
+    return sum(e.vram_mb or 0 for e in ENTRIES if (e.kind, e.slug) in (("tts", s.tts_model), ("stt", s.stt_model)))
+
+
+def budget_mb(s: AppliedSettings, gpu: int) -> int:
+    llm = next((e for e in ENTRIES if e.kind == "llm" and e.slug == s.llm_model and e.engine == "llamacpp"), None)
+    return gpu - (llm.vram_mb if llm is not None else 0) - 2048
 
 
 class FakeCall:
@@ -73,23 +85,44 @@ class Harness:
         self.gate: threading.Event | None = None
         self.restarts: list[str] = []
         self.synth_calls: list = []
+        self.gpu = gpu
+        self.log: list = []          # ("build"|"close", slot id, tts model), in order
+        self.violations: list = []   # builds that would not have fit beside the sessions still loaded
+        self.real_factor = 1.0       # the GPU's real use over the catalog's (nvidia-smi sees the real one)
+        self.measure = False         # pass free_mb (nvidia-smi) to the applier
         start = from_config(self.saved, ENV)
         self.shared = NS(entries=list(ENTRIES), settings=ENV, llm_server=None)
         self.pool = SlotPool(lambda i, v: self.build(i, start), size)
         self.applier = Applier(self.pool, self.shared, ENV, lambda: self.saved, applied=start, build=self.build,
                                synthesize=self.synthesize, restart_llm=lambda shared, s: self.restarts.append(s.llm_model),
                                gpu_total_mb=gpu, drain_timeout_s=drain_timeout_s, hangup_wait_s=2.0, poll_s=0.01,
+                               free_mb=lambda: self.free() if self.measure else None,
                                list_refs=lambda entry, entries: [{"id": "ref-" + entry.slug}],
                                load_entries=lambda: ENTRIES + [Entry(slug="r-new", kind="tts", role=None,
                                                                      engine="worker", model="m", device="cuda",
                                                                      family="f5", vram_mb=3000)])
 
+    def used(self) -> int:
+        llm = next((e for e in ENTRIES if e.kind == "llm" and e.slug == self.saved.llm_model
+                    and e.engine == "llamacpp"), None)
+        live = sum(cat_mb(b.settings) for b in self.builds if not b.closed)
+        return int(live * self.real_factor) + (llm.vram_mb if llm is not None else 0)
+
+    def free(self) -> int:
+        return self.gpu - self.used()
+
     def build(self, slot_id: int, settings: AppliedSettings) -> FakeSession:
+        if self.measure and self.used() + cat_mb(settings) * self.real_factor > self.gpu:
+            self.violations.append(("oom", slot_id, settings.tts_model))
         if self.gate is not None:
             self.gate.wait(5)
+        live = sum(cat_mb(b.settings) for b in self.builds if not b.closed)
+        if live + cat_mb(settings) > budget_mb(settings, self.gpu):
+            self.violations.append((slot_id, settings.tts_model, live))
+        self.log.append(("build", slot_id, settings.tts_model))
         if self.fail:
             raise RuntimeError("load failed")
-        session = FakeSession(slot_id, settings)
+        session = FakeSession(slot_id, settings, self.log)
         self.builds.append(session)
         return session
 
@@ -297,6 +330,143 @@ def test_extra_busy_slot_is_retired_on_release(h):
         h.applier.wait()
     assert len(h.pool.slots) == 1 and h.pool.slots[0].version == 2
     assert sum(1 for s in h.builds if s.closed) == 3
+
+
+
+# ---------- VRAM: never load a slot beside sessions it does not fit with ----------
+
+def test_a_rebuild_frees_the_old_session_first_when_both_do_not_fit():
+    h = Harness(size=1, tts_model="fish-s2-pro")
+    try:
+        old = h.pool.slots[0].session
+        h.saved = cfg(tts_model="fish-s2-pro", tts_ref="ref-b")
+        h.applier.apply()
+        h.applier.wait()
+        assert h.violations == [] and old.closed
+        assert h.log[-2:] == [("close", 0, "fish-s2-pro"), ("build", 0, "fish-s2-pro")]
+        assert h.states() == ["idle"] and h.versions() == [2]
+        assert h.pool.slots[0].session.settings.tts_ref == "ref-b"
+    finally:
+        h.applier.close()
+
+
+def test_a_tts_model_change_frees_the_old_session_first_even_when_both_fit():
+    h = Harness(size=1, tts_model="fish-s2-pro")
+    try:
+        h.saved = cfg()   # back to F5: 1 Fish + 1 F5 slot would fit, but a model change never loads beside
+        h.applier.apply()
+        h.applier.wait()
+        assert ("close", 0, "fish-s2-pro") in h.log
+        assert h.log.index(("close", 0, "fish-s2-pro")) < h.log.index(("build", 0, "r-f5"))
+        assert [s.id for s in h.pool.slots] == [0, 1, 2] and h.versions() == [2, 2, 2] and h.violations == []
+    finally:
+        h.applier.close()
+
+
+def test_a_failed_build_after_freeing_leaves_the_slot_failed_and_a_later_apply_fixes_it():
+    h = Harness(size=1, tts_model="fish-s2-pro")
+    try:
+        h.fail = True
+        h.saved = cfg(tts_model="fish-s2-pro", tts_ref="ref-b")
+        h.applier.apply()
+        h.applier.wait()
+        assert h.states() == ["failed"] and h.pool.slots[0].session is None
+        assert "load failed" in h.applier.status()["last_error"] and h.pool.acquire() is None
+        h.fail = False
+        h.saved = cfg(tts_model="fish-s2-pro", tts_ref="ref-c")
+        h.applier.apply()
+        h.applier.wait()
+        assert h.states() == ["idle"] and h.versions() == [3] and h.violations == []
+    finally:
+        h.applier.close()
+
+
+def test_a_queued_rebuild_of_an_extra_slot_is_retired_not_built(h):
+    # The VM case: a released slot's rebuild was queued when a heavier TTS was applied; it loaded Fish beside two
+    # F5 slots and ran the GPU out of memory.
+    a, b = h.pool.acquire(), h.pool.acquire()
+    h.saved = cfg(temperature=0.3)
+    h.applier.apply()
+    h.applier.wait()
+    blocker = threading.Event()
+    h.applier._jobs.submit(blocker.wait, 5)
+    h.pool.release(a)                        # its rebuild queues behind the blocker
+    h.saved = cfg(tts_model="fish-s2-pro")
+    h.applier.apply()
+    blocker.set()
+    h.applier.wait()
+    assert [m for kind, _, m in h.log if kind == "build"].count("fish-s2-pro") == 0   # b still holds F5
+    h.pool.release(b)
+    h.applier.wait()
+    assert [m for kind, _, m in h.log if kind == "build"].count("fish-s2-pro") == 1
+    assert len(h.pool.slots) == 1 and h.pool.slots[0].version == 3 and h.violations == []
+    assert h.pool.slots[0].session.settings.tts_model == "fish-s2-pro"
+
+
+def test_a_build_that_cannot_fit_beside_a_busy_slot_waits_for_its_release():
+    # Fish + the local Gemma leave no room for an F5 slot beside the busy Fish one until that call ends.
+    h = Harness(size=1, tts_model="fish-s2-pro", llm_model="gemma")
+    try:
+        busy = h.pool.acquire()
+        h.saved = cfg(llm_model="gemma")     # F5: 3 slots, but not beside the busy Fish slot
+        h.applier.apply()
+        h.applier.wait()
+        assert [s.id for s in h.pool.slots] == [0] and h.violations == []
+        assert h.applier.status()["pending_version"] == 2
+        h.pool.release(busy)
+        h.applier.wait()
+        assert [s.id for s in h.pool.slots] == [0, 1, 2] and h.versions() == [2, 2, 2] and h.violations == []
+        assert h.applier.status()["pending_version"] is None
+    finally:
+        h.applier.close()
+
+
+
+def test_catalog_entries_without_a_vram_figure_count_the_measured_family_defaults():
+    # The real catalog has vram_mb 0 for F5 runs and the Whisper STT, and 20000 for Fish (it peaks at 22 GB).
+    f5 = Entry(slug="r-f5x", kind="tts", role=None, engine="worker", model="m", device="cuda", family="f5", vram_mb=0)
+    stt = Entry(slug="r-sttx", kind="stt", role="final", engine="faster_whisper", model="m", device="cuda",
+                family="faster-whisper", vram_mb=0)
+    fish = Entry(slug="fish-x", kind="tts", role=None, engine="fish", model="m", device="cuda", family="fish",
+                 vram_mb=20000)
+    entries = [f5, stt, fish, CLOUD, GEMMA]
+    assert slot_mb(entries, applied(tts_model="r-f5x", stt_model="r-sttx")) == 3400 + 2000
+    assert slot_mb(entries, applied(tts_model="fish-x", stt_model="r-sttx")) == 22000 + 2000
+    assert slot_limit(entries, applied(tts_model="fish-x", stt_model="r-sttx"), GPU) == 1
+    assert slot_limit(entries, applied(tts_model="r-f5x", stt_model="r-sttx", llm_model="gemma"), GPU) == 3
+
+
+def test_a_build_waits_while_the_gpu_really_has_no_room_though_the_catalog_says_it_fits():
+    # The catalog fits an F5 slot beside the busy Fish one; the real GPU (nvidia-smi) does not.
+    h = Harness(size=1, tts_model="fish-s2-pro")
+    try:
+        h.measure, h.real_factor = True, 1.3
+        busy = h.pool.acquire()
+        h.saved = cfg()
+        h.applier.apply()
+        h.applier.wait()
+        assert [s.id for s in h.pool.slots] == [0] and h.violations == []
+        assert h.applier.status()["pending_version"] == 2
+        h.pool.release(busy)
+        h.applier.wait()
+        assert [s.id for s in h.pool.slots] == [0, 1, 2] and h.versions() == [2, 2, 2] and h.violations == []
+    finally:
+        h.applier.close()
+
+
+def test_a_slot_that_cannot_load_for_lack_of_free_memory_says_so():
+    h = Harness(size=1)
+    try:
+        h.measure, h.real_factor = True, 1.0
+        h.gpu_hog = 30000
+        h.free = lambda: 1000   # another process holds the GPU
+        h.saved = cfg(temperature=0.3)
+        h.applier.apply()
+        h.applier.wait()
+        assert h.versions() == [1] and "free GPU memory" in h.applier.status()["last_error"]
+        assert h.states() == ["idle"] and not h.pool.slots[0].session.closed   # kept: closing it would not make room
+    finally:
+        h.applier.close()
 
 
 # ---------- preview ----------

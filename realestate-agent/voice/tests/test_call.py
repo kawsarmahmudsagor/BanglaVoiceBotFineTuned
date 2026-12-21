@@ -106,6 +106,23 @@ def test_inbound_start_uses_clip_with_text_fallback():
     assert conversation_row(c.controller.userdata.conversation_id).channel == "inbound_chat"
 
 
+def test_inbound_clip_that_is_not_a_greeting_gives_way_to_the_template():
+    # Fish S2 Pro has no salam clip for the saved voice: its default reference is a long monologue, not an opening line.
+    c = Call()
+    c.session.stream = SimpleNamespace(greeting=lambda: ("এই পুরা পেজের মধ্যে দেখুন এই লোক যতটুকু জায়গা নিছে।", "ref.wav"))
+    c.controller.start()
+    cmd = c.start_call()
+    assert cmd["greeting_mode"] == "text"
+    assert agent_config_service.load().assistant_name in cmd["greeting_text"]
+
+
+def test_inbound_clip_that_greets_is_played():
+    c = Call()
+    c.session.stream = SimpleNamespace(greeting=lambda: ("আসসালামু আলাইকুম, আমি সোনিয়া। বলুন?", "ref.wav"))
+    c.controller.start()
+    assert c.start_call()["greeting_mode"] == "clip"
+
+
 def test_config_with_the_output_format_is_emitted_before_the_greeting():
     c = Call()
     c.controller.start()
