@@ -273,3 +273,38 @@ the voicebot bge-m3 RAG in this service.
 - RealEstateAgent's prompt is long and English; small local GGUF models may follow it poorly. The
   default stays GPT-6 Luna.
 - Shared Whisper decode under a lock serializes STT of simultaneous turn ends (~0.2-0.5 s each).
+
+## 13. VM results (2026-12-21, RTX 5090 32 GB)
+
+Branch at 78960e7, then the fixes in 4524896. Checkout: a worktree at ~/Projects/re-agent (branch moved by git bundle,
+not pushed). Postgres on 5435 and the frontend on 3010, because 5433 (banglavoice-postgres) and 3000 (zaagsys-frontend)
+are taken on this VM. LLM: gpt-6-luna on OpenRouter, reasoning off. STT r-5af3e11f. TTS r-a6da651b with Sonya(salam).
+
+| Check | Result |
+|---|---|
+| Test suites | backend 624 passed (needs `seed_all` first, and nltk_cache hardlinks copied, see below); voice 160 passed; voicebot fish_tts 9 passed; frontend 50 passed, tsc and lint clean, `pnpm build` passes on Linux. On Node 20, voice-events.test.ts can't start (undici 8): package.json wants Node 24. |
+| Inbound call | Greeting clip first audio 0.29 s. Reply to an Uttara 2-bed question: `search_apartments` called, 5 cards, first audio 5.1 s, total 20.2 s. Transcript rows in order: greeting, user, tool, assistant. |
+| 3 parallel calls + a 4th | Three greetings start in 0.41-0.47 s. Reply first audio 9.1 s with 3 calls up. The 4th caller gets the Bangla busy line and close 1013. |
+| Cold call | Scheduler dispatched it; personal greeting with the lead's name; reply 10.8 s; `answered_at` and `completed_at` set. The two seeded calls nobody answered were marked missed by the 180 s sweep. |
+| Reference change during a call | The live call kept its voice; idle slots rebuilt (rolling); a call started during the rebuild still got an old-version slot. |
+| Fish S2 Pro | 1 slot. Server takes 19.8 GB idle and 22 GB while speaking; ready in 110-140 s. Reply first audio 17.7 s, greeting template 4 s. |
+| Model switch during a call | F5 -> Fish: idle slots retired, the call ended on F5, then its slot closed F5 before loading Fish; peak 25.6 GB. Fish -> F5: one F5 slot built beside the busy Fish slot, the rest after the call; peak 30.0 GB. |
+
+Bugs found and fixed (4524896):
+1. F5 -> Fish ran the GPU out of memory: a rebuild already queued loaded Fish beside two F5 slots.
+2. The catalog has vram_mb 0 for F5 and Whisper, so the slot plan counted them as free. Measured figures now fill
+   the gap (F5 3400, faster-whisper 2000, Fish 22000 MB), and every build checks the free memory nvidia-smi reports.
+3. A Fish startup OOM left the server up but never healthy; the loader waited 900 s. It now fails at once.
+4. tmux sends SIGHUP; the service died without shutting down and the Fish server kept 20 GB and port 8097.
+5. Fish has no salam clip, so the inbound greeting played a long reference monologue. A clip that is not a greeting
+   now gives way to the template.
+6. dev.sh windows lost `uv` from PATH under a tmux server already running; .env.example's unquoted
+   AGENCY_NAME broke `. ./.env`.
+
+Open:
+- A browser call with a real microphone and speakers (the checks above used scripted WebSocket clients).
+- The cold-call outcome was "interested" for "busy now, call later".
+- The persona says Anika while the voice is Sonya (`AGENT_DISPLAY_NAME` / assistant name vs `TTS_REF`).
+- Backend tests on a fresh VM: run `seed_all` first, and copy the nltk_cache stopwords hardlinks in the venv (nltk's
+  pathsec refuses multiply-linked files).
+- test_ws.py::test_on_command_exception_keeps_socket_open fails about 1 run in 3.
