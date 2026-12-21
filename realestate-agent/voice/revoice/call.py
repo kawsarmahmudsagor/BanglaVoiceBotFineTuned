@@ -67,7 +67,13 @@ def _drop_event(event: dict) -> None:
 
 # How a reference clip that is an opening line starts. Any other clip (a long reference, a sentence from the dataset)
 # is not played as the greeting: the rendered template is spoken instead.
-GREETING_OPENERS = ("আসসালামু", "আস্সালামু", "সালাম", "হ্যালো", "হেলো", "নমস্কার", "শুভ")
+GREETING_OPENERS = ("আসসালামু", "আস্সালামু", "সালাম", "হ্যালো", "হেলো", "নমস্কার", "শুভ", "assalamu", "salam", "hello")
+_LEADING_MARKS = " \t\r\n\"'“”‘’«»-–—…।.,!?:;()[]"
+
+
+def _opening(text: str) -> str:
+    """The clip text as compared with GREETING_OPENERS: no zero-width (non-)joiners, no leading marks, lower case."""
+    return text.replace("\u200c", "").replace("\u200d", "").lstrip(_LEADING_MARKS).lower()
 
 
 def _clip_greets(session) -> bool:
@@ -81,7 +87,7 @@ def _clip_greets(session) -> bool:
     except Exception:
         log.warning("could not read the voice's greeting clip", exc_info=True)
         return True
-    return clip is None or clip[0].lstrip().startswith(GREETING_OPENERS)
+    return clip is None or _opening(clip[0]).startswith(GREETING_OPENERS)
 
 
 def greeting_text(userdata: SessionUserdata, config: ResolvedAgentConfig) -> str:

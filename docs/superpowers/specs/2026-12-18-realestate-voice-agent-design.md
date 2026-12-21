@@ -301,10 +301,22 @@ Bugs found and fixed (4524896):
 6. dev.sh windows lost `uv` from PATH under a tmux server already running; .env.example's unquoted
    AGENCY_NAME broke `. ./.env`.
 
+A review of 4524896 found and the next commit fixes the following:
+- A slot no longer closes its session unless that makes room. A slot that waits keeps its old session.
+- Missing, failed and stale slots are retried every 30 s, with a back-off for a slot whose build keeps failing.
+- Startup without free memory and a TTS that never fits beside the local LLM both report an error.
+- No slot is built between an LLM-switch apply and the llama-server restart.
+- The VRAM ledger is kept under the lock.
+- A transient wait message clears once the pool settles.
+- The greeting check ignores leading marks and zero-width joiners.
+- The Fish OOM check needs a traceback.
+- test_ws's flaky test now waits for the server side.
+
+Both switches were run again on the GPU with the final code: peaks 25.7 GB and 30.0 GB, no error.
+
 Open:
 - A browser call with a real microphone and speakers (the checks above used scripted WebSocket clients).
 - The cold-call outcome was "interested" for "busy now, call later".
 - The persona says Anika while the voice is Sonya (`AGENT_DISPLAY_NAME` / assistant name vs `TTS_REF`).
 - Backend tests on a fresh VM: run `seed_all` first, and copy the nltk_cache stopwords hardlinks in the venv (nltk's
   pathsec refuses multiply-linked files).
-- test_ws.py::test_on_command_exception_keeps_socket_open fails about 1 run in 3.

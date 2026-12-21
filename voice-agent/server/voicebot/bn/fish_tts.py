@@ -114,11 +114,13 @@ class FishServerClient:
         stays up and never answers /v1/health."""
         try:
             with open(self.log_path, "rb") as f:
-                f.seek(log_start)
+                f.seek(0, os.SEEK_END)
+                f.seek(log_start if f.tell() >= log_start else 0)   # a log truncated meanwhile: read it all
                 tail = f.read()
         except OSError:
             return False
-        return b"OutOfMemoryError" in tail or b"CUDA out of memory" in tail
+        # Fatal only with a traceback: torch's autotuning can log a recoverable "out of memory" and go on.
+        return b"Traceback" in tail and (b"OutOfMemoryError" in tail or b"CUDA out of memory" in tail)
 
     def close(self) -> None:
         proc, self._proc, self._external = self._proc, None, False

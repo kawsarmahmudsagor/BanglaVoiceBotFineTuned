@@ -121,13 +121,28 @@ def test_a_startup_out_of_memory_fails_fast_and_stops_the_server(fish_dir, monke
         polls["n"] += 1
         if polls["n"] == 3:
             with open(log, "a") as f:
-                f.write("torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 64.00 MiB\n")
+                f.write("Traceback (most recent call last):\n"
+                        "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 64.00 MiB\n")
         return real()
     c._healthy = healthy
     monkeypatch.setattr("voicebot.bn.fish_tts.os.killpg", lambda pid, sig: procs[0].terminate())
     with pytest.raises(WorkerError, match="ran out of GPU memory"):
         c.load()
     assert polls["n"] < 10 and procs[0].returncode is not None and not c.alive()
+
+
+def test_a_recoverable_out_of_memory_line_does_not_stop_the_start(fish_dir, monkeypatch):
+    monkeypatch.setattr("voicebot.bn.fish_tts.time.sleep", lambda s: None)
+    log = fish_dir[0] / "log.txt"
+    procs = []
+    c = client(fish_dir, Server(up_after=3), procs)
+    real = c._healthy
+    def healthy():
+        with open(log, "a") as f:
+            f.write("autotune: CUDA out of memory for one config, skipping\n")
+        return real()
+    c._healthy = healthy
+    assert c.load()["sample_rate"] == 44100 and c.alive()
 
 
 def test_synth_streams_pcm_with_reference_and_seed(fish_dir, tmp_path):

@@ -116,9 +116,11 @@ def test_inbound_clip_that_is_not_a_greeting_gives_way_to_the_template():
     assert agent_config_service.load().assistant_name in cmd["greeting_text"]
 
 
-def test_inbound_clip_that_greets_is_played():
+@pytest.mark.parametrize("text", ["আসসালামু আলাইকুম, আমি সোনিয়া। বলুন?", "“আস্\u200cসালামু আলাইকুম”", "— হ্যালো!",
+                                  "Hello, I am Sonya"])
+def test_inbound_clip_that_greets_is_played(text):
     c = Call()
-    c.session.stream = SimpleNamespace(greeting=lambda: ("আসসালামু আলাইকুম, আমি সোনিয়া। বলুন?", "ref.wav"))
+    c.session.stream = SimpleNamespace(greeting=lambda: (text, "ref.wav"))
     c.controller.start()
     assert c.start_call()["greeting_mode"] == "clip"
 

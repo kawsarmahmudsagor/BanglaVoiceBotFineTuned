@@ -168,8 +168,9 @@ def test_on_command_exception_keeps_socket_open(secret, caplog):
         assert wait_for(lambda: len(h.controllers[0].commands) == 2)
         ws.send_json({"type": "update_settings"})
         assert ws.receive_json()["code"] == "forbidden"
-    assert any("on_command failed" in r.message for r in caplog.records)
-    assert h.controllers[0].ended == ["disconnect"]
+    # The log line and the call's end both come from the server side, which may finish after the client closed.
+    assert wait_for(lambda: any("on_command failed" in r.message for r in caplog.records))
+    assert wait_for(lambda: h.controllers[0].ended == ["disconnect"])
 
 
 def test_start_timeout_releases_slot(secret):

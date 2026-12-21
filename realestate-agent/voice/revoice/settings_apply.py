@@ -36,6 +36,7 @@ APOLOGY_TEXT = "দুঃখিত, একটু সমস্যা হচ্ছ
 BUSY_DETAIL = "All voice slots are busy"
 APOLOGY_WAV = "apology.wav"   # in each slot's logs dir
 HEADROOM_MB = 2048
+RETRY_MAX_S = 600.0   # the longest back-off between retries of a slot whose build failed or waited
 # Measured on the RTX 5090 VM (2026-12-21) for catalog entries whose vram_mb is missing (0) or lower: an F5 worker,
 # one faster-whisper copy (with its CUDA context), the fish-speech server at its synthesis peak.
 FAMILY_VRAM_MB = {"f5": 3400, "faster-whisper": 2000, "fish": 22000}
@@ -143,6 +144,15 @@ def slot_limit(entries, s: AppliedSettings, gpu_total_mb: int, max_slots: int = 
     return max(1, min(max_slots, slots_budget_mb(entries, s, gpu_total_mb) // per_slot))
 
 
+def _never_fits(entries, s: AppliedSettings, gpu_total_mb: int) -> str | None:
+    """Why no slot on s can ever load (its TTS + STT alone over the budget left beside the LLM); None when one can."""
+    per_slot, budget = slot_mb(entries, s), slots_budget_mb(entries, s, gpu_total_mb)
+    if per_slot <= budget:
+        return None
+    return (f"{s.tts_model} + {s.stt_model} need {per_slot} MB per call, but only {budget} MB of GPU memory is left "
+            f"for calls beside {s.llm_model}: pick a lighter TTS or a cloud LLM")
+
+
 def _close_session(session) -> None:
     if session is None:
         return
@@ -165,7 +175,7 @@ class Applier:
                  load_entries: Callable[[], list] | None = None,
                  gpu_total_mb: int | None = None, free_mb: Callable[[], int | None] | None = None,
                  max_slots: int = 3, drain_timeout_s: float = 300.0,
-                 hangup_wait_s: float = 30.0, poll_s: float = 0.5) -> None:
+                 hangup_wait_s: float = 30.0, poll_s: float = 0.5, retry_s: float = 30.0) -> None:
         self.pool, self.shared, self.env = pool, shared, env
         self._load_config = load_config
         self._build = build
@@ -185,33 +195,50 @@ class Applier:
         self._switching = 0   # local LLM switches queued or waiting for calls to end: slots are rebuilt after them
         # The settings each slot's loaded session was built on (its VRAM, for the build budget below).
         self._built: dict[int, AppliedSettings] = {s.id: applied for s in pool.slots if s.session is not None}
+        self._retry_s = retry_s
+        self._retry_at: dict[int, float] = {}   # slot id -> when a slot whose build failed or waited is retried
+        self._fails: dict[int, int] = {}
+        self._reconcile_queued = False
+        self._stop = threading.Event()
+        self._retrier: threading.Thread | None = None
         self._jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="settings-apply")
         pool.on_release = self._on_release
 
     # ---------- apply ----------
 
     def start(self) -> None:
-        """Builds the slots the pool is missing for the current settings, now, one at a time (service startup)."""
+        """Builds the slots the pool is missing for the current settings, now, one at a time (service startup), then
+        retries every retry_s while slots are missing, failed or stale (a build that waited for free GPU memory)."""
         self._reconcile()
+        self._retrier = threading.Thread(target=self._retry_loop, name="settings-retry", daemon=True)
+        self._retrier.start()
 
     def apply(self) -> dict:
         """Loads the saved settings as a new version and starts applying them; returns at once with the status."""
         new = from_config(self._load_config(), self.env)
+        entries = self.shared.entries
         with self._lock:
             old, self._settings = self._settings, new
             self._version += 1
-            self._limit = slot_limit(self.shared.entries, new, self._gpu_total_mb, self._max_slots)
-            self._last_error = None
-            switch = old.llm_model != new.llm_model and (_is_local_llm(self.shared.entries, old.llm_model)
-                                                          or _is_local_llm(self.shared.entries, new.llm_model))
+            self._limit = slot_limit(entries, new, self._gpu_total_mb, self._max_slots)
+            self._last_error = _never_fits(entries, new, self._gpu_total_mb)
+            self._retry_at.clear(), self._fails.clear()   # new settings are tried at once
+            switch = old.llm_model != new.llm_model and (_is_local_llm(entries, old.llm_model)
+                                                          or _is_local_llm(entries, new.llm_model))
             if switch:
                 self._switching += 1
             version = self._version
         if switch:
             self.pool.draining = True   # before returning: no new call starts on the old LLM
         log.info("applying settings version %d%s", version, " (LLM switch: draining)" if switch else "")
-        self._jobs.submit(self._guarded, self._apply_job, switch)
+        self._submit(self._apply_job, switch)
         return {"version": version, **self.status()}
+
+    def _submit(self, job: Callable, *args) -> None:
+        try:
+            self._jobs.submit(self._guarded, job, *args)
+        except RuntimeError:   # closed: the service is shutting down
+            pass
 
     def _guarded(self, job: Callable, *args) -> None:
         try:
@@ -225,27 +252,27 @@ class Applier:
             self._last_error = message
 
     def _apply_job(self, switch: bool) -> None:
-        if switch:
-            try:
-                self._drain()
-                with self._lock:
-                    settings = self._settings
-                log.info("restarting the shared llama-server on %s", settings.llm_model)
-                self._restart_llm(self.shared, settings)
-            except Exception as exc:
-                log.exception("switching the LLM failed")
-                self._record_error(f"LLM switch failed: {exc}")
-            finally:
-                with self._lock:
-                    self._switching -= 1
-                    last = self._switching == 0
-            try:
-                self._reconcile()
-            finally:
-                if last:
-                    self.pool.draining = False
-        else:
+        if not switch:
             self._reconcile()
+            return
+        try:
+            self._drain()
+            with self._lock:
+                settings = self._settings
+            log.info("restarting the shared llama-server on %s", settings.llm_model)
+            self._restart_llm(self.shared, settings)
+        except Exception as exc:
+            log.exception("switching the LLM failed")
+            self._record_error(f"LLM switch failed: {exc}")
+        finally:
+            with self._lock:
+                self._switching -= 1
+                last = self._switching == 0
+        if last:   # a later switch still queued rebuilds after its own restart
+            try:
+                self._reconcile(after_switch=True)
+            finally:
+                self.pool.draining = False
 
     def _busy(self) -> bool:
         return any(s.state in ("in_call", "preview") for s in self.pool.slots)
@@ -270,9 +297,26 @@ class Applier:
                 log.exception("slot %d: hang_up failed", slot.id)
         self._wait_idle(self._hangup_wait_s)
 
-    def _reconcile(self) -> None:
+    # ---------- reconcile and rebuild (the job thread) ----------
+
+    def _held(self, after_switch: bool) -> bool:
+        """An LLM switch is queued or draining: only its own reconcile, after the restart, builds slots (a slot built
+        before would keep the old LLM)."""
+        with self._lock:
+            return self._switching > 0 and not after_switch
+
+    def _backing_off(self, slot: Slot) -> bool:
+        with self._lock:
+            return self._retry_at.get(slot.id, 0.0) > time.monotonic()
+
+    def _reconcile(self, after_switch: bool = False) -> None:
         """Brings the pool to the current version and slot limit: retires idle slots over the limit, rebuilds stale
-        or failed idle slots, adds missing ones. Busy slots are handled when released (_on_release)."""
+        or failed idle slots (not a slot backing off after a failed build), adds missing ones while they fit. Busy
+        slots are handled when released (_on_release)."""
+        with self._lock:
+            self._reconcile_queued = False
+        if self._held(after_switch):
+            return
         with self._lock:
             limit, version = self._limit, self._version
         while len(self.pool.slots) > limit:
@@ -280,109 +324,172 @@ class Applier:
             if slot is None:
                 break
             log.info("slot %d retired (slot limit %d)", slot.id, limit)
-            _close_session(slot.session)
+            self._close_retired(slot)
         for slot in list(self.pool.slots):
-            if (slot.version < version or slot.state == "failed") and self.pool.reserve(slot):
-                self._rebuild(slot)
-        while True:
+            if self._held(after_switch):
+                return
+            if ((slot.version < version or slot.state == "failed") and not self._backing_off(slot)
+                    and self.pool.reserve(slot)):
+                self._rebuild(slot, after_switch)
+        while not self._held(after_switch):
             with self._lock:
                 limit, settings = self._limit, self._settings
-            if len(self.pool.slots) >= limit or not self._fits(settings) or not self._gpu_has_room(settings)[0]:
+            if len(self.pool.slots) >= limit:
                 break
-            self._rebuild(self.pool.add())
+            why = self._no_room_for_another(settings)
+            if why:
+                log.warning("slot plan: %d of %d slot(s) loaded; %s", len(self.pool.slots), limit, why)
+                self._record_error(why)
+                break
+            self._rebuild(self.pool.add(), after_switch)
+
+    def _no_room_for_another(self, settings: AppliedSettings) -> str:
+        """Why one more slot on settings can't load beside the loaded sessions now; "" when it can."""
+        never = _never_fits(self.shared.entries, settings, self._gpu_total_mb)
+        if never:
+            return never
+        if not self._fits(settings):
+            return "the loaded slots leave no room for another (catalog figures)"
+        free = self._free_mb()
+        need = slot_mb(self.shared.entries, settings) + HEADROOM_MB
+        if free is not None and free < need:
+            return f"not enough free GPU memory: {free} MB free, {need} MB needed"
+        return ""
 
     def _loaded_mb(self, exclude: Slot | None = None) -> int:
         """The VRAM of the slot sessions still loaded, but exclude's."""
         entries = self.shared.entries
-        return sum(slot_mb(entries, self._built[s.id]) for s in list(self.pool.slots)
-                   if s is not exclude and s.id in self._built)
+        with self._lock:
+            built = dict(self._built)
+        return sum(slot_mb(entries, built[s.id]) for s in list(self.pool.slots)
+                   if s is not exclude and s.id in built)
 
     def _fits(self, settings: AppliedSettings, exclude: Slot | None = None) -> bool:
-        """Whether one more slot on settings fits beside the loaded sessions (exclude's not counted)."""
+        """Whether one more slot on settings fits beside the loaded sessions (exclude's not counted), catalog figures."""
         entries = self.shared.entries
         return (self._loaded_mb(exclude) + slot_mb(entries, settings)
                 <= slots_budget_mb(entries, settings, self._gpu_total_mb))
 
-    def _gpu_has_room(self, settings: AppliedSettings) -> tuple[bool, str]:
-        """Whether the GPU's free memory now (nvidia-smi) holds one more slot on settings and the headroom; the catalog
-        figures miss what they do not know (other processes, a model without a figure). Unmeasurable: assumed so."""
-        free = self._free_mb()
-        if free is None:
-            return True, ""
-        need = slot_mb(self.shared.entries, settings) + HEADROOM_MB
-        return free >= need, f"not enough free GPU memory: {free} MB free, {need} MB needed"
-
-    def _room_only_after_closing(self, slot: Slot, settings: AppliedSettings) -> bool:
-        """The GPU has no room for the new session now, but would with this slot's own old session closed."""
-        free = self._free_mb()
-        if free is None:
-            return False
-        need = slot_mb(self.shared.entries, settings) + HEADROOM_MB
-        built = self._built.get(slot.id)
-        own = slot_mb(self.shared.entries, built) if built is not None else 0
-        return free < need <= free + own
+    def _clear_error_if_settled(self) -> None:
+        """Every slot loaded on the current version and none missing: an earlier wait or failure is over."""
+        status = self.pool.status()
+        with self._lock:
+            settled = (len(status["slots"]) == self._limit
+                       and all(s["state"] != "failed" and s["version"] == self._version for s in status["slots"]))
+            if settled and not _never_fits(self.shared.entries, self._settings, self._gpu_total_mb):
+                self._last_error = None
 
     def _forget(self, slot: Slot) -> None:
-        self._built.pop(slot.id, None)
-
-    def _rebuild(self, slot: Slot) -> None:
-        """Builds a reserved (loading) slot on the current settings, never beside sessions it does not fit with: a
-        slot over the limit is retired instead; one that does not fit even with its own session closed stays as it is
-        until another slot is released; its own old session is closed first when both do not fit or the TTS/STT model
-        changes (a failure then leaves it failed), else kept on a failure."""
         with self._lock:
-            version, settings, limit = self._version, self._settings, self._limit
-        if len(self.pool.slots) > limit and self.pool.retire(slot):
-            log.info("slot %d retired (slot limit %d)", slot.id, limit)
-            self._forget(slot)
-            _close_session(slot.session)
-            return
-        if not self._fits(settings, exclude=slot):
-            log.info("slot %d: settings version %d waits for VRAM (other slots still loaded)", slot.id, version)
+            self._built.pop(slot.id, None)
+
+    def _close_retired(self, slot: Slot) -> None:
+        """Closes a retired slot's session; its VRAM stops counting once it is closed."""
+        _close_session(slot.session)
+        self._forget(slot)
+
+    def _failed(self, slot: Slot, message: str) -> None:
+        """A build that did not happen or failed: the error is shown and the slot is retried later, backing off."""
+        self._record_error(f"slot {slot.id}: {message}")
+        with self._lock:
+            n = self._fails[slot.id] = self._fails.get(slot.id, 0) + 1
+            self._retry_at[slot.id] = time.monotonic() + min(self._retry_s * 2 ** (n - 1), RETRY_MAX_S)
+        self.pool.restore(slot)
+
+    def _rebuild(self, slot: Slot, after_switch: bool = False) -> None:
+        """Builds a reserved (loading) slot on the current settings; the slot never stays loading."""
+        try:
+            self._rebuild_reserved(slot, after_switch)
+        except BaseException:
+            if slot.state == "loading":
+                self.pool.restore(slot)
+            raise
+
+    def _rebuild_reserved(self, slot: Slot, after_switch: bool) -> None:
+        """Never loads a session beside sessions it does not fit with. A slot over the limit is retired instead. The
+        old session is kept beside the new one only for the same TTS/STT models when both fit (catalog figures and
+        the GPU's free memory); else it is closed first, but only when that makes room. Otherwise the slot keeps its
+        old session and waits: the error is shown and it is retried later (a release, the retry timer, an apply)."""
+        if self._held(after_switch):
             self.pool.restore(slot)
             return
-        built = self._built.get(slot.id)
-        model_change = built is not None and (built.tts_model, built.stt_model) != (settings.tts_model,
-                                                                                    settings.stt_model)
-        if slot.session is not None and (model_change or not self._fits(settings)
-                                         or self._room_only_after_closing(slot, settings)):
+        with self._lock:
+            version, settings, limit = self._version, self._settings, self._limit
+            built = self._built.get(slot.id)
+        if len(self.pool.slots) > limit and self.pool.retire(slot):
+            log.info("slot %d retired (slot limit %d)", slot.id, limit)
+            self._close_retired(slot)
+            return
+        entries = self.shared.entries
+        never = _never_fits(entries, settings, self._gpu_total_mb)
+        if never:
+            self._failed(slot, never)
+            return
+        if not self._fits(settings, exclude=slot):
+            log.info("slot %d: settings version %d waits: the other slots leave no room", slot.id, version)
+            self._failed(slot, "the other loaded slots leave no room for it (catalog figures)")
+            return
+        need = slot_mb(entries, settings) + HEADROOM_MB
+        own = slot_mb(entries, built) if built is not None and slot.session is not None else 0
+        free = self._free_mb()
+        room_now = free is None or free >= need
+        room_after_closing = free is None or free + own >= need
+        same_models = built is not None and (built.tts_model, built.stt_model) == (settings.tts_model,
+                                                                                   settings.stt_model)
+        if slot.session is not None and not (same_models and self._fits(settings) and room_now):
+            if not room_after_closing:
+                log.warning("slot %d: settings version %d waits for free GPU memory", slot.id, version)
+                self._failed(slot, f"not enough free GPU memory: {free} MB free, {need} MB needed")
+                return
             log.info("slot %d: closing its old session before loading settings version %d", slot.id, version)
             self._forget(slot)
             _close_session(self.pool.unload(slot))
-        room, why = self._gpu_has_room(settings)
-        if not room:
-            log.warning("slot %d: settings version %d waits: %s", slot.id, version, why)
-            self._record_error(f"slot {slot.id}: {why}")
-            self.pool.restore(slot)
+        elif slot.session is None and not room_now:
+            self._failed(slot, f"not enough free GPU memory: {free} MB free, {need} MB needed")
             return
         log.info("slot %d: building settings version %d", slot.id, version)
         try:
             session = self._build(slot.id, settings)
         except Exception as exc:
             log.exception("slot %d: building settings version %d failed", slot.id, version)
-            self._record_error(f"slot {slot.id}: {exc}")
-            self.pool.restore(slot)
+            self._failed(slot, str(exc))
             return
         old = self.pool.install(slot, session, version)
-        self._built[slot.id] = settings
+        with self._lock:
+            self._built[slot.id] = settings
+            self._retry_at.pop(slot.id, None), self._fails.pop(slot.id, None)
         _close_session(old)
+        self._clear_error_if_settled()
 
     def _on_release(self, slot: Slot) -> None:
-        """A call or preview gave the slot back: retire it if the pool is over its limit, else rebuild it if its
-        settings are stale or its session needs a rebuild (released failed), not while an LLM switch waits: that
-        rebuilds every stale or failed slot after the restart."""
+        """A call or preview gave the slot back (the releasing thread): retire it if the pool is over its limit, else
+        rebuild it if its settings are stale or its session needs a rebuild; then a reconcile, since its VRAM may let
+        waiting builds go ahead. Nothing while an LLM switch waits: that rebuilds after the restart."""
         with self._lock:
             limit, version, switching = self._limit, self._version, self._switching
+        if switching:
+            return
         if len(self.pool.slots) > limit:
             if self.pool.retire(slot):
                 log.info("slot %d retired after its call (slot limit %d)", slot.id, limit)
-                self._forget(slot)
-                self._jobs.submit(_close_session, slot.session)
-        elif (slot.version < version or slot.state == "failed") and not switching and self.pool.reserve(slot):
-            self._jobs.submit(self._guarded, self._rebuild, slot)
-        if not switching:
-            # Its VRAM is free now: builds that waited for it (and slots still missing) go ahead.
-            self._jobs.submit(self._guarded, self._reconcile)
+                self._submit(self._close_retired, slot)
+        elif (slot.version < version or slot.state == "failed") and not self._backing_off(slot) \
+                and self.pool.reserve(slot):
+            self._submit(self._rebuild, slot)
+        self._queue_reconcile()
+
+    def _queue_reconcile(self) -> None:
+        with self._lock:
+            if self._reconcile_queued:
+                return
+            self._reconcile_queued = True
+        self._submit(self._reconcile)
+
+    def _retry_loop(self) -> None:
+        while not self._stop.wait(self._retry_s):
+            status = self.status()
+            if status["pending_version"] is not None or any(s["state"] == "failed" for s in status["slots"]):
+                self._queue_reconcile()
 
     # ---------- status, preview, catalog ----------
 
@@ -447,6 +554,7 @@ class Applier:
         self._jobs.submit(lambda: None).result(timeout)
 
     def close(self) -> None:
+        self._stop.set()
         self._jobs.shutdown(wait=True, cancel_futures=True)
 
 
