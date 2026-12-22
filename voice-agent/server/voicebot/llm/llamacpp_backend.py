@@ -27,6 +27,18 @@ CLOUD_TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 REASONING_BUDGET = {"off": 0, "low": 2048, "medium": 4096, "high": 8192}
 
 
+def usage_fields(usage) -> dict:
+    """What a call used, for the logs: tokens and, from OpenRouter, the cost in USD. Fields it did not report are left
+    out."""
+    prompt, completion = (getattr(usage, f"{part}_tokens_details", None) for part in ("prompt", "completion"))
+    found = {"prompt_tokens": getattr(usage, "prompt_tokens", None),
+             "cached_tokens": getattr(prompt, "cached_tokens", None),
+             "completion_tokens": getattr(usage, "completion_tokens", None),
+             "reasoning_tokens": getattr(completion, "reasoning_tokens", None),
+             "cost": getattr(usage, "cost", None)}
+    return {k: v for k, v in found.items() if isinstance(v, (int, float))}
+
+
 def is_cloud(entry) -> bool:
     return entry is not None and getattr(entry, "engine", None) == "openrouter"
 
@@ -50,6 +62,7 @@ class LlamaCppBackend:
         self.last_finish_reason: str | None = None  # of the last stream(): "length" = hit max_tokens
         self.last_usage: int | None = None          # its completion_tokens (stream_options include_usage)
         self.last_tool_calls: list[dict] = []      # of the last stream(): [{"id", "name", "arguments" (JSON text)}]
+        self.last_call: dict = {}                  # of the last stream(): model, provider, usage_fields(), asked_twice
         self.reasoning = settings.llm_reasoning if settings.llm_reasoning in REASONING else "off"
         self._cloud_client = None   # OpenRouter client, made when a cloud entry is first used
 
@@ -150,6 +163,7 @@ class LlamaCppBackend:
             raise LLMError("llama-server backend used before start()")
         self.last_finish_reason = self.last_usage = None
         self.last_tool_calls = []
+        call_info = self.last_call = {}
         calls: dict[int, dict] = {}
         extra = {}
         if tools:
@@ -168,6 +182,7 @@ class LlamaCppBackend:
             model, max_tokens = self.entry.model, params.max_tokens + REASONING_BUDGET[effort]
         else:
             body, model, max_tokens = THINKING_OFF, "local", params.max_tokens
+        call_info["model"] = model if cloud else self.model_label
         try:
             def open_stream():
                 return client.chat.completions.create(
@@ -176,12 +191,17 @@ class LlamaCppBackend:
                     stream_options={"include_usage": True}, **extra)
 
             hedge_ms = self.settings.llm_hedge_ms if cloud else 0
-            response = hedged(open_stream, hedge_ms / 1000, stop_event) if hedge_ms > 0 else open_stream()
+            response = (hedged(open_stream, hedge_ms / 1000, stop_event, lambda: call_info.update(asked_twice=True))
+                        if hedge_ms > 0 else open_stream())
             try:
                 for chunk in response:
                     if stop_event.is_set():
                         return
+                    if isinstance(provider := getattr(chunk, "provider", None), str):
+                        call_info["provider"] = provider
                     usage = getattr(chunk, "usage", None)
+                    if usage is not None:
+                        call_info.update(usage_fields(usage))
                     if usage is not None and getattr(usage, "completion_tokens", None) is not None:
                         self.last_usage = usage.completion_tokens
                     if not chunk.choices:
@@ -206,20 +226,27 @@ class LlamaCppBackend:
             where = f"OpenRouter ({self.entry.model})" if cloud else f"llama-server at {self.base_url}"
             raise LLMError(f"{where} failed: {e}") from e
 
-    def warm(self, messages: list[dict], tools: list[dict] | None = None) -> None:
+    def warm(self, messages: list[dict], tools: list[dict] | None = None) -> dict | None:
         """Sends the call's prompt ahead of its first turn (OpenRouter only), so the provider has it cached and the
-        connection is open: an uncached first turn took up to 6 s to its first token. Never raises."""
+        connection is open: an uncached first turn took up to 6 s to its first token. Returns what it
+        used (for the logs), None when nothing was sent. Never raises."""
         client = self._cloud_client if self.cloud else None
         if client is None:
-            return
+            return None
+        started = self._clock()
         body = {"reasoning": {"effort": "minimal" if getattr(self.entry, "reasoning_required", False) else "none",
                               "exclude": True}}
         body.update(self._provider())
         try:
-            client.chat.completions.create(model=self.entry.model, messages=messages, max_tokens=16, extra_body=body,
-                                           **({"tools": tools, "tool_choice": "none"} if tools else {}))
+            done = client.chat.completions.create(model=self.entry.model, messages=messages, max_tokens=16,
+                                                  extra_body=body, **({"tools": tools, "tool_choice": "none"} if tools else {}))
         except (openai.APIError, httpx.HTTPError) as e:
             log.warning("warming the LLM's prompt cache failed: %s", e)
+            return {"model": self.entry.model, "error": type(e).__name__}
+        provider = getattr(done, "provider", None)
+        return {"model": self.entry.model, "ms": round((self._clock() - started) * 1000),
+                **({"provider": provider} if isinstance(provider, str) else {}),
+                **usage_fields(getattr(done, "usage", None))}
 
     def close(self) -> None:
         self._closed = True

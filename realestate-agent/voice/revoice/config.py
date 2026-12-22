@@ -29,6 +29,8 @@ class VoiceConfig:
     host: str = "127.0.0.1"   # VOICE_HOST: the internal API must stay on localhost unless set
     slots: int = 3
     logs_dir: Path = Path("logs")
+    log_customer_text: bool = True   # VOICE_LOG_CUSTOMER_TEXT: off keeps what was said out of every log and saves no audio
+    log_retention_days: int = 14     # VOICE_LOG_RETENTION_DAYS: older call logs are removed; 0 = keep all
     heartbeat_s: float = 30
     drain_timeout_s: float = 300
     # Call features. Interruptions and speaker diarization are switched in the dashboard (agent_config).
@@ -47,7 +49,9 @@ class VoiceConfig:
             port=int(env.get("VOICE_PORT", cls.port)),
             host=env.get("VOICE_HOST") or cls.host,
             slots=int(env.get("VOICE_SLOTS", cls.slots)),
-            logs_dir=Path(env.get("VOICE_LOGS_DIR", cls.logs_dir)),
+            logs_dir=settings.logs_path,
+            log_customer_text=_on(env.get("VOICE_LOG_CUSTOMER_TEXT")),
+            log_retention_days=int(env.get("VOICE_LOG_RETENTION_DAYS") or cls.log_retention_days),
             heartbeat_s=float(env.get("VOICE_HEARTBEAT_S", cls.heartbeat_s)),
             drain_timeout_s=float(env.get("VOICE_DRAIN_TIMEOUT_S", cls.drain_timeout_s)),
             barge_in_ms=int(env.get("VOICE_BARGE_IN_MS") or cls.barge_in_ms),

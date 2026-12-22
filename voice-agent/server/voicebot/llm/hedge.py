@@ -41,10 +41,11 @@ class _Attempt:
             out.put((self, "error", e))
 
 
-def hedged(open_stream: Callable, after_s: float, stop_event: threading.Event) -> Iterator:
+def hedged(open_stream: Callable, after_s: float, stop_event: threading.Event,
+           on_second: Callable[[], None] | None = None) -> Iterator:
     """The chunks of open_stream(); when it has produced no output after after_s, a second one is opened and the first of
     the two to produce any is used. The other is dropped. An error is raised once no request is left. Ends early when
-    stop_event is set, also while still waiting."""
+    stop_event is set, also while still waiting. on_second is told when the second one is asked."""
     out: queue.Queue = queue.Queue()
     started = time.monotonic()
     live = [_Attempt(open_stream, out)]
@@ -54,6 +55,8 @@ def hedged(open_stream: Callable, after_s: float, stop_event: threading.Event) -
             if winner is None and not second and time.monotonic() - started >= after_s:
                 second = True
                 log.info("no LLM output after %.1f s: asking a second time", after_s)
+                if on_second is not None:
+                    on_second()
                 attempts.append(_Attempt(open_stream, out))
                 live.append(attempts[-1])
             try:

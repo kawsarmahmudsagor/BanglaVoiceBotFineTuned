@@ -599,9 +599,11 @@ class SlotBuilder:
 
     def __init__(self, shared, logs_dir: Path, *, build_slot: Callable | None = None,
                  configure: Callable | None = None, synthesize: Callable[[Any, str], bytes] | None = None,
-                 barge_in_ms: int = 400, fillers: bool = True, diarizer: SharedModel | None = None) -> None:
+                 barge_in_ms: int = 400, fillers: bool = True, diarizer: SharedModel | None = None,
+                 raw_logs: bool = True) -> None:
         self.shared = shared
         self._barge_in_ms, self._fillers = barge_in_ms, fillers
+        self._raw_logs = raw_logs   # False: no transcripts and recordings under slot-<n>/
         self._diarizer = diarizer or SharedModel()
         self.logs_dir = Path(logs_dir)
         self._build_slot = build_slot
@@ -624,7 +626,8 @@ class SlotBuilder:
         if clips is not None:   # CLIP_RECORD_DIR: each slot's benchmark clips apart
             overrides["clip_record_dir"] = Path(clips) / f"slot-{slot_id}"
         session = build_slot(self.shared, logs_dir=logs, overrides=overrides, shop=None,
-                             tts_text_hook=to_speech, rag=False, metrics_sink=self.dispatcher(slot_id))
+                             tts_text_hook=to_speech, rag=False, metrics_sink=self.dispatcher(slot_id),
+                             turn_files=False, raw_logs=self._raw_logs)   # revoice.call_log writes the calls' files
         try:
             self._configure(session.stream, settings, list(self.shared.entries))
             session.apology_text, session.llm_retries = APOLOGY_TEXT, 1

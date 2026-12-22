@@ -734,3 +734,16 @@ def test_the_last_turn_is_saved_although_its_record_comes_after_the_reply():
     c.controller.end("end_call")
     rows = [r[1:3] for r in message_rows(c.controller.userdata.conversation_id)]
     assert rows[1] == ("user", "না, আর কিছু লাগবে না") and rows[2][0] == "tool" and rows[3] == ("assistant", "ভালো থাকবেন!")
+
+
+def test_a_call_leaves_its_log(tmp_path):
+    from revoice.call_log import CallLog
+    c = Call(call_log=CallLog(tmp_path))
+    c.controller.start()
+    c.session.play({"type": "assistant_done", "text": "আসসালামু আলাইকুম", "interrupted": False, "heard": None})
+    c.metrics({"turn_id": 1, "source": "voice", "transcript": "হ্যালো", "reply": "জি বলুন"})
+    c.controller.end("disconnect")
+    [path] = (tmp_path / "turns").iterdir()
+    text = path.read_text(encoding="utf-8")
+    assert str(c.controller.userdata.conversation_id) in path.name
+    assert "greeting:" in text and 'Customer: "হ্যালো"' in text and "=== Call summary" in text

@@ -114,3 +114,11 @@ def test_an_executor_can_end_the_reply_after_its_tools():
 def test_text_after_the_tools_is_kept_apart_from_text_before_them():
     b = ScriptedBackend([["দেখছি।", call("get_offers", {})], ["অফার", " আছে।"]]); t = ToolTurn(b, MockShop.load(), [{}])
     assert "".join(t.stream([], P, threading.Event())) == "দেখছি। অফার আছে।"
+
+
+def test_every_llm_request_is_noted_with_what_the_backend_reported():
+    b = ScriptedBackend([[call("get_offers", {})], ["ok"]]); b.last_call = {"model": "m", "cost": 0.1}; seen = []
+    t = ToolTurn(b, MockShop.load(), [{}], on_llm=seen.append)
+    list(t.stream([], P, threading.Event()))
+    assert seen == t.llm_calls and [c["tools"] for c in seen] == [["get_offers"], []]
+    assert seen[0]["first_text_ms"] is None and isinstance(seen[1]["first_text_ms"], int) and seen[1]["cost"] == 0.1

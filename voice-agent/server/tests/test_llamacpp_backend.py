@@ -111,3 +111,10 @@ def test_tool_choice_is_passed():
 
 def test_supports_tools():
     assert backend(FakeClient()).supports_tools is True
+
+
+def test_usage_fields_keep_what_was_reported():
+    from voicebot.llm.llamacpp_backend import usage_fields
+    usage = NS(prompt_tokens=100, completion_tokens=5, prompt_tokens_details=NS(cached_tokens=80), cost=0.002)
+    assert usage_fields(usage) == {"prompt_tokens": 100, "cached_tokens": 80, "completion_tokens": 5, "cost": 0.002}
+    assert usage_fields(None) == {}

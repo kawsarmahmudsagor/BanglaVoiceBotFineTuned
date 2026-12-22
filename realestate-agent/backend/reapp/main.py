@@ -20,11 +20,13 @@ from reapp.api import (
     routes_voice,
 )
 from reapp.config import get_settings
+from reapp.log_files import save_service_log
 from reapp.services.voice_internal import close_shared_voice_internal
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    save_service_log("backend", get_settings().logs_path)
     yield
     close_shared_voice_internal()
 

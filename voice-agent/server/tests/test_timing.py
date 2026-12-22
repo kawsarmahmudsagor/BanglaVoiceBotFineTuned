@@ -211,3 +211,11 @@ def test_format_turn_lists_tool_calls():
     text = format_turn(rec)
     assert 'tool 1: get_delivery_quote {"area": "মিরপুর"} -> {"area": "মিরপুর", "charge": 60} (3 ms)' in text
     assert "tools_enabled=True" in text and "tool_ms=3" in text
+
+
+def test_a_filler_before_the_reply_gives_no_negative_tts_time():
+    c = Clock(); tm = TurnTimer(clock=c)
+    for st, t in [("stt_done", 0.0), ("tts_first_audio", 1.8), ("playback_started", 1.9), ("first_text", 4.8), ("first_sentence", 5.1)]:
+        at(tm, c, st, t)
+    s = tm.report()["spans"]
+    assert s["tts_first_audio_ms"] is None and s["tts_synth_first_ms"] is None and s["perceived_ms"] == 1900

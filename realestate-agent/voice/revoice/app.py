@@ -284,19 +284,22 @@ def start_service(config: VoiceConfig) -> Runtime:
 
     from reapp.services import agent_config_service
     from revoice.call import CallController
+    from revoice.call_log import CallLog, start_retention
     from revoice.settings_apply import SlotBuilder, from_config, service_settings
 
     env = service_settings(Settings.load(), config.slots, config.llm_hedge_ms)
     applied = from_config(agent_config_service.load(), env)
     shared = build_shared(dataclasses.replace(env, llm_model=applied.llm_model))
     builder = SlotBuilder(shared, config.logs_dir, barge_in_ms=config.barge_in_ms,
-                          fillers=config.fillers)
+                          fillers=config.fillers, raw_logs=config.log_customer_text)
+    retention = start_retention(config.logs_dir, config.log_retention_days)
     phone_reader = _load_phone_reader(config.phone_stt)
     pool = SlotPool(lambda slot_id, version: builder(slot_id, applied), 0)
     applier = Applier(pool, shared, env, agent_config_service.load, applied=applied, build=builder,
                       max_slots=config.slots, drain_timeout_s=config.drain_timeout_s)
 
     def close() -> None:
+        retention.set()
         applier.close()
         for slot in list(pool.slots):
             if slot.session is not None:
@@ -315,6 +318,7 @@ def start_service(config: VoiceConfig) -> Runtime:
         raise
 
     def call_factory(slot: Slot, ticket: Ticket, emit: Callable) -> CallController:
-        return CallController(slot, ticket, emit, metrics=builder.dispatcher(slot.id), phone_reader=phone_reader)
+        return CallController(slot, ticket, emit, metrics=builder.dispatcher(slot.id), phone_reader=phone_reader,
+                              call_log=CallLog(config.logs_dir, with_text=config.log_customer_text))
 
     return Runtime(pool=pool, call_factory=call_factory, applier=applier, close=close)

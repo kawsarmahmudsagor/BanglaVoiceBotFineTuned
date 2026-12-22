@@ -12,6 +12,7 @@ import random
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Callable
 
 from reapp.agent import client_history
@@ -28,6 +29,7 @@ from reapp.services import agent_config_service
 from reapp.services.agent_config_service import ResolvedAgentConfig, render_template
 from revoice.app import CLOSE_INTERNAL_ERROR, CLOSE_SERVICE_ENDED, CloseCall
 from revoice.auth import Ticket
+from revoice.call_log import CallLog
 from revoice.diarize import switch_on
 from revoice.persist import (CallTranscript, MetricsDispatcher, TurnPersister, WriteBuffer, mark_answered,
                              mark_completed)
@@ -123,13 +125,14 @@ class CallController:
 
     def __init__(self, slot: Slot, ticket: Ticket, emit: Callable[[object], None], *,
                  metrics: MetricsDispatcher | None = None, end_call_wait_s: float = END_CALL_WAIT_S,
-                 phone_reader: PhoneReader | None = None) -> None:
+                 phone_reader: PhoneReader | None = None, call_log: CallLog | None = None) -> None:
         self.slot = slot
         self.ticket = ticket
         self._emit = emit
         self._metrics = metrics
         self._end_call_wait_s = end_call_wait_s
         self._phone_reader = phone_reader
+        self._log = call_log or CallLog(Path("logs"))   # writes nothing until its start()
         self._asked_phone = False                  # the agent's last reply asked for the caller's number
         self._endpoint_s: float | None = None      # the recorder's own turn-end silence, while PHONE_SILENCE_S is set
         # Re-entrant: the session can emit (an error) synchronously from a command run under it.
@@ -207,6 +210,7 @@ class CallController:
         """Puts the call on the slot's session (caller holds the lock) and starts the greeting."""
         persister = TurnPersister(transcript)
         self._transcript, self._persister = transcript, persister
+        self._log.start(userdata.channel.value, transcript.conversation_id, self._log_settings(specs))
         tools = RealEstateTools(userdata, specs, persister, booking_lock=self._booking_lock)
         session = self.slot.session
         self._previous_tools = getattr(session, "shop", None)
@@ -222,7 +226,7 @@ class CallController:
         # to the browser; this also binds the tools' emit to the session's.
         session.attach(self._on_event, self._emit)
         if self._metrics is not None:
-            self._metrics.set_target(persister)
+            self._metrics.set_target(self._on_record)
         with self._event_lock:
             self._greeting_pending = True
         # The browser plays raw PCM: tell it the TTS output format before the greeting's audio (the playground sends
@@ -232,6 +236,24 @@ class CallController:
         mode = "text" if userdata.channel.is_outbound or not _clip_greets(session) else "clip"
         session.handle({"type": "start_call", "greeting_mode": mode, "greeting_text": greeting})
         session.warm_llm()   # while the greeting plays
+
+    def _log_settings(self, specs) -> dict[str, object]:
+        """What this call runs on, for the top of its log."""
+        session = self.slot.session
+        models = getattr(getattr(session, "models", None), "current", None) or {}
+        backend, ref = getattr(session, "backend", None), getattr(getattr(session, "stream", None), "tts_ref", None)
+        return {"Speech-to-text": models.get("stt_final"),
+                "AI model": getattr(backend, "model_label", None),
+                "Reasoning": getattr(backend, "reasoning", None) if getattr(backend, "cloud", False) else None,
+                "Text-to-speech": models.get("tts"), "Voice": Path(ref).stem if ref else None,
+                "Interruptions": {"onset": "on"}.get(mode := getattr(session, "barge_in_mode", None), mode),
+                "Speaker diarization": {True: "on", False: "off"}.get(getattr(session, "diarization", None)),
+                "Tools": ", ".join(spec.name for spec in specs), "Call slot": self.slot.id}
+
+    def _on_record(self, record: dict) -> None:
+        """The slot's records during the call: finished turns and the voice pipeline's events."""
+        self._log.record(record)
+        self._persister(record)
 
     def _fail(self, code: str, message: str, close_code: int) -> None:
         with self._lock:
@@ -277,6 +299,8 @@ class CallController:
         kind = event.get("type") if isinstance(event, dict) else None
         if kind not in PUBLIC_EVENTS:
             return
+        if kind != "assistant_done":
+            self._log.event(event)
         if kind == "error" and event.get("code") == "busy":
             # The session's "a reply is already in progress": not the no-free-slot busy the browser ends a call on.
             event = {"type": "error", "code": "reply_in_progress", "message": REPLY_IN_PROGRESS_TEXT}
@@ -291,6 +315,7 @@ class CallController:
         if kind == "assistant_done":
             with self._event_lock:
                 greeting, self._greeting_pending = self._greeting_pending, False
+            self._log.event(event, greeting=greeting)
             if greeting and self._persister is not None:
                 heard = event.get("heard")
                 self._persister.add("assistant", heard if heard is not None else event.get("text"))
@@ -369,6 +394,7 @@ class CallController:
                 self.slot.session.handle(cmd)
                 return
         if kind in BOOKING_COMMANDS:
+            self._log.command(kind)
             self._booking_command(kind, cmd.get("values"))
             return
         if kind == "viewing":
@@ -441,7 +467,9 @@ class CallController:
                 outcome = FormOutcome(False, {"form": BOOKING_FAILED})
         if outcome.summary is not None and self._transcript is not None:
             self._transcript.add("tool", outcome.summary, tool_name="book_appointment", tool_args={})
-        self._emit({"type": "booking_form_result", "ok": outcome.ok, "errors": outcome.errors})
+        result = {"type": "booking_form_result", "ok": outcome.ok, "errors": outcome.errors}
+        self._log.event(result)
+        self._emit(result)
         if outcome.say is not None:
             # The agent speaks about it (as the LiveKit agent's generate_reply did), queued behind a running reply.
             with self._lock:
@@ -461,6 +489,7 @@ class CallController:
                 self._uninstall()
         self._reply_done.set()   # an end_call waiter stops waiting
         if installed:
+            self._log.end(reason)
             self._finalize(self.userdata, self._transcript, self._persister, reason)
 
     def _uninstall(self) -> None:

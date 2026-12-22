@@ -91,14 +91,16 @@ def build_shared(settings: Settings, *, start_llm_server: bool = True) -> Shared
 
 
 def build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None = None, shop=None, tts_text_hook=None,
-               rag: bool = True, metrics_sink: Callable[[dict], None] | None = None):
+               rag: bool = True, metrics_sink: Callable[[dict], None] | None = None, turn_files: bool = True,
+               raw_logs: bool = True):
     """One VoiceSession over shared: its own LLM client bound to shared.llm_server (ExternalServer), ModelManager,
     recorder, TTS stream and streaming transcriber; turns.jsonl, turns.log, turns/ and audio/ under logs_dir.
     overrides: Settings fields for this slot (stt_final, tts_model, tts_ref, llm_model, ...). shop: the ToolExecutor
     (None: no tools). rag=False: no RagService (no bge-m3). metrics_sink: also gets every turn record, after the
-    slot's own logs; its exceptions are logged. session.close() closes only the slot's own parts."""
+    slot's own logs; its exceptions are logged. turn_files=False: no turns/ and latency-<date>.jsonl (the caller writes
+    its own); raw_logs=False: no turns.jsonl, turns.log and audio/ either. session.close() closes only the slot's own parts."""
     return _build_slot(shared, logs_dir=Path(logs_dir), overrides=overrides, shop=shop, tts_text_hook=tts_text_hook,
-                       rag=rag, metrics_sink=metrics_sink,
+                       rag=rag, metrics_sink=metrics_sink, turn_files=turn_files, raw_logs=raw_logs,
                        server_factory=partial(ExternalServer, shared=shared.llm_entry), owns_shared=False)
 
 
@@ -121,7 +123,8 @@ def _make_slot_backend(s: Settings, entry, server_factory):
 
 
 def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, shop, tts_text_hook, rag: bool,
-                metrics_sink: Callable[[dict], None] | None, server_factory, owns_shared: bool):
+                metrics_sink: Callable[[dict], None] | None, server_factory, owns_shared: bool,
+                turn_files: bool = True, raw_logs: bool = True):
     """owns_shared (the playground): the GPU sampler is started and stopped with this session, as before, and its
     close() also closes shared."""
     from voicebot.audio_io import BrowserAudio, ServerAudio, play_kwargs
@@ -197,13 +200,15 @@ def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, 
     stt_stream = StreamingTranscriber(s.stt_silence_sec)
 
     turns_jsonl, turns_text = logs_dir / TURNS_JSONL, logs_dir / TURNS_TEXT
-    turn_files = TurnFileLog(logs_dir)
+    turn_log = TurnFileLog(logs_dir) if turn_files else None
 
     def sink(record: dict) -> None:
         try:
-            append_jsonl(turns_jsonl, record)
-            append_turn_text(turns_text, record)
-            turn_files(record)
+            if raw_logs:
+                append_jsonl(turns_jsonl, record)
+                append_turn_text(turns_text, record)
+            if turn_log is not None:
+                turn_log(record)
         finally:
             if metrics_sink is not None:
                 try:
@@ -224,7 +229,7 @@ def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, 
             shop=shop, tools_enabled=s.tools_enabled, translit=translit, tts_text_hook=tts_text_hook,
             unsupported=UNSUPPORTED, record_extras=make_record_extras(
                 models=models, get_stream=lambda: session.stream, get_recorder=lambda: session.audio.recorder,
-                stt_stream=stt_stream, gpu=gpu, audio_dir=logs_dir / AUDIO_SUBDIR))
+                stt_stream=stt_stream, gpu=gpu, audio_dir=logs_dir / AUDIO_SUBDIR if raw_logs else None))
 
     def cleanup() -> None:   # VoiceSession() failed: nothing else will close what was started
         shutdown_resources(lambda: None, audio.recorder, backend, rag=rag_service, stream=stream, stt_stream=stt_stream)

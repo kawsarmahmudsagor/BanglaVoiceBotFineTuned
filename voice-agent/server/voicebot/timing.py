@@ -128,6 +128,9 @@ class TurnTimer:
         inp = g("input") if "input" in m else g("stt_done")
         # LLM spans are the LLM's own time
         llm_start = g("retrieval_done") if "retrieval_done" in m else g("diar_done") if "diar_done" in m else inp
+        first_audio = g("tts_first_audio")
+        if first_audio is not None and "first_text" in m and first_audio < m["first_text"]:
+            first_audio = None   # a filler clip played first: this is not the time the reply's own audio took
         heard = g("playback_started") if "playback_started" in m else g("tts_first_audio")
         spans = {
             "silence_wait_ms": _ms(g("speech_end"), g("endpoint")),
@@ -136,10 +139,10 @@ class TurnTimer:
             "retrieval_ms": _ms(g("retrieval_start"), g("retrieval_done")),
             "llm_ttft_ms": _ms(llm_start, g("llm_first_token")),
             "filter_ms": _ms(g("llm_first_token"), g("first_text")),
-            "tts_first_audio_ms": _ms(g("first_text"), g("tts_first_audio")),
+            "tts_first_audio_ms": _ms(g("first_text"), first_audio),
             # tts_first_audio_ms split in two: waiting for the LLM to finish the first sentence, then synthesizing it
             "first_sentence_ms": _ms(g("first_text"), g("first_sentence")),
-            "tts_synth_first_ms": _ms(g("first_sentence"), g("tts_first_audio")),
+            "tts_synth_first_ms": _ms(g("first_sentence"), first_audio),
             "playback_ms": _ms(g("tts_first_audio"), g("playback_started")),
             "perceived_ms": _ms(origin, heard),
             "llm_total_ms": _ms(llm_start, g("llm_done")),

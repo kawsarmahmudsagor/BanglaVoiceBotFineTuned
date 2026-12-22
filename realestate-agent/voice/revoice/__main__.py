@@ -6,6 +6,7 @@ import signal
 
 import uvicorn
 
+from reapp.log_files import save_service_log
 from revoice.app import create_app, start_service
 from revoice.config import VoiceConfig
 
@@ -17,7 +18,11 @@ def main() -> None:
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda *_: os.kill(os.getpid(), signal.SIGTERM))
     config = VoiceConfig.load()
-    app = create_app(config, startup=lambda: start_service(config))
+
+    def startup():
+        save_service_log("voice", config.logs_dir)   # here, once uvicorn has set up its loggers
+        return start_service(config)
+    app = create_app(config, startup=startup)
     uvicorn.run(app, host=config.host, port=config.port)
 
 

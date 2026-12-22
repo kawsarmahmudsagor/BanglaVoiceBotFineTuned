@@ -396,7 +396,12 @@ class VoiceSession:
         with self._state_lock:
             messages = self.conversation.messages("...")
         tools = self.shop.schemas() if self.tools_enabled and self.shop is not None else None
-        self._spawn(lambda: warm(messages, tools), "llm-warm")
+
+        def run() -> None:
+            used = warm(messages, tools)
+            if isinstance(used, dict):
+                self._write_event({"event": "llm_warm", **used})
+        self._spawn(run, "llm-warm")
 
     def set_system_prompt(self, prompt: str) -> None:
         """Replaces the system prompt for the next turns (what update_settings {"system_prompt"} does, without the
@@ -1488,7 +1493,10 @@ class VoiceSession:
 
     def _on_tool_call(self, turn_id: int, call: dict) -> None:
         self._emit({"type": "tool_call", "turn_id": turn_id, **call})
-        # When it started, from the turn's origin, for the per-turn log's timeline (after the emit: the UI needs no copy).
+        self._stamp_start(call)   # after the emit: the UI needs no copy
+
+    def _stamp_start(self, call: dict) -> None:
+        """When a step that just ended (a tool or LLM call) started, from the turn's origin, for the log's timeline."""
         done = self.timer.since_origin_ms()
         if done is not None:
             call["at_ms"] = done - int(call.get("ms") or 0)
@@ -1819,7 +1827,7 @@ class VoiceSession:
         start, done = self.timer.get("diar_start"), self.timer.get("diar_done")
         wait_ms = round((done - start) * 1000) if start is not None and done is not None else None
         self._emit({"type": "user_transcript", "text": text, "turn_id": None, "speaker": speaker, "ignored": True})
-        log.info("ignored speaker %d: %r", speaker, text)
+        log.info("ignored speaker %d", speaker)
         self._write_event({"event": "diar_ignored", "speaker": speaker, "text": text, "diar_wait_ms": wait_ms,
                            "diar_mode": diar["diar_mode"]})
         self.timer.reset()
@@ -1917,7 +1925,7 @@ class VoiceSession:
             gen = self._clear_gen
             backend = self.backend
             tool_turn = (ToolTurn(backend, self.shop, self.shop.schemas(), on_call=lambda c: self._on_tool_call(turn_id, c),
-                                  on_tools=lambda names: play_filler(names))
+                                  on_tools=lambda names: play_filler(names), on_llm=self._stamp_start)
                          if self.tools_enabled and getattr(backend, "supports_tools", False) else None)
         rag_settings = self.rag.settings if self.rag is not None else None  # the RAG switch at turn start
         diar_record = self._diar_turn_fields()   # the diarization switch at turn start
@@ -2096,6 +2104,7 @@ class VoiceSession:
                                              if getattr(backend, "supports_reasoning", False) else None)}
             if tool_turn is not None:
                 tool_fields.update(tool_calls=tool_turn.calls, tool_ms=sum(c["ms"] for c in tool_turn.calls),
+                                   llm_calls=tool_turn.llm_calls,
                                    filler=bool(filled))
             self._finish_metrics(turn_id, source, interrupted, params, reply, text, rag_fields, interrupt_fields,
                                  diar_record, (stt_wall, turn_wall), tool_fields=tool_fields)

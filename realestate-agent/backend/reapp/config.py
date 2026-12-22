@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     chroma_port: int = 8001
     upload_dir: str = ""
 
+    # Where every service writes its logs (README, "Logs"); a relative path is taken from realestate-agent/.
+    voice_logs_dir: str = "logs"
+
     # Voice service: its /internal/* API (localhost only) and the shared token the backend
     # sends in X-Internal-Token.
     voice_internal_url: str = "http://127.0.0.1:8030"
@@ -73,6 +76,10 @@ class Settings(BaseSettings):
 
     # CORS
     backend_cors_origins: str = "http://localhost:3000"
+
+    @property
+    def logs_path(self) -> Path:
+        return _BACKEND_ROOT.parent / (self.voice_logs_dir or "logs")
 
     @property
     def upload_path(self) -> Path:

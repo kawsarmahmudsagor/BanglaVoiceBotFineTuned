@@ -16,19 +16,21 @@ MAX_ROUNDS = 4   # tool rounds per reply; the round after the last one must answ
 
 class ToolTurn:
     def __init__(self, backend, executor, tools: list[dict], *, on_call: Callable[[dict], None] | None = None,
-                 on_tools: Callable[[list[str]], None] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
+                 on_tools: Callable[[list[str]], None] | None = None,
+                 on_llm: Callable[[dict], None] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
         self.backend, self.executor, self.tools = backend, executor, tools
         self.on_call, self.on_tools, self._clock = on_call, on_tools, clock   # on_tools: the names a round is about to run
+        self.on_llm = on_llm
         self.steps: list[dict] = []   # messages this reply added before its text: assistant tool_calls + tool results
         self.calls: list[dict] = []   # {"name", "arguments" (dict, or the raw text when not JSON), "result", "ms"}
+        self.llm_calls: list[dict] = []   # one per LLM request: {"ms", "first_text_ms", "tools" it asked for, + backend.last_call}
 
     def stream(self, messages: list[dict], params: GenerationParams, stop_event: threading.Event) -> Iterator[str]:
         msgs = list(messages)
         said, gap = "", False
         for round_no in range(MAX_ROUNDS + 1):
             last = round_no == MAX_ROUNDS
-            for chunk in self.backend.stream(msgs, params, stop_event, tools=self.tools,
-                                             tool_choice="none" if last else None):
+            for chunk in self._ask(msgs, params, stop_event, "none" if last else None):
                 if gap and chunk[:1].strip():   # text before the tools and after them: two sentences, not one word
                     chunk = " " + chunk
                 gap = False
@@ -65,3 +67,24 @@ class ToolTurn:
             ends = getattr(self.executor, "ends_reply", None)
             if callable(ends) and ends([tc["function"]["name"] for tc in tool_calls]):
                 return   # nothing left to say after these tools (a hang-up): no further LLM round
+
+    def _ask(self, msgs: list[dict], params: GenerationParams, stop_event: threading.Event,
+             tool_choice: str | None) -> Iterator[str]:
+        """One LLM request, noted in llm_calls when it ends (also when it fails or the reply is stopped)."""
+        start, first, error = self._clock(), None, None
+        try:
+            for chunk in self.backend.stream(msgs, params, stop_event, tools=self.tools, tool_choice=tool_choice):
+                if first is None:
+                    first = self._clock()
+                yield chunk
+        except Exception as e:
+            error = type(e).__name__
+            raise
+        finally:
+            call = {"ms": round((self._clock() - start) * 1000),
+                    "first_text_ms": None if first is None else round((first - start) * 1000),
+                    "tools": [c.get("name") for c in getattr(self.backend, "last_tool_calls", None) or []],
+                    **(getattr(self.backend, "last_call", None) or {}), **({"error": error} if error else {})}
+            self.llm_calls.append(call)
+            if self.on_llm is not None:
+                self.on_llm(call)

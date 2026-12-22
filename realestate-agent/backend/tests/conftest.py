@@ -1,3 +1,9 @@
+import os
+
+# The tests must never reach a running voice service (it would reload its call slots): nothing listens on this port.
+# Set before anything reads the settings.
+os.environ["VOICE_INTERNAL_URL"] = "http://127.0.0.1:9"
+
 import pytest
 from fastapi.testclient import TestClient
 
