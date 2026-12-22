@@ -112,3 +112,14 @@ def test_numbers_after_a_capitalised_word_need_the_word_right_before():
 )
 def test_respellings(text, expected):
     assert to_speech(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("অপশনগুলো দেখুন, এই অপশনের ভাড়া কম।", "অপ্শনগুলো দেখুন, এই অপ্শনের ভাড়া কম।"),
+    ("১৬,৫০০ টাকা", "ষোলো হাজার পাঁচশো টাকা"),
+    ("১৫ বা ১৭ হাজার, ১১৬ টাকা", "পনেরো বা সতেরো হাজার, একশো ষোলো টাকা"),
+    ("ষোল হাজার", "ষোলো হাজার"),
+    ("ষোলো হাজার", "ষোলো হাজার"),
+])
+def test_words_the_voice_says_without_or_with_a_wrong_vowel(text, expected):
+    assert to_speech(text) == expected

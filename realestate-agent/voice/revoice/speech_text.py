@@ -83,12 +83,15 @@ _ENGLISH_IN_BENGALI = {
     "double": "ডাবল", "triple": "ট্রিপল", "plus": "প্লাস",
 }  # fmt: skip
 
-# Word as written -> how the voice should get it. কোন ("which") is said "kono" without the hasanta; a
-# respelt word must stand alone, so "যেকোন" or "কোনটা" are left as they are.
-_RESPELLINGS = {"কোন": "কোন্"}
+# Word as written -> how the voice should get it. কোন ("which") is said "kono" without the hasanta; num2words
+# and the LLM write some teens the old way (ষোল), which the voice says without the last "o". A respelt word must
+# stand alone, so "যেকোন" or "কোনটা" are left as they are.
+_RESPELLINGS = {"কোন": "কোন্", "এগার": "এগারো", "পনের": "পনেরো", "ষোল": "ষোলো", "সতের": "সতেরো", "আঠার": "আঠারো"}
 _RESPELL_RE = re.compile(
     rf"(?<![{_BN_CHAR}])({'|'.join(map(re.escape, _RESPELLINGS))})(?![{_BN_CHAR}])"
 )
+# "option" with an ending (অপশনগুলো, অপশনের) is said "oposhon" unless the প is marked as having no vowel.
+_OPTION_RE = re.compile(rf"(?<![{_BN_CHAR}])অপশন")
 
 
 def _digit_runs(digits: str) -> str:
@@ -175,4 +178,5 @@ def to_speech(text: str) -> str:
     text = _LAKH_RE.sub(_lakh_as_crore, text)
     text = _PERCENT_RE.sub(" পার্সেন্ট", text)
     text = _TOKEN_RE.sub(_replace_token, text)
+    text = _OPTION_RE.sub("অপ্শন", text)
     return _RESPELL_RE.sub(lambda m: _RESPELLINGS[m.group(1)], text)
