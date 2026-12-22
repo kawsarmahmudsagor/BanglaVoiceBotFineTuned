@@ -1,0 +1,22 @@
+# Call benchmarks
+
+Run on the VM from `realestate-agent/` with `.env` loaded, `PYTHONPATH=voice` and `DATABASE_URL` pointing at a **test copy**
+of the database: scripted calls write bookings (`text_bench` refuses the live name). LLM calls cost OpenRouter credits.
+
+- `text_bench`: 15 scripted conversations through the real prompt, tools and LLM, no audio. `rescore` corrects runs saved
+  before 2026-12-22's harness fixes.
+- `customer_audio` then `voice_bench`: synthesized customer speech over the call WebSocket (latency = last speech sample
+  sent to first reply audio), `--special` for interruptions, noise and pauses, `--snr` for background noise.
+- `phone_stt synth` then `phone_e2e`: spoken phone numbers. `llm_probe`: LLM latency per OpenRouter host.
+
+## Results 2026-12-22 (RTX 5090, STT r-5af3e11f, TTS r-aebbf032, Sonya(salam))
+
+| | before, gpt-oss-120b | before, gpt-6-luna | after, gpt-6-luna |
+|---|---|---|---|
+| Text: turns correct | 69% and 53% (2 runs) | 86% | 94% (2 repeats) |
+| Voice, 3 calls: latency p50 / p90 / max | 2.19 / 2.93 / 3.67 s | 4.50 / 5.86 / 6.67 s | 2.09 / 2.90 / 4.02 s |
+| Voice: calls that reached a correct booking | 0/3 | 0/3 | 3/3 |
+| Spoken phone numbers read | 1/216 | 1/216 | 189/216 (6 wrong) |
+
+The customer is synthesized speech, cleaner than real callers, and the samples are small. In the "after" voice run the
+caller repeats a number when asked; the "before" runs had no repeat step.
