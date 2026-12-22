@@ -39,6 +39,13 @@ def test_a_reply_that_still_asks_something_does_not_end_the_call():
     assert events == []
 
 
+def test_a_farewell_after_an_action_does_not_hang_up():
+    f, tools, events = make(names=("end_call", "schedule_followup"))
+    tools.call("schedule_followup", {})
+    run(f, "পরে কথা হবে। ভালো থাকবেন!")   # the caller has not agreed to the time yet
+    assert events == []
+
+
 def test_no_hang_up_when_the_call_has_no_end_call_tool():
     f, _, events = make(names=())
     run(f, "ভালো থাকবেন!")

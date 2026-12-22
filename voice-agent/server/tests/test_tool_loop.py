@@ -109,3 +109,8 @@ def test_an_executor_can_end_the_reply_after_its_tools():
     t = ToolTurn(b, Shop(), [{}])
     assert list(t.stream([], P, threading.Event())) == ["ভালো থাকবেন।"]
     assert len(b.calls) == 1 and [m["role"] for m in t.steps] == ["assistant", "tool"]
+
+
+def test_text_after_the_tools_is_kept_apart_from_text_before_them():
+    b = ScriptedBackend([["দেখছি।", call("get_offers", {})], ["অফার", " আছে।"]]); t = ToolTurn(b, MockShop.load(), [{}])
+    assert "".join(t.stream([], P, threading.Event())) == "দেখছি। অফার আছে।"

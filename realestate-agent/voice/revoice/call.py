@@ -469,6 +469,12 @@ class CallController:
                 session.handle(command)
             except Exception:
                 log.exception("session %s failed", command["type"])
+        # The last turn's record (the caller's goodbye and the reply to it) is written just after the reply ends: let it
+        # reach the transcript before the records are cut off.
+        try:
+            session.wait_idle(TURN_STOP_WAIT_S)
+        except Exception:
+            log.exception("waiting for the last turn's record failed")
         if self._metrics is not None:
             self._metrics.clear()
         session.set_tools(self._previous_tools)

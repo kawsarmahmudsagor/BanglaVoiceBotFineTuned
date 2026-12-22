@@ -554,7 +554,7 @@ def test_end_waits_for_the_session_after_clearing_it():
     c = Call()
     c.controller.start()
     c.controller.end("disconnect")
-    assert c.session.idle_waits == ["clear"]
+    assert c.session.idle_waits == ["stop_speaking", "clear"]
     assert c.controller.slot.needs_rebuild is False
 
 
@@ -668,7 +668,8 @@ def test_a_call_ended_mid_reply_leaves_nothing_for_the_next_call_on_the_slot(mon
         assert len(first.events("assistant_done")) == old_done     # the stopped reply's done went nowhere
         assert session.conversation.turns == []                      # the new call's history: its greeting only
         assert [m["role"] for m in session.conversation.messages("x")] == ["system", "assistant", "user"]
-        assert not any(r.get("transcript") == "মিরপুরে ফ্ল্যাট আছে?" for r in metrics.records)
+        rows = message_rows(first.controller.userdata.conversation_id)
+        assert ("user", "মিরপুরে ফ্ল্যাট আছে?") in [r[1:3] for r in rows]   # what the caller asked last is kept
         second.controller.end("disconnect")
         rows = message_rows(second.controller.userdata.conversation_id)
         assert [r[1] for r in rows] == ["assistant"]
@@ -716,3 +717,20 @@ def test_the_call_prompt_is_warmed_while_the_greeting_plays():
     c.controller.start()
     prompt, tools = c.session.warmed
     assert prompt == c.session.system_prompt != SLOT_PROMPT and isinstance(tools, RealEstateTools)
+
+
+def test_the_last_turn_is_saved_although_its_record_comes_after_the_reply():
+    c = Call()
+    c.controller.start()
+    c.session.play({"type": "assistant_done", "text": "আসসালামু আলাইকুম!", "interrupted": False, "heard": None})
+    c.session.shop.call("end_call", {"reason": "goodbye"})
+
+    def record_then_idle(timeout):
+        if c.session.idle_waits == []:
+            c.metrics({"turn_id": 1, "transcript": "না, আর কিছু লাগবে না", "reply": "ভালো থাকবেন!", "heard": None})
+        c.session.idle_waits.append("waited")
+        return True
+    c.session.wait_idle = record_then_idle
+    c.controller.end("end_call")
+    rows = [r[1:3] for r in message_rows(c.controller.userdata.conversation_id)]
+    assert rows[1] == ("user", "না, আর কিছু লাগবে না") and rows[2][0] == "tool" and rows[3] == ("assistant", "ভালো থাকবেন!")

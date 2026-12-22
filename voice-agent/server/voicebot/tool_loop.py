@@ -24,10 +24,17 @@ class ToolTurn:
 
     def stream(self, messages: list[dict], params: GenerationParams, stop_event: threading.Event) -> Iterator[str]:
         msgs = list(messages)
+        said, gap = "", False
         for round_no in range(MAX_ROUNDS + 1):
             last = round_no == MAX_ROUNDS
-            yield from self.backend.stream(msgs, params, stop_event, tools=self.tools,
-                                           tool_choice="none" if last else None)
+            for chunk in self.backend.stream(msgs, params, stop_event, tools=self.tools,
+                                             tool_choice="none" if last else None):
+                if gap and chunk[:1].strip():   # text before the tools and after them: two sentences, not one word
+                    chunk = " " + chunk
+                gap = False
+                said = chunk[-1:] or said
+                yield chunk
+            gap = bool(said.strip())
             calls = [] if last else list(getattr(self.backend, "last_tool_calls", None) or [])
             if not calls or stop_event.is_set():
                 return

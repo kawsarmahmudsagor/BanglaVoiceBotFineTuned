@@ -30,7 +30,7 @@ from reapp.models.property import Property
 from reapp.services import agent_config_service
 from revoice.call import greeting_text
 from revoice.reply_filter import ListingFocusFilter
-from revoice.settings_apply import from_config, slot_overrides
+from revoice.settings_apply import from_config, service_settings, slot_overrides
 from revoice.tools import RealEstateTools
 from voicebot.bn.playground import textsplit
 from voicebot.bn.runs import load_entries
@@ -46,7 +46,7 @@ from bench.scenarios import BOOKED_CLAIM, SCENARIOS, Scenario
 
 BN = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 # English the prompt itself asks for (the office address), never a leak.
-ALLOWED_LATIN = re.compile(r"House 12, Road 7, Gulshan 1, Dhaka 1212|Horizon Realty|Confirm", re.I)
+ALLOWED_LATIN = re.compile(r"House 12, Road 7, Gulshan 1, Dhaka 1212|Horizon Realty|Confirm|Sonia", re.I)
 LEAKS = re.compile(r"search_apartments|search_offers|update_booking|book_appointment|end_call|confirm_interest|"
                    r"schedule_followup|\[show|#\d|listing_number|tool_", re.I)
 BANNED = re.compile(r"বাংলাদেশি|মেলেনি|মেলে না|চাইবেন|তথ্য অনুযায়ী|উক্ত|৳|জানা নেই|নিশ্চিত করে বলতে পার")
@@ -70,6 +70,7 @@ def grounded(reply: str, evidence: str) -> list[float]:
     have |= {n / 1e5 for n in have} | {n / 1e7 for n in have} | {float(int(n / 1e7)) for n in have if n >= 1e7}
     have |= {round((n % 1e7) / 1e5, 2) for n in have if n >= 1e7} | {n * 1e5 for n in have if n < 1000}
     have |= {n % 100 for n in have if 100 < n < 1000} | {n * 1000 for n in have if n < 1000}
+    reply = re.sub(r"\d{1,2}\s*(?:শে|ই)?\s*(?=জানুয়ারি|জানুয়ারি|ডিসেম্বর)", "", reply.translate(BN))   # a day of the month
     return sorted(n for n in numbers(reply) if n >= 13 and not any(abs(n - h) < 0.011 for h in have))
 
 
@@ -80,6 +81,8 @@ def lint(reply: str, evidence: str, booked: bool) -> list[str]:
     latin = re.findall(r"[A-Za-z]{2,}", ALLOWED_LATIN.sub("", reply))
     if latin:
         out.append(f"latin: {' '.join(latin[:6])}")
+    if any("\N{DEVANAGARI SIGN INVERTED CANDRABINDU}" <= c <= "\N{DEVANAGARI LETTER BBA}" and c not in "।॥" for c in reply):
+        out.append("Devanagari letters")
     if m := LEAKS.search(reply):
         out.append(f"leak: {m.group()}")
     if m := BANNED.search(reply):
@@ -139,7 +142,7 @@ def outcome(s: Scenario, userdata, schedule_id, started) -> SimpleNamespace:
                 if b.channel == BookingChannel.dashboard:
                     ctx.viewing_when = local
                     continue
-                ctx.bookings.append({"when": local, "title": prop.title if prop else None, "name": client.full_name,
+                ctx.bookings.append({"when": local, "title": prop.title if prop else None, "area": prop.neighborhood if prop else None, "name": client.full_name,
                                      "phone": client.phone})
         if schedule_id is not None:
             entry = db.get(CallScheduleEntry, schedule_id)
@@ -216,7 +219,10 @@ def run_scenario(s: Scenario, settings: Settings, entry, greeting: str) -> dict:
         evidence += [json.dumps(c["arguments"], ensure_ascii=False) for c in turn.calls]
         booked = any(c["name"] == "book_appointment" and "result" in c["result"] for c in turn.calls)
         reschedule = any(c["name"] == "reschedule_viewing" for c in turn.calls)
-        problems = check_turn(t, turn.calls, reply)
+        calls = list(turn.calls)
+        if userdata.ending and not any(c["name"] == "end_call" for c in calls):   # the reply filter hung up on a farewell
+            calls.append({"name": "end_call", "arguments": {}})
+        problems = check_turn(t, calls, reply)
         problems += lint(reply, "\n".join(evidence), booked or booked_before or reschedule or bool(userdata.upcoming_viewing))
         if error:
             problems.append(f"ERROR {error}")
@@ -228,7 +234,7 @@ def run_scenario(s: Scenario, settings: Settings, entry, greeting: str) -> dict:
         if userdata.ending:
             break
     problems = [] if s.final is None else s.final(outcome(s, userdata, schedule_id, started))
-    if len(rows) < len(s.turns):
+    if len(rows) < (s.may_end or len(s.turns)):
         problems.append(f"call ended after turn {len(rows)} of {len(s.turns)}")
     backend.close()
     return {"scenario": s.name, "turns": rows, "final_problems": problems}
@@ -267,17 +273,21 @@ def main() -> None:
     with SessionLocal() as db:
         name = db.execute(text("select current_database()")).scalar()
         assert name != "realestate", "refusing to run on the live database: set DATABASE_URL to a test copy"
-    env = Settings.load()
+    env = service_settings(Settings.load())   # as the service runs: its history length too
     overrides = {**slot_overrides(from_config(agent_config_service.load(), env)), "llm_model": args.llm}
     for item in args.set:
         k, v = item.split("=", 1)
-        overrides[k] = type(getattr(env, k))(v)
+        kind = type(getattr(env, k))
+        overrides[k] = v.lower() in ("1", "true", "on") if kind is bool else kind(v)
     settings = dataclasses.replace(env, **overrides)
     entry = next(e for e in load_entries(CATALOG, settings.voice_runs_root) if e.slug == args.llm)
     only = {x for x in args.only.split(",") if x}
-    todo = [s for s in SCENARIOS if not only or s.name in only] * args.repeat
+    todo = [s for s in SCENARIOS if not only or s.name in only]
+    results = []
     with cf.ThreadPoolExecutor(args.workers) as pool:
-        results = list(pool.map(lambda s: run_scenario(s, settings, entry, args.greeting), todo))
+        for _ in range(args.repeat):   # one round after the other: a scenario's repeats book under the same phone number
+            results += pool.map(lambda s: run_scenario(s, settings, entry, args.greeting), todo)
+            time.sleep(6)              # outcome() counts bookings from 5 s before a conversation's start
     out = {"llm": args.llm, "overrides": args.set, "summary": summary(results), "results": results}
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1, default=str)

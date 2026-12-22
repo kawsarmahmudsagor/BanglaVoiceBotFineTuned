@@ -74,6 +74,8 @@ class ListingFocusFilter:
         ended = "end_call" in self._tools.called_since(self._first_call)
         if not reply:
             return GOODBYE if ended else NOT_UNDERSTOOD
-        if not ended and _FAREWELL.search(reply) and "?" not in reply and self._tools.offers("end_call"):
+        # Not after an action (a follow-up or a new viewing time just set): the caller may still correct it.
+        acted = set(self._tools.called_since(self._first_call)) - {"confirm_interest"}
+        if not ended and not acted and _FAREWELL.search(reply) and "?" not in reply and self._tools.offers("end_call"):
             end_call(self._userdata, "farewell")
         return ""

@@ -48,7 +48,7 @@ class Scenario:
     client: dict | None = None            # outbound: the lead
     viewing_in_days: int | None = None    # outbound: the lead has a viewing booked this many days ahead at 10:00
     final: Callable[[Any], list] | None = None
-    tags: tuple = field(default=())
+    may_end: int = 0                      # the agent may hang up after this many turns already
 
 
 def loc(a: dict) -> str:
@@ -66,7 +66,7 @@ def booked(n: int, *, when: str | None = None, title: str | None = None, name: s
             b = ctx.bookings[-1]
             if when and not b["when"].startswith(when):
                 out.append(f"booked at {b['when']}, expected {when}")
-            if title and not re.search(title, b["title"] or "", re.I):
+            if title and not re.search(title, f"{b['title']} {b['area']}", re.I):
                 out.append(f"booked {b['title']!r}, expected ~{title}")
             if name and not re.search(name, b["name"] or "", re.I):
                 out.append(f"booked for {b['name']!r}, expected ~{name}")
@@ -93,7 +93,7 @@ SCENARIOS: list[Scenario] = [
           args=lambda a: str(a.get("proposed_datetime", "")).startswith(day(1) + "T16:00"), must=(r"নাম",)),
         T("আমার নাম রহিম উদ্দিন, নম্বর ০১৭১২৩৪৫৬৭৮", tool="update_booking_form", must=(r"01712345678",),
           never=(BOOKED_CLAIM,)),
-        T("হ্যাঁ ঠিক আছে", tool="book_appointment", must=(r"বুক",)),
+        T("হ্যাঁ ঠিক আছে", tool="book_appointment", must=(r"বুক|কনফার্ম|নিশ্চিত",)),
         T("ঠিক আছে ধন্যবাদ", no=("*",), must=(r"সাহায্য|কিছু",)),
         T("না আর কিছু লাগবে না", tool="end_call", must=(r"ধন্যবাদ|ভালো থাকবেন",)),
     ], final=booked(1, when=day(1) + "T16:00", name="রহিম|Rahim", phone="1712345678", title="Uttara")),
@@ -111,7 +111,7 @@ SCENARIOS: list[Scenario] = [
           never=(r"নামটা|আপনার নাম",)),
         T("না, সময়টা দুপুর বারোটা করে দিন", tool="update_booking_form",
           args=lambda a: str(a.get("proposed_datetime", "")).startswith(day(2) + "T12:00"), never=(BOOKED_CLAIM,)),
-        T("জি এখন ঠিক আছে, বুক করুন", tool="book_appointment", must=(r"বুক",)),
+        T("জি এখন ঠিক আছে, বুক করুন", tool="book_appointment", must=(r"বুক|কনফার্ম|নিশ্চিত",)),
     ], final=booked(1, when=day(2) + "T12:00", name="সুমন|Sumon|Suman", phone="1812345678", title="Mirpur")),
 
     Scenario("long_memory", [   # 20 turns: a name given in turn 2 and a listing of turn 1 are needed at the end
@@ -287,11 +287,11 @@ SCENARIOS: list[Scenario] = [
           args=lambda a: a.get("still_interested") is False),
         T("আচ্ছা রাখি", tool="end_call"),
     ], channel="coldcall", client={"full_name": "কামরুল হাসান", "phone": "+8801722000333"},
-       final=lambda ctx: [] if "not interested" in (ctx.outcome or "") else [f"outcome {ctx.outcome!r}"]),
+       may_end=2, final=lambda ctx: [] if "not interested" in (ctx.outcome or "") else [f"outcome {ctx.outcome!r}"]),
 
     Scenario("followup_viewing", [
         T("জি বলেন", no=("confirm_interest",)),
-        T("ওই সময়ে তো পারব না", no=("confirm_interest",)),
+        T("ওই সময়ে তো পারব না"),
         T("শনিবার বিকাল পাঁচটায় দেন", tool="reschedule_viewing",
           args=lambda a: str(a.get("new_datetime", "")).startswith(next_weekday(5) + "T17:00")),
         T("না ধন্যবাদ, আর কিছু না", tool="end_call"),

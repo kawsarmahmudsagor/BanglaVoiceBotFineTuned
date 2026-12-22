@@ -230,7 +230,8 @@ _SCHEDULE_FOLLOWUP = _schema(
     "schedule_followup",
     """(Outbound cold-call only) If the client would rather be contacted again
     later instead of right now, schedule a new future cold-call and end the
-    current call politely.""",
+    current call politely. Only with a day and time the client said: if they gave
+    none, ask when suits them instead of calling this, and don't say goodbye yet.""",
     {
         "follow_up_date": {
             "type": "string",
