@@ -183,6 +183,7 @@ class Settings:
     llm_reasoning: str = "off"
     # OpenRouter provider routing for every OpenRouter request (LLM, TTS, STT): throughput|latency|price, "" = none
     openrouter_provider_sort: str = "throughput"
+    llm_hedge_ms: int = 0   # cloud LLM: ask a second time when no output came after this long (voicebot.llm.hedge); 0 = off
     llama_parallel: int = 1  # llama-server --parallel slots (concurrent chats); 1 = the default single slot
 
     @classmethod
@@ -297,5 +298,6 @@ class Settings:
             openrouter_tts_speed=get("OPENROUTER_TTS_SPEED", "1.0", float),
             llm_reasoning=get("LLM_REASONING", "off", _choice("off", "low", "medium", "high")),
             openrouter_provider_sort=get("OPENROUTER_PROVIDER_SORT", "throughput", _provider_sort),
+            llm_hedge_ms=get("LLM_HEDGE_MS", "0", int),
             llama_parallel=get("LLAMA_PARALLEL", "1", _positive_int),
         )

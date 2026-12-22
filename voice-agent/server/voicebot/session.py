@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import string
+import unicodedata
 import threading
 import time
 from dataclasses import replace
@@ -89,9 +90,10 @@ _LOG_SPANS = ("silence_wait_ms", "stt_ms", "diar_wait_ms", "retrieval_ms", "llm_
 
 
 def is_noise(text: str) -> bool:
-    """Whisper output that is not worth a turn: empty, fewer than 2 letters, or a lone "you"."""
+    """Whisper output that is not worth a turn: empty, a single letter, or a lone "you". Vowel signs count, so "জি" and
+    "না" are answers, and so is a bare number ("২৫০০০", a phone number)."""
     t = (text or "").strip()
-    if sum(c.isalpha() for c in t) < 2:
+    if not any(c.isdigit() for c in t) and sum(unicodedata.category(c)[0] in "LM" for c in t) < 2:
         return True
     return t.lower().translate(_STRIP_PUNCT).strip() == "you"
 

@@ -196,6 +196,9 @@ def failing_session(make, backend):
 def test_is_noise():
     assert all(is_noise(t) for t in ["", "  ", ".", "You.", "you", "a", "I"])
     assert not any(is_noise(t) for t in ["Hi", "What time is it?", "young"])
+    # Bengali vowel signs are not isalpha(): "yes" and "no" were dropped, and so were bare numbers
+    assert not any(is_noise(t) for t in ["জি", "না", "হ্যাঁ", "01712345678", "২৫০০০", "২"])
+    assert is_noise("হ") and is_noise("।")
 
 def test_typed_turn_event_order_and_history(session, events, conv):
     session.handle({"type": "send_text", "text": "Hi"}); wait_for(lambda: types(events)[-1:] == ["status"] and events[-1]["state"] == "idle")

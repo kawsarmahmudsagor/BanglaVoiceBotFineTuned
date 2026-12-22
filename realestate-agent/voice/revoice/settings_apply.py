@@ -110,14 +110,14 @@ def slot_overrides(s: AppliedSettings) -> dict:
 HISTORY_TURNS = 40
 
 
-def service_settings(env: Settings, slots: int = 3) -> Settings:
+def service_settings(env: Settings, slots: int = 3, hedge_ms: int = 0) -> Settings:
     """The env Settings with this service's llama-server port, container and parallel slots (one per call slot), and
     the whole call in the LLM's history."""
     base_url = env.llama_base_url
     own = f":{env.llama_port}"
     if base_url.endswith(own):   # derived from LLAMA_PORT, not a LLAMA_BASE_URL of its own: follow the service's port
         base_url = f"{base_url.removesuffix(own)}:{SERVICE_LLAMA['llama_port']}"
-    return dataclasses.replace(env, llama_parallel=max(1, slots), llama_base_url=base_url,
+    return dataclasses.replace(env, llama_parallel=max(1, slots), llama_base_url=base_url, llm_hedge_ms=hedge_ms,
                                history_turns=max(env.history_turns, HISTORY_TURNS), **SERVICE_LLAMA)
 
 

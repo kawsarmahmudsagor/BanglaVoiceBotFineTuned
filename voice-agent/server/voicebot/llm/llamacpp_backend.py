@@ -12,17 +12,18 @@ import openai
 
 from voicebot.config import Settings
 from voicebot.llm.base import GenerationParams, LLMError
+from voicebot.llm.hedge import hedged
 from voicebot.llm.llama_server import LlamaServer, http_status, wait_for_health
 
 log = logging.getLogger(__name__)
 THINKING_OFF = {"chat_template_kwargs": {"enable_thinking": False}}
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 REASONING = ("off", "low", "medium", "high")   # the UI's choices; only cloud entries use them
-# Reasoning tokens count against max_tokens, so a reasoning turn gets this many on top of the reply's own budget.
 # OpenRouter connection: kept open between turns (httpx drops an idle one after 5 s, so every turn paid a new TLS
 # handshake), and a provider that stalls fails the request (and the turn's retry asks again) instead of hanging the call.
 KEEPALIVE_S = 300.0
 CLOUD_TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+# Reasoning tokens count against max_tokens, so a reasoning turn gets this many on top of the reply's own budget.
 REASONING_BUDGET = {"off": 0, "low": 2048, "medium": 4096, "high": 8192}
 
 
@@ -168,10 +169,14 @@ class LlamaCppBackend:
         else:
             body, model, max_tokens = THINKING_OFF, "local", params.max_tokens
         try:
-            response = client.chat.completions.create(
-                model=model, messages=messages, stream=True, temperature=params.temperature,
-                top_p=params.top_p, max_tokens=max_tokens, extra_body=body,
-                stream_options={"include_usage": True}, **extra)
+            def open_stream():
+                return client.chat.completions.create(
+                    model=model, messages=messages, stream=True, temperature=params.temperature,
+                    top_p=params.top_p, max_tokens=max_tokens, extra_body=body,
+                    stream_options={"include_usage": True}, **extra)
+
+            hedge_ms = self.settings.llm_hedge_ms if cloud else 0
+            response = hedged(open_stream, hedge_ms / 1000, stop_event) if hedge_ms > 0 else open_stream()
             try:
                 for chunk in response:
                     if stop_event.is_set():

@@ -75,3 +75,11 @@ def test_a_number_nobody_could_read_does_not_reach_the_booking():
 def test_digits_run_together_still_belong_to_the_number():
     assert digit_words("সাতাট") == 2 and digit_words("আমার নাম সুমন") == 0
     assert read_number("শূন্য একাটেক, দুই, তিন, চার, পাঁচ ছয় সাতাট।")[0] == "01812345678"
+
+
+@pytest.mark.parametrize("heard, number", [
+    ("শূন্য একাট এক দুই, তিন, চার, পাঁচ, ছয় সাতাৎ।", "01812345678"),
+    ("শূন্য একসাথ শূন্য এক, দিন নয় এক দিন নয়েট।", "01701391398"),
+])
+def test_soft_and_final_t_sounds(heard, number):
+    assert read_number(heard)[0] == number

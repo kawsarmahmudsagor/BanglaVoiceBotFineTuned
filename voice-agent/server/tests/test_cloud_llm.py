@@ -195,3 +195,16 @@ def test_warm_sends_the_prompt_and_tools_and_swallows_errors():
     def boom(**kw): raise httpx.ConnectError("down")
     c.chat.completions.create = boom
     b.warm(MSGS)
+
+
+def test_a_hedged_stream_still_collects_text_and_tool_calls():
+    b, _ = make(LLM_HEDGE_MS="1300"); b.start(); cloud_client(b)
+    assert list(b.stream(MSGS, P, threading.Event())) == ["Hi"]
+    call = NS(index=0, id="c1", function=NS(name="end_call", arguments="{}"))
+    b._cloud_client.chat.completions.create = lambda **kw: _ToolStream([NS(choices=[NS(delta=NS(content=None, tool_calls=[call]))])])
+    assert list(b.stream(MSGS, P, threading.Event())) == []
+    assert b.last_tool_calls == [{"id": "c1", "name": "end_call", "arguments": "{}"}]
+
+
+class _ToolStream(list):
+    def close(self): pass

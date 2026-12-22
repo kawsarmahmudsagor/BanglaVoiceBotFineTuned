@@ -286,7 +286,7 @@ def start_service(config: VoiceConfig) -> Runtime:
     from revoice.call import CallController
     from revoice.settings_apply import SlotBuilder, from_config, service_settings
 
-    env = service_settings(Settings.load(), config.slots)
+    env = service_settings(Settings.load(), config.slots, config.llm_hedge_ms)
     applied = from_config(agent_config_service.load(), env)
     shared = build_shared(dataclasses.replace(env, llm_model=applied.llm_model))
     builder = SlotBuilder(shared, config.logs_dir, barge_in=config.barge_in, barge_in_ms=config.barge_in_ms,

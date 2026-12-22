@@ -35,6 +35,7 @@ class VoiceConfig:
     barge_in: bool = True          # VOICE_BARGE_IN: the caller may interrupt the agent
     barge_in_ms: int = 400         # VOICE_BARGE_IN_MS: speech this long interrupts (a short "হুম" does not)
     fillers: bool = True           # VOICE_FILLERS: "one moment" clips while a tool runs
+    llm_hedge_ms: int = 1300       # VOICE_LLM_HEDGE_MS: ask a stalled cloud LLM a second time; 0 = off
     phone_stt: tuple[str, ...] = DEFAULT_MODELS   # VOICE_PHONE_STT: the models that read phone numbers; off = none
 
     @classmethod
@@ -53,5 +54,6 @@ class VoiceConfig:
             barge_in=_on(env.get("VOICE_BARGE_IN")),
             barge_in_ms=int(env.get("VOICE_BARGE_IN_MS") or cls.barge_in_ms),
             fillers=_on(env.get("VOICE_FILLERS")),
+            llm_hedge_ms=int(env.get("VOICE_LLM_HEDGE_MS") or cls.llm_hedge_ms),
             phone_stt=_models(env.get("VOICE_PHONE_STT")),
         )
