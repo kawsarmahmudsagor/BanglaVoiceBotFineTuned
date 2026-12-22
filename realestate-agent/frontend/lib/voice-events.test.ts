@@ -81,6 +81,16 @@ describe('useShortlist', () => {
     expect(t.result.current.results).toEqual([]);
   });
 
+  it('shows a result that came during the "one moment" clip with the first sentence', () => {
+    const t = setup(() => useShortlist());
+    t.setAgent('thinking');
+    t.setAgent('speaking'); // the clip
+    t.emit({ type: 'shortlist', items: [card('1')] });
+    expect(t.result.current.results).toEqual([]);
+    t.emit({ type: 'assistant_segment', text: 'জি', at_s: 0 });
+    expect(t.result.current.results).toHaveLength(1);
+  });
+
   it('reveals after the fallback when the agent never speaks', () => {
     const t = setup(() => useShortlist());
     t.emit({ type: 'shortlist', items: [card('1')] });

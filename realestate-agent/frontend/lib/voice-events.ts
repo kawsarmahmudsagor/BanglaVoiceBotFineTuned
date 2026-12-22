@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useVoiceSession } from '@/components/voice/voice-session-provider';
+import { RevealGate } from '@/lib/reveal-gate';
 import type { ListingOffer } from '@/lib/types';
 
-// A result is held until the agent next *starts* speaking: the reply presenting it. The tool sends its
+// A result is held until the agent speaks the reply presenting it (RevealGate). The tool sends its
 // result before the agent has said a word about it. The timer is only a safety net (e.g. a reply that
 // was dropped and never spoken).
 const FALLBACK_REVEAL_MS = 60_000;
@@ -52,58 +53,30 @@ export interface UseApartmentShortlistReturn {
 }
 
 /**
- * Holds items until the agent starts speaking (or gives up on the reply), then reveals them in order.
+ * Holds items until the agent speaks about them (or gives up on the reply), then reveals them in order.
  * `speakingNow` tells whether to skip the wait (the reply presenting the item is already playing).
  */
 function useRevealGate<T>(reveal: (items: T[]) => void) {
-  const { agentState, connection } = useVoiceSession();
-  const pending = useRef<T[]>([]);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { agentState, connection, subscribe } = useVoiceSession();
   const stateRef = useRef(agentState);
   stateRef.current = agentState;
   const revealRef = useRef(reveal);
   revealRef.current = reveal;
-
-  const flush = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    const due = pending.current;
-    pending.current = [];
-    if (due.length > 0) revealRef.current(due);
-  }, []);
-
-  const hold = useCallback(
-    (item: T) => {
-      pending.current.push(item);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(flush, FALLBACK_REVEAL_MS);
-    },
-    [flush]
+  const [gate] = useState(
+    () => new RevealGate<T>((items) => revealRef.current(items), FALLBACK_REVEAL_MS, agentState)
   );
 
-  const clear = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    pending.current = [];
-  }, []);
-
-  const prev = useRef(agentState);
-  useEffect(() => {
-    const before = prev.current;
-    prev.current = agentState;
-    const startedSpeaking = agentState === 'speaking' && before !== 'speaking';
-    // The reply was dropped: no speaking transition is coming.
-    const gaveUp = agentState === 'listening' && before === 'thinking';
-    if (startedSpeaking || gaveUp) flush();
-  }, [agentState, flush]);
+  useEffect(() => gate.onState(agentState), [gate, agentState]);
+  useEffect(() => subscribe('assistant_segment', () => gate.onSentence()), [gate, subscribe]);
 
   // A new call starts clean.
   useEffect(() => {
-    if (connection === 'connecting') clear();
-  }, [connection, clear]);
+    if (connection === 'connecting') gate.clear();
+  }, [connection, gate]);
 
-  useEffect(() => clear, [clear]);
+  useEffect(() => () => gate.clear(), [gate]);
 
+  const hold = useCallback((item: T) => gate.hold(item), [gate]);
   return { hold, speakingNow: () => stateRef.current === 'speaking', connection };
 }
 
