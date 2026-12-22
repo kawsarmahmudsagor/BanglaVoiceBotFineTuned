@@ -263,6 +263,18 @@ def create_app(config: VoiceConfig, pool: SlotPool | None = None,
     return app
 
 
+def _load_phone_reader(models: tuple[str, ...]):
+    """The models that read spoken phone numbers; None when switched off or when they cannot load (calls still work)."""
+    if not models:
+        return None
+    from revoice.phone_reader import PhoneReader
+    try:
+        return PhoneReader.load(models)
+    except Exception:
+        log.exception("the phone-number models could not be loaded; numbers come from the call's own STT")
+        return None
+
+
 def start_service(config: VoiceConfig) -> Runtime:
     """Loads the shared parts (catalog, the shared llama-server for a local LLM on port 8092 with one parallel slot
     per call slot (VOICE_SLOTS), GPU sampler) and builds the slot plan's slots one at a time on the saved settings
@@ -277,7 +289,9 @@ def start_service(config: VoiceConfig) -> Runtime:
     env = service_settings(Settings.load(), config.slots)
     applied = from_config(agent_config_service.load(), env)
     shared = build_shared(dataclasses.replace(env, llm_model=applied.llm_model))
-    builder = SlotBuilder(shared, config.logs_dir)
+    builder = SlotBuilder(shared, config.logs_dir, barge_in=config.barge_in, barge_in_ms=config.barge_in_ms,
+                          fillers=config.fillers)
+    phone_reader = _load_phone_reader(config.phone_stt)
     pool = SlotPool(lambda slot_id, version: builder(slot_id, applied), 0)
     applier = Applier(pool, shared, env, agent_config_service.load, applied=applied, build=builder,
                       max_slots=config.slots, drain_timeout_s=config.drain_timeout_s)
@@ -290,6 +304,8 @@ def start_service(config: VoiceConfig) -> Runtime:
                     slot.session.close()
                 except Exception:
                     log.exception("closing slot %d failed", slot.id)
+        if phone_reader is not None:
+            phone_reader.close()
         shared.close()
 
     try:
@@ -299,6 +315,6 @@ def start_service(config: VoiceConfig) -> Runtime:
         raise
 
     def call_factory(slot: Slot, ticket: Ticket, emit: Callable) -> CallController:
-        return CallController(slot, ticket, emit, metrics=builder.dispatcher(slot.id))
+        return CallController(slot, ticket, emit, metrics=builder.dispatcher(slot.id), phone_reader=phone_reader)
 
     return Runtime(pool=pool, call_factory=call_factory, applier=applier, close=close)

@@ -19,6 +19,10 @@ THINKING_OFF = {"chat_template_kwargs": {"enable_thinking": False}}
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 REASONING = ("off", "low", "medium", "high")   # the UI's choices; only cloud entries use them
 # Reasoning tokens count against max_tokens, so a reasoning turn gets this many on top of the reply's own budget.
+# OpenRouter connection: kept open between turns (httpx drops an idle one after 5 s, so every turn paid a new TLS
+# handshake), and a provider that stalls fails the request (and the turn's retry asks again) instead of hanging the call.
+KEEPALIVE_S = 300.0
+CLOUD_TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 REASONING_BUDGET = {"off": 0, "low": 2048, "medium": 4096, "high": 8192}
 
 
@@ -61,11 +65,23 @@ class LlamaCppBackend:
         """The UI shows the reasoning choice (off/low/medium/high) only for cloud models."""
         return self.cloud
 
+    def _provider(self) -> dict:
+        """OpenRouter's provider choice: the model's measured fastest host first with the others as fallbacks (catalog
+        options.provider_order), else OPENROUTER_PROVIDER_SORT."""
+        order = (getattr(self.entry, "options", None) or {}).get("provider_order")
+        if order:
+            return {"provider": {"order": list(order), "allow_fallbacks": True}}
+        sort = self.settings.openrouter_provider_sort
+        return {"provider": {"sort": sort}} if sort else {}
+
     def _use_cloud(self, entry) -> None:
         if not self.settings.openrouter_api_key:
             raise LLMError(f"{entry.slug} runs on OpenRouter: set OPENROUTER_API_KEY in .env")
         if self._cloud_client is None:
-            self._cloud_client = openai.OpenAI(base_url=OPENROUTER_URL, api_key=self.settings.openrouter_api_key)
+            self._cloud_client = openai.OpenAI(
+                base_url=OPENROUTER_URL, api_key=self.settings.openrouter_api_key, timeout=CLOUD_TIMEOUT,
+                max_retries=1,
+                http_client=openai.DefaultHttpxClient(limits=httpx.Limits(keepalive_expiry=KEEPALIVE_S)))
         self.entry, self.model_label = entry, self._label(entry)
 
     @property
@@ -147,8 +163,7 @@ class LlamaCppBackend:
             if effort == "off" and getattr(self.entry, "reasoning_required", False):
                 effort, sent = "low", "minimal"
             body = {"reasoning": {"effort": "none" if sent == "off" else sent, "exclude": True}}
-            if self.settings.openrouter_provider_sort:
-                body["provider"] = {"sort": self.settings.openrouter_provider_sort}
+            body.update(self._provider())
             model, max_tokens = self.entry.model, params.max_tokens + REASONING_BUDGET[effort]
         else:
             body, model, max_tokens = THINKING_OFF, "local", params.max_tokens
@@ -185,6 +200,21 @@ class LlamaCppBackend:
         except (openai.APIError, httpx.HTTPError) as e:
             where = f"OpenRouter ({self.entry.model})" if cloud else f"llama-server at {self.base_url}"
             raise LLMError(f"{where} failed: {e}") from e
+
+    def warm(self, messages: list[dict], tools: list[dict] | None = None) -> None:
+        """Sends the call's prompt ahead of its first turn (OpenRouter only), so the provider has it cached and the
+        connection is open: an uncached first turn took up to 6 s to its first token. Never raises."""
+        client = self._cloud_client if self.cloud else None
+        if client is None:
+            return
+        body = {"reasoning": {"effort": "minimal" if getattr(self.entry, "reasoning_required", False) else "none",
+                              "exclude": True}}
+        body.update(self._provider())
+        try:
+            client.chat.completions.create(model=self.entry.model, messages=messages, max_tokens=16, extra_body=body,
+                                           **({"tools": tools, "tool_choice": "none"} if tools else {}))
+        except (openai.APIError, httpx.HTTPError) as e:
+            log.warning("warming the LLM's prompt cache failed: %s", e)
 
     def close(self) -> None:
         self._closed = True

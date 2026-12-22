@@ -24,6 +24,7 @@ from typing import Any, Callable
 from voicebot.config import Settings
 
 from reapp.services.agent_config_service import ResolvedAgentConfig
+from revoice.fillers import Fillers
 from revoice.persist import MetricsDispatcher
 from revoice.slots import Slot, SlotPool
 from revoice.speech_text import to_speech
@@ -33,6 +34,8 @@ log = logging.getLogger(__name__)
 DRAIN_END_TEXT = "দুঃখিত, এখন কলটি শেষ করতে হচ্ছে। একটু পরে আবার কল করুন।"
 PREVIEW_TEXT = "আসসালামু আলাইকুম, আমি আপনাকে কীভাবে সাহায্য করতে পারি?"
 APOLOGY_TEXT = "দুঃখিত, একটু সমস্যা হচ্ছে। আরেকবার বলবেন?"
+RESUME_INSTRUCTION = ("[সিস্টেম: গ্রাহক আসলে কিছু বলেননি, শুধু শব্দ হয়েছিল। যেখানে থেমেছিলেন সেখান থেকে এক বা দুই বাক্যে কথাটা "
+                      "শেষ করুন; ক্ষমা চাইবেন না, এই বার্তার কথাও বলবেন না।]")
 BUSY_DETAIL = "All voice slots are busy"
 APOLOGY_WAV = "apology.wav"   # in each slot's logs dir
 HEADROOM_MB = 2048
@@ -103,9 +106,19 @@ def slot_overrides(s: AppliedSettings) -> dict:
             "llm_temperature": s.temperature, "llm_max_tokens": s.max_tokens, "openrouter_api_key": s.api_key}
 
 
+# A call's exchanges the LLM sees: voicebot's default of 10 forgot the first listings and the caller's name in a long call.
+HISTORY_TURNS = 40
+
+
 def service_settings(env: Settings, slots: int = 3) -> Settings:
-    """The env Settings with this service's llama-server port, container and parallel slots (one per call slot)."""
-    return dataclasses.replace(env, llama_parallel=max(1, slots), **SERVICE_LLAMA)
+    """The env Settings with this service's llama-server port, container and parallel slots (one per call slot), and
+    the whole call in the LLM's history."""
+    base_url = env.llama_base_url
+    own = f":{env.llama_port}"
+    if base_url.endswith(own):   # derived from LLAMA_PORT, not a LLAMA_BASE_URL of its own: follow the service's port
+        base_url = f"{base_url.removesuffix(own)}:{SERVICE_LLAMA['llama_port']}"
+    return dataclasses.replace(env, llama_parallel=max(1, slots), llama_base_url=base_url,
+                               history_turns=max(env.history_turns, HISTORY_TURNS), **SERVICE_LLAMA)
 
 
 def _entry(entries, kind: str, slug: str):
@@ -579,8 +592,10 @@ class SlotBuilder:
     (spec §8: played when a reply's LLM fails twice)."""
 
     def __init__(self, shared, logs_dir: Path, *, build_slot: Callable | None = None,
-                 configure: Callable | None = None, synthesize: Callable[[Any, str], bytes] | None = None) -> None:
+                 configure: Callable | None = None, synthesize: Callable[[Any, str], bytes] | None = None,
+                 barge_in: bool = True, barge_in_ms: int = 400, fillers: bool = True) -> None:
         self.shared = shared
+        self._barge_in, self._barge_in_ms, self._fillers = barge_in, barge_in_ms, fillers
         self.logs_dir = Path(logs_dir)
         self._build_slot = build_slot
         self._configure = configure or configure_stream
@@ -606,6 +621,12 @@ class SlotBuilder:
         try:
             self._configure(session.stream, settings, list(self.shared.entries))
             session.apology_text, session.llm_retries = APOLOGY_TEXT, 1
+            session.barge_in_mode = "onset" if self._barge_in else "off"
+            session.barge_in_min_ms = self._barge_in_ms
+            session.join_unanswered = True
+            session.resume_instruction = RESUME_INSTRUCTION
+            if self._fillers:
+                session.tool_filler = Fillers.synthesize(lambda text: self._synthesize(session.stream, to_speech(text)))
             try:
                 wav = self._synthesize(session.stream, to_speech(APOLOGY_TEXT))
                 path = logs / APOLOGY_WAV

@@ -89,3 +89,23 @@ def test_text_before_a_tool_call_is_spoken_once():
     t = ToolTurn(b, MockShop.load(), [{}])
     assert "".join(t.stream([], P, threading.Event())) == "একটু দেখছি। কোনো অফার নেই।"
     assert t.steps[0]["content"] is None
+
+
+def test_on_tools_names_each_round_before_it_runs():
+    order = []
+    class Shop:
+        def call(self, name, args): order.append(("run", name)); return {"result": "ok"}
+    b = ScriptedBackend([[call("a", {}), call("b", {}, id="c2")], ["শেষ।"]])
+    t = ToolTurn(b, Shop(), [{}], on_tools=lambda names: order.append(("about", names)))
+    assert list(t.stream([], P, threading.Event())) == ["শেষ।"]
+    assert order == [("about", ["a", "b"]), ("run", "a"), ("run", "b")]
+
+
+def test_an_executor_can_end_the_reply_after_its_tools():
+    class Shop:
+        def call(self, name, args): return {"result": "bye"}
+        def ends_reply(self, names): return names == ["end_call"]
+    b = ScriptedBackend([["ভালো থাকবেন।", call("end_call", {})], ["again?"]])
+    t = ToolTurn(b, Shop(), [{}])
+    assert list(t.stream([], P, threading.Event())) == ["ভালো থাকবেন।"]
+    assert len(b.calls) == 1 and [m["role"] for m in t.steps] == ["assistant", "tool"]

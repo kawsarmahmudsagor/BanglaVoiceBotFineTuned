@@ -88,6 +88,9 @@ device = "cpu"
 family = "openai"
 fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
 label = "Cloud · GPT-6 Luna (OpenAI via OpenRouter)"
+# First token p50/max with the real-estate prompt (2026-12-22): OpenAI 0.7/0.95 s, Google 1.4/4.3 s, Bedrock 1.7 s;
+# sort = "throughput" picked the slow hosts.
+options = { provider_order = ["openai"] }
 
 [[entry]]
 slug = "gpt-oss-120b"

@@ -1634,3 +1634,49 @@ def test_a_greeting_cleared_midway_keeps_nothing(session, stream, events, conv, 
     assert session.wait_idle(2.0) is True
     assert "assistant_done" not in types(events)
     assert [m["role"] for m in conv.messages("x")] == ["system", "user"]
+
+
+# ---------- service hooks (realestate revoice): transcript_hook, tool_filler, join_unanswered ----------
+
+@pytest.mark.texts(["phone 123"])
+def test_transcript_hook_corrects_the_voice_turn(session_with_texts, backend, events):
+    s = session_with_texts; s.transcript_hook = lambda text, audio: text.replace("123", "01712345678")
+    s.handle({"type": "start_listening"}); wait_for(lambda: backend.calls)
+    assert backend.calls[0][0][-1]["content"] == "phone 01712345678"
+    assert next(e for e in events if e["type"] == "user_transcript")["text"] == "phone 01712345678"
+
+@pytest.mark.texts(["hello there"])
+def test_a_failing_transcript_hook_keeps_the_text(session_with_texts, backend):
+    session_with_texts.transcript_hook = lambda text, audio: 1 / 0
+    session_with_texts.handle({"type": "start_listening"}); wait_for(lambda: backend.calls)
+    assert backend.calls[0][0][-1]["content"] == "hello there"
+
+def test_filler_plays_once_while_tools_run_and_stays_out_of_the_reply(make, conv, audio, events, sink):
+    from voicebot.shop.mock_shop import MockShop
+    s = make(shop=MockShop.load(), tools_enabled=True); leads = []
+    audio.play_lead = lambda pcm, on_first: leads.append(pcm)
+    s.tool_filler = lambda names: b"pcm" if names == ["get_offers"] else None
+    offers = {"id": "c1", "name": "get_offers", "arguments": "{}"}
+    s.backend = ToolBackend([[offers], [dict(offers, id="c2")], ["অফার আছে।"]])
+    s.handle({"type": "send_text", "text": "অফার?"}); wait_for(lambda: sink)
+    assert leads == [b"pcm"] and conv.turns[-1][1] == "অফার আছে।" and sink[0]["filler"] is True
+
+def test_no_filler_after_the_reply_has_begun(make, audio, sink):
+    from voicebot.shop.mock_shop import MockShop
+    s = make(shop=MockShop.load(), tools_enabled=True); leads = []
+    audio.play_lead = lambda pcm, on_first: leads.append(pcm)
+    s.tool_filler = lambda names: b"pcm"
+    s.backend = ToolBackend([["দেখছি। ", {"id": "c1", "name": "get_offers", "arguments": "{}"}], ["আছে।"]])
+    s.handle({"type": "send_text", "text": "অফার?"}); wait_for(lambda: sink)
+    assert leads == [] and sink[0]["filler"] is False
+
+def test_an_utterance_interrupted_before_any_reply_joins_the_next_one(gated_session, backend, conv, events):
+    s = gated_session; s.join_unanswered = True
+    s.handle({"type": "send_text", "text": "I want a flat"}); wait_for(lambda: "assistant_delta" in types(events))
+    turn = events[0]["turn_id"]
+    s.handle({"type": "playback_cut", "turn_id": turn, "heard": ""}); s.handle({"type": "stop_speaking"})
+    s.handle({"type": "playback_cut", "turn_id": turn, "heard": ""})
+    wait_for(lambda: "assistant_done" in types(events) and events[-1].get("state") == "idle")
+    assert conv.turns == []
+    backend.gate.set(); s.handle({"type": "send_text", "text": "in Dhanmondi"}); wait_for(lambda: conv.turns)
+    assert conv.turns[0][0] == "I want a flat in Dhanmondi"

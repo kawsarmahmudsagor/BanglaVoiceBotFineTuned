@@ -674,3 +674,45 @@ def test_a_call_ended_mid_reply_leaves_nothing_for_the_next_call_on_the_slot(mon
         assert [r[1] for r in rows] == ["assistant"]
     finally:
         session.close()
+
+
+class FakeReader:
+    def __init__(self) -> None:
+        self.awaiting: list[bool] = []
+
+    def fix(self, text, audio, awaiting):
+        self.awaiting.append(awaiting)
+        return text.replace("১২৩", "01712345678")
+
+
+def test_spoken_numbers_go_through_the_phone_reader_and_the_turn_end_waits_longer_for_them():
+    reader = FakeReader()
+    c = Call(phone_reader=reader)
+    recorder = c.session.audio.recorder = SimpleNamespace(post_speech_silence_duration=0.6)
+    c.controller.start()
+    assert c.session.transcript_hook("নম্বর ১২৩", None) == "নম্বর 01712345678"
+    c.session.play({"type": "assistant_done", "text": "আপনার মোবাইল নম্বরটি বলবেন?", "heard": None})
+    assert recorder.post_speech_silence_duration == call_module.PHONE_SILENCE_S
+    c.session.transcript_hook("শূন্য এক", None)
+    assert reader.awaiting == [False, True]
+    c.session.play({"type": "assistant_done", "text": "কোন দিন আসবেন?", "heard": None})
+    assert recorder.post_speech_silence_duration == 0.6
+    c.session.play({"type": "assistant_done", "text": "ফোন নম্বরটি বলবেন?", "heard": None})
+    c.controller.end("client_closed")
+    assert recorder.post_speech_silence_duration == 0.6 and c.session.transcript_hook is None
+
+
+def test_a_name_given_early_is_kept_for_the_booking_form():
+    c = Call()
+    c.controller.start()
+    c.session.play({"type": "user_transcript", "text": "আমার নাম রহিম উদ্দিন, উত্তরায় বাসা খুঁজছি", "turn_id": 1})
+    assert c.controller.userdata.customer_name == "রহিম উদ্দিন"
+    c.session.play({"type": "user_transcript", "text": "আমার নাম করিম।", "turn_id": 2})
+    assert c.controller.userdata.customer_name == "রহিম উদ্দিন"   # later changes go through the form
+
+
+def test_the_call_prompt_is_warmed_while_the_greeting_plays():
+    c = Call()
+    c.controller.start()
+    prompt, tools = c.session.warmed
+    assert prompt == c.session.system_prompt != SLOT_PROMPT and isinstance(tools, RealEstateTools)

@@ -105,6 +105,9 @@ class FakeCallSession(FakeSession):
     def set_system_prompt(self, prompt: str) -> None:
         self.conversation.system_prompt = prompt
 
+    def warm_llm(self) -> None:
+        self.warmed = (self.conversation.system_prompt, self.shop)
+
     def inject_instruction(self, text: str) -> None:
         self.instructions.append(text)
 

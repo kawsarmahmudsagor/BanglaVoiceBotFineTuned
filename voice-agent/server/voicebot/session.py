@@ -159,6 +159,17 @@ class VoiceSession:
         # spoken: apology_clip (its text, a WAV synthesized ahead, e.g. per real-estate slot) when the browser plays,
         # else apology_text through the TTS.
         self.apology_text, self.apology_clip, self.llm_retries = apology_text, apology_clip, llm_retries
+        # Set after construction by a service that wants them (realestate revoice); None/False keeps the plain behaviour.
+        # transcript_hook(text, audio) -> text: corrects a voice transcript before its turn (audio: float32 16 kHz or None).
+        self.transcript_hook: Callable[[str, object], str] | None = None
+        # tool_filler(tool names) -> s16le PCM in output_format or None: played while a reply's tools run.
+        self.tool_filler: Callable[[list[str]], bytes | None] | None = None
+        # An utterance whose reply was interrupted before any of it was heard (the caller went on after a pause) is put
+        # in front of the next one, so the LLM sees the whole sentence.
+        self.join_unanswered = False
+        # A hidden instruction run after a barge-in that turned out to be noise, so the cut reply is finished.
+        self.resume_instruction: str | None = None
+        self._unanswered: str | None = None
         # inject_instruction's queue: hidden instructions run as assistant turns one at a time, after the running
         # turn. _instr_gen is bumped by clear, so an instruction popped before it does not run after it.
         self._instr_lock = threading.Lock()
@@ -365,6 +376,16 @@ class VoiceSession:
         """Whether no clear happened since a turn that read _clear_gen as gen started."""
         with self._state_lock:
             return self._clear_gen == gen
+
+    def warm_llm(self) -> None:
+        """Lets the LLM read the current prompt and tools now, in the background, so the first turn finds them cached."""
+        warm = getattr(self.backend, "warm", None)
+        if not callable(warm):
+            return
+        with self._state_lock:
+            messages = self.conversation.messages("...")
+        tools = self.shop.schemas() if self.tools_enabled and self.shop is not None else None
+        self._spawn(lambda: warm(messages, tools), "llm-warm")
 
     def set_system_prompt(self, prompt: str) -> None:
         """Replaces the system prompt for the next turns (what update_settings {"system_prompt"} does, without the
@@ -1443,6 +1464,7 @@ class VoiceSession:
         self._disarm()
         with self._state_lock:
             self._barge_pending = None
+            self._unanswered = None
             self._clear_gen += 1
             self.conversation.clear()
         self._reset_diarizer()
@@ -1699,11 +1721,14 @@ class VoiceSession:
                 break
             if not current():
                 break
+            text = self._fixed_transcript(text)
             noise = is_noise(text)
             with self._state_lock:
                 pending, self._barge_pending = self._barge_pending, None
             if pending is not None and noise:
                 self._log_false_fire(pending)
+                if self.resume_instruction:   # nothing was said: go on instead of leaving the caller in silence
+                    self.inject_instruction(self.resume_instruction)
             if noise:
                 # Under _turn_lock: an armed typed turn leaves the mic open, and its marks must survive.
                 with self._turn_lock:
@@ -1737,6 +1762,17 @@ class VoiceSession:
             elif dropped and not self._turn_lock.locked():
                 # Mic off found the turn lock held by the decision, so it could not report idle itself.
                 self._set_status("idle")
+
+    def _fixed_transcript(self, text: str) -> str:
+        """The transcript through transcript_hook(text, audio), if one is set; a failing hook keeps the text."""
+        if self.transcript_hook is None or not (text or "").strip():
+            return text
+        audio = self.stt_stream.last_turn_audio() if self.stt_stream is not None else None
+        try:
+            return self.transcript_hook(text, audio) or text
+        except Exception:
+            log.exception("transcript_hook failed; keeping the transcript")
+            return text
 
     def _ignore_speaker(self, text: str, diar: dict) -> None:
         """Another speaker's utterance (caller holds _turn_lock): shown as ignored, logged, no turn."""
@@ -1821,6 +1857,9 @@ class VoiceSession:
         """instruction: a hidden instruction turn (inject_instruction): the instruction is the LLM's user message (in
         history too) but no user_transcript is emitted and the record's transcript stays text ("")."""
         llm_user = instruction if instruction is not None else text
+        if self._unanswered and instruction is None:
+            llm_user = f"{self._unanswered} {text}"
+        self._unanswered = None
         stop_event = threading.Event()
         turn_wall = time.time()
         with self._state_lock:
@@ -1838,7 +1877,8 @@ class VoiceSession:
             messages = self.conversation.messages(llm_user)
             gen = self._clear_gen
             backend = self.backend
-            tool_turn = (ToolTurn(backend, self.shop, self.shop.schemas(), on_call=lambda c: self._on_tool_call(turn_id, c))
+            tool_turn = (ToolTurn(backend, self.shop, self.shop.schemas(), on_call=lambda c: self._on_tool_call(turn_id, c),
+                                  on_tools=lambda names: play_filler(names))
                          if self.tools_enabled and getattr(backend, "supports_tools", False) else None)
         rag_settings = self.rag.settings if self.rag is not None else None  # the RAG switch at turn start
         diar_record = self._diar_turn_fields()   # the diarization switch at turn start
@@ -1860,6 +1900,19 @@ class VoiceSession:
         errors: list[BaseException] = []
         consumed: list[bool] = []  # set once TTS starts reading the LLM stream
         browser = self.audio.output_format is not None
+        filled: list[bool] = []   # a filler clip was played in this reply
+
+        def play_filler(names: list[str]) -> None:
+            """A short ready clip ("one moment") while the reply's tools run, if nothing was said yet."""
+            if self.tool_filler is None or not browser or parts or filled or stop_event.is_set():
+                return
+            try:
+                pcm = self.tool_filler(names)
+                if pcm:
+                    filled.append(True)
+                    self.audio.play_lead(pcm, on_first_audio)
+            except Exception:
+                log.exception("turn %d: the filler could not be played", turn_id)
 
         def generate():
             source = (tool_turn.stream(messages, params, stop_event) if tool_turn is not None
@@ -1986,6 +2039,8 @@ class VoiceSession:
                 if current and stored:
                     self.conversation.add_exchange(llm_user, stored,
                                                    steps=tool_turn.steps if tool_turn is not None else None)
+                elif current and interrupted and self.join_unanswered and instruction is None:
+                    self._unanswered = llm_user
             if not current:
                 # Cleared mid-turn (the call ended): its reply, done event and record belong to no conversation.
                 log.info("turn %d: the conversation was cleared during the turn; its reply is dropped", turn_id)
@@ -2001,7 +2056,8 @@ class VoiceSession:
                            "llm_reasoning": (getattr(backend, "reasoning", None)
                                              if getattr(backend, "supports_reasoning", False) else None)}
             if tool_turn is not None:
-                tool_fields.update(tool_calls=tool_turn.calls, tool_ms=sum(c["ms"] for c in tool_turn.calls))
+                tool_fields.update(tool_calls=tool_turn.calls, tool_ms=sum(c["ms"] for c in tool_turn.calls),
+                                   filler=bool(filled))
             self._finish_metrics(turn_id, source, interrupted, params, reply, text, rag_fields, interrupt_fields,
                                  diar_record, (stt_wall, turn_wall), tool_fields=tool_fields)
         except Exception as e:

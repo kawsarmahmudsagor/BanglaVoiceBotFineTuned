@@ -35,6 +35,14 @@ class RealEstateTools(ToolExecutor):
     def schemas(self) -> list[dict]:
         return [spec.schema for spec in self._specs.values()]
 
+    def offers(self, name: str) -> bool:
+        return name in self._specs
+
+    @staticmethod
+    def ends_reply(names: list[str]) -> bool:
+        """end_call alone: the goodbye was said with it (or ListingFocusFilter adds one), so the LLM isn't asked again."""
+        return bool(names) and set(names) == {"end_call"}
+
     @property
     def call_count(self) -> int:
         return len(self._called)

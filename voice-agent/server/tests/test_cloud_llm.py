@@ -163,3 +163,35 @@ def test_switch_to_cloud_without_key_restarts_previous_model():
     with pytest.raises(LLMError, match="OPENROUTER_API_KEY"):
         b.switch(LUNA)
     assert sv.calls[-1] == ("start", "gemma-4-e4b") and b.entry is GEMMA
+
+
+def test_provider_order_of_the_entry_replaces_the_sort():
+    import dataclasses
+    b, _ = make(dataclasses.replace(LUNA, options={"provider_order": ["openai"]})); b.start(); c = cloud_client(b)
+    list(b.stream(MSGS, P, threading.Event()))
+    assert c.kwargs["extra_body"]["provider"] == {"order": ["openai"], "allow_fallbacks": True}
+
+
+def test_the_catalog_pins_luna_to_its_fastest_host():
+    from voicebot.catalog import load_catalog
+    from voicebot.web import CATALOG
+    luna = next(e for e in load_catalog(CATALOG) if e.slug == "gpt-6-luna")
+    assert luna.options["provider_order"] == ["openai"]
+
+
+def test_cloud_connection_outlives_the_pause_between_turns_and_a_stall_fails():
+    b, _ = make(); b.start()
+    pool = b._cloud_client._client._transport._pool
+    assert pool._keepalive_expiry >= 120
+    assert b._cloud_client.timeout.read <= 30 and b._cloud_client.max_retries == 1
+
+
+def test_warm_sends_the_prompt_and_tools_and_swallows_errors():
+    b, _ = make(); b.start(); c = cloud_client(b)
+    b.warm(MSGS, [{"type": "function"}])
+    assert c.kwargs["messages"] == MSGS and c.kwargs["tools"] and c.kwargs["max_tokens"] <= 16
+    assert c.kwargs["extra_body"]["provider"] == {"sort": "throughput"}
+    import httpx
+    def boom(**kw): raise httpx.ConnectError("down")
+    c.chat.completions.create = boom
+    b.warm(MSGS)

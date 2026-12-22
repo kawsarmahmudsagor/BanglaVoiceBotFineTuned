@@ -5,6 +5,20 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from reapp.config import get_settings
+from revoice.phone_reader import DEFAULT_MODELS
+
+_OFF = ("0", "off", "false", "no")
+
+
+def _on(value: str | None) -> bool:
+    """An on/off switch: on unless set to 0, off, false or no."""
+    return (value or "").strip().lower() not in _OFF
+
+
+def _models(value: str | None) -> tuple[str, ...]:
+    if not (value or "").strip():
+        return DEFAULT_MODELS
+    return tuple(m.strip() for m in value.split(",") if m.strip()) if _on(value) else ()
 
 
 @dataclass(frozen=True)
@@ -17,6 +31,11 @@ class VoiceConfig:
     logs_dir: Path = Path("logs")
     heartbeat_s: float = 30
     drain_timeout_s: float = 300
+    # Call features, each with an off switch.
+    barge_in: bool = True          # VOICE_BARGE_IN: the caller may interrupt the agent
+    barge_in_ms: int = 400         # VOICE_BARGE_IN_MS: speech this long interrupts (a short "হুম" does not)
+    fillers: bool = True           # VOICE_FILLERS: "one moment" clips while a tool runs
+    phone_stt: tuple[str, ...] = DEFAULT_MODELS   # VOICE_PHONE_STT: the models that read phone numbers; off = none
 
     @classmethod
     def load(cls) -> "VoiceConfig":
@@ -31,4 +50,8 @@ class VoiceConfig:
             logs_dir=Path(env.get("VOICE_LOGS_DIR", cls.logs_dir)),
             heartbeat_s=float(env.get("VOICE_HEARTBEAT_S", cls.heartbeat_s)),
             drain_timeout_s=float(env.get("VOICE_DRAIN_TIMEOUT_S", cls.drain_timeout_s)),
+            barge_in=_on(env.get("VOICE_BARGE_IN")),
+            barge_in_ms=int(env.get("VOICE_BARGE_IN_MS") or cls.barge_in_ms),
+            fillers=_on(env.get("VOICE_FILLERS")),
+            phone_stt=_models(env.get("VOICE_PHONE_STT")),
         )

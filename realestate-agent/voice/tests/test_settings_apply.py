@@ -1,5 +1,6 @@
 """Settings apply, the VRAM slot plan and slot building (revoice.settings_apply). Fakes only: no model loads, no GPU."""
 
+import dataclasses
 import threading
 import time
 import wave
@@ -11,6 +12,7 @@ from voicebot.catalog import Entry
 from voicebot.config import Settings
 
 from reapp.services.agent_config_service import ResolvedAgentConfig
+from revoice.fillers import TEXTS
 from revoice.persist import MetricsDispatcher
 from revoice.settings_apply import (APOLOGY_TEXT, DRAIN_END_TEXT, Applier, AppliedSettings, SlotBuilder,
                                     from_config, service_settings, slot_limit, slot_mb, slot_overrides,
@@ -633,7 +635,9 @@ def test_llm_failure_plays_apology_clip(tmp_path):
     assert kw["logs_dir"] == tmp_path / "slot-1" and kw["rag"] is False and kw["shop"] is None
     assert kw["tts_text_hook"] is to_speech and kw["overrides"] == slot_overrides(applied(tts_ref="Sonya"))
     assert isinstance(kw["metrics_sink"], MetricsDispatcher) and kw["metrics_sink"] is builder.dispatcher(1)
-    assert configured == [("stream", "Sonya")] and synthesized == [to_speech(APOLOGY_TEXT)]
+    fillers = [text for texts in TEXTS.values() for text in texts]
+    assert configured == [("stream", "Sonya")] and synthesized == [*fillers, to_speech(APOLOGY_TEXT)]
+    assert session.tool_filler(["search_apartments"]) and session.tool_filler(["end_call"]) is None
     path = tmp_path / "slot-1" / "apology.wav"
     assert session.apology_clip == (APOLOGY_TEXT, path) and path.read_bytes() == _wav()
     assert session.apology_text == APOLOGY_TEXT and session.llm_retries == 1
@@ -662,3 +666,21 @@ def test_clip_record_dir_is_per_slot(tmp_path):
                           configure=lambda *a: None, synthesize=lambda stream, text: _wav())
     builder(2, applied())
     assert calls[0]["overrides"]["clip_record_dir"] == tmp_path / "clips" / "slot-2"
+
+
+def test_service_settings_follow_the_service_llama_port_and_keep_the_whole_call():
+    """A local LLM's slots must talk to this service's llama-server (8092), not the playground's port."""
+    s = service_settings(ENV)
+    assert s.llama_base_url == "http://127.0.0.1:8092" and s.history_turns >= 20
+    own = dataclasses.replace(ENV, llama_base_url="http://gpu-box:9000", history_turns=60)
+    assert service_settings(own).llama_base_url == "http://gpu-box:9000" and service_settings(own).history_turns == 60
+
+
+def test_slots_let_the_caller_interrupt_unless_switched_off(tmp_path):
+    def build(**options):
+        session = NS(stream=NS(), tool_filler=None, close=lambda: None)
+        return SlotBuilder(NS(entries=ENTRIES, settings=ENV), tmp_path, build_slot=lambda shared, **kw: session,
+                           configure=lambda *a: None, synthesize=lambda stream, text: _wav(), **options)(0, applied())
+    on, off = build(barge_in_ms=350), build(barge_in=False, fillers=False)
+    assert (on.barge_in_mode, on.barge_in_min_ms, on.join_unanswered) == ("onset", 350, True) and on.tool_filler
+    assert off.barge_in_mode == "off" and off.tool_filler is None

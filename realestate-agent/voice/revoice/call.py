@@ -15,8 +15,8 @@ import time
 from typing import Callable
 
 from reapp.agent import client_history
-from reapp.agent.booking import (BOOKING_FAILED, FormOutcome, confirm_form, edit_form, submit_form,
-                                 submitted_instruction)
+from reapp.agent.booking import (BOOKING_FAILED, FormOutcome, confirm_form, edit_form, extract_customer_name,
+                                 submit_form, submitted_instruction)
 from reapp.agent.persona import build_system_prompt
 from reapp.agent.prompt_defaults import SPOKEN_GREETINGS
 from reapp.agent.session_context import resolve_call
@@ -30,6 +30,7 @@ from revoice.app import CLOSE_INTERNAL_ERROR, CLOSE_SERVICE_ENDED, CloseCall
 from revoice.auth import Ticket
 from revoice.persist import (CallTranscript, MetricsDispatcher, TurnPersister, WriteBuffer, mark_answered,
                              mark_completed)
+from revoice.phone_reader import PhoneReader
 from revoice.reply_filter import ListingFocusFilter
 from revoice.slots import Slot
 from revoice.tools import RealEstateTools
@@ -44,6 +45,8 @@ CLOSE_NORMAL = 1000
 CLOSE_BAD_CALL = 4400
 # After the agent's end_call: wait this long for its goodbye's assistant_done before closing the socket.
 END_CALL_WAIT_S = 10.0
+# People pause between the groups of a phone number: after the agent asked for one, a turn ends after this much silence.
+PHONE_SILENCE_S = 1.1
 # hang_up and send_text: how long a running reply may take to stop before the line is spoken or the text sent.
 TURN_STOP_WAIT_S = 3.0
 # end: how long the stopped reply may take to finish before the slot is freed; past it the slot is rebuilt, not reused.
@@ -55,6 +58,9 @@ PUBLIC_EVENTS = frozenset({"config", "status", "user_partial", "user_transcript"
 SESSION_COMMANDS = frozenset({"start_listening", "stop_listening", "stop_speaking", "send_text", "playback_started",
                               "playback_cut"})
 BOOKING_COMMANDS = frozenset({"booking_form_submit", "booking_form_confirm", "booking_form_edit"})
+
+
+_ASKS_PHONE = re.compile(r"(?:মোবাইল|ফোন)\s*(?:নম্বর|নাম্বার)[^।]*\?")
 
 
 def _normalise(text: str) -> str:
@@ -115,12 +121,16 @@ class CallController:
     build_slot metrics_sink); the call's turns reach the transcript through it."""
 
     def __init__(self, slot: Slot, ticket: Ticket, emit: Callable[[object], None], *,
-                 metrics: MetricsDispatcher | None = None, end_call_wait_s: float = END_CALL_WAIT_S) -> None:
+                 metrics: MetricsDispatcher | None = None, end_call_wait_s: float = END_CALL_WAIT_S,
+                 phone_reader: PhoneReader | None = None) -> None:
         self.slot = slot
         self.ticket = ticket
         self._emit = emit
         self._metrics = metrics
         self._end_call_wait_s = end_call_wait_s
+        self._phone_reader = phone_reader
+        self._asked_phone = False                  # the agent's last reply asked for the caller's number
+        self._endpoint_s: float | None = None      # the recorder's own turn-end silence, while PHONE_SILENCE_S is set
         # Re-entrant: the session can emit (an error) synchronously from a command run under it.
         self._lock = threading.RLock()
         self._state = "new"          # new -> starting -> live | failed; any -> ended
@@ -205,6 +215,7 @@ class CallController:
         session.set_system_prompt(prompt)
         session.set_tools(tools)
         session.reply_filter_factory = lambda: ListingFocusFilter(userdata, tools)
+        session.transcript_hook = self._fix_transcript
         # Re-attached so the controller sees the session's events (assistant_done, the tools' end_call) on their way
         # to the browser; this also binds the tools' emit to the session's.
         session.attach(self._on_event, self._emit)
@@ -218,6 +229,7 @@ class CallController:
         # Inbound: the voice's greeting clip, the rendered template if it has none (D7); outbound: the personal line.
         mode = "text" if userdata.channel.is_outbound or not _clip_greets(session) else "clip"
         session.handle({"type": "start_call", "greeting_mode": mode, "greeting_text": greeting})
+        session.warm_llm()   # while the greeting plays
 
     def _fail(self, code: str, message: str, close_code: int) -> None:
         with self._lock:
@@ -225,6 +237,37 @@ class CallController:
                 self._state = "failed"
         self._emit({"type": "error", "code": code, "message": message})
         self._emit(CloseCall(close_code, code))
+
+    # ---------- what the caller said ----------
+
+    def _fix_transcript(self, text: str, audio) -> str:
+        """The session's transcript_hook: a spoken phone number is read again by the models that can."""
+        if self._phone_reader is None:
+            return text
+        return self._phone_reader.fix(text, audio, self._awaiting_phone())
+
+    def _awaiting_phone(self) -> bool:
+        pending = self.userdata.pending_booking if self.userdata is not None else None
+        return self._asked_phone and (pending is None or not pending.phone)
+
+    def _remember_name(self, text: str | None) -> None:
+        """A name the caller gives before any booking is kept for the form."""
+        if self.userdata is None or self.userdata.client is not None or getattr(self.userdata, "customer_name", None):
+            return
+        if name := extract_customer_name(text or ""):
+            self.userdata.customer_name = name
+
+    def _set_endpoint(self) -> None:
+        """A longer turn-end silence while the caller is expected to say a phone number, the recorder's own otherwise."""
+        recorder = getattr(self.slot.session.audio, "recorder", None)
+        current = getattr(recorder, "post_speech_silence_duration", None)
+        if current is None:
+            return
+        if self._awaiting_phone():
+            if self._endpoint_s is None and current < PHONE_SILENCE_S:
+                self._endpoint_s, recorder.post_speech_silence_duration = current, PHONE_SILENCE_S
+        elif self._endpoint_s is not None:
+            recorder.post_speech_silence_duration, self._endpoint_s = self._endpoint_s, None
 
     # ---------- session events ----------
 
@@ -249,8 +292,11 @@ class CallController:
             if greeting and self._persister is not None:
                 heard = event.get("heard")
                 self._persister.add("assistant", heard if heard is not None else event.get("text"))
+            self._asked_phone = bool(_ASKS_PHONE.search(event.get("text") or ""))
+            self._set_endpoint()
             self._reply_done.set()
         elif kind == "user_transcript":
+            self._remember_name(event.get("text"))
             with self._event_lock:
                 self._greeting_pending = False   # a greeting that never finished: replies come from turn records
         elif kind == "status":
@@ -427,6 +473,9 @@ class CallController:
             self._metrics.clear()
         session.set_tools(self._previous_tools)
         session.reply_filter_factory = self._previous_filter
+        session.transcript_hook = None
+        self._asked_phone = False
+        self._set_endpoint()   # back to the recorder's own turn-end silence
         session.set_system_prompt(self._previous_prompt)   # an idle slot keeps no caller's prompt
         self.userdata.emit = _drop_event   # a tool still running must not reach the slot's next call
         try:

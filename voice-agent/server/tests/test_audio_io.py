@@ -354,3 +354,28 @@ def test_browser_audio_taps_the_diarizer_only_when_attached_and_unmuted():
     a.diarizer = d; a.on_client_audio(b"\x03\x04")
     a.mute_input(True); a.on_client_audio(b"\x05\x06")
     assert d.fed == [b"\x03\x04"] and len(r.fed) == 2
+
+
+def test_a_lead_shifts_the_reply_clock_and_counts_in_its_length(monkeypatch):
+    """play_lead: a filler sent while the reply is still being generated; the pause after it counts too."""
+    from voicebot import audio_io
+    from voicebot.audio_io import BrowserAudio
+    now = [100.0]
+    monkeypatch.setattr(audio_io.time, "monotonic", lambda: now[0])
+    audio = BrowserAudio(None, {"sample_rate": 1000, "channels": 1})
+    sent, at, firsts = [], [], []
+    audio.set_sink(sent.append)
+
+    class Stream:
+        engine = object()
+        def play(self, on_audio_chunk, before_sentence_synthesized, on_sentence_synthesized, **kw):
+            audio.play_lead(b"\0" * 1000, lambda: firsts.append("lead"))   # 0.5 s
+            now[0] += 2.0                                                    # the reply comes 2 s later
+            before_sentence_synthesized("ক")
+            on_audio_chunk(b"\1" * 2000)                                    # 1 s
+    assert audio.play(Stream(), lambda: firsts.append("reply"), lambda t, s: at.append(s)) == 3.0
+    assert at == [0.5] and firsts == ["lead", "reply"] and b"".join(sent) == b"\0" * 1000 + b"\1" * 2000
+    class Plain:
+        engine = object()
+        def play(self, on_audio_chunk, **kw): on_audio_chunk(b"\1" * 2000)
+    assert audio.play(Plain(), lambda: None) == 1.0   # the next reply has no lead

@@ -16,9 +16,9 @@ MAX_ROUNDS = 4   # tool rounds per reply; the round after the last one must answ
 
 class ToolTurn:
     def __init__(self, backend, executor, tools: list[dict], *, on_call: Callable[[dict], None] | None = None,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 on_tools: Callable[[list[str]], None] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
         self.backend, self.executor, self.tools = backend, executor, tools
-        self.on_call, self._clock = on_call, clock
+        self.on_call, self.on_tools, self._clock = on_call, on_tools, clock   # on_tools: the names a round is about to run
         self.steps: list[dict] = []   # messages this reply added before its text: assistant tool_calls + tool results
         self.calls: list[dict] = []   # {"name", "arguments" (dict, or the raw text when not JSON), "result", "ms"}
 
@@ -36,6 +36,8 @@ class ToolTurn:
                            "function": {"name": c.get("name") or "", "arguments": c.get("arguments") or "{}"}}
                           for i, c in enumerate(calls)]
             step = [{"role": "assistant", "content": None, "tool_calls": tool_calls}]
+            if self.on_tools is not None:
+                self.on_tools([tc["function"]["name"] for tc in tool_calls])
             for tc in tool_calls:
                 name, raw = tc["function"]["name"], tc["function"]["arguments"]
                 start = self._clock()
@@ -53,3 +55,6 @@ class ToolTurn:
                              "content": json.dumps(result, ensure_ascii=False)})
             msgs.extend(step)
             self.steps.extend(step)
+            ends = getattr(self.executor, "ends_reply", None)
+            if callable(ends) and ends([tc["function"]["name"] for tc in tool_calls]):
+                return   # nothing left to say after these tools (a hang-up): no further LLM round

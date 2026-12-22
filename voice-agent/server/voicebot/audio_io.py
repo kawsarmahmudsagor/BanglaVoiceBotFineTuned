@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from contextlib import contextmanager
 from typing import Callable, Iterator, Protocol
 
@@ -153,6 +154,7 @@ class BrowserAudio:
         self.word_aligner = None
         # voicebot.diarizer.Diarizer or None: gets every unmuted mic frame (v4 spec).
         self.diarizer = None
+        self._lead: tuple[float, float] | None = None   # play_lead: (when it was sent, its seconds)
 
     def on_client_audio(self, data: bytes) -> None:
         d = self.diarizer
@@ -201,9 +203,20 @@ class BrowserAudio:
             sent += len(chunk)
         return sent / bytes_per_s
 
+    def play_lead(self, pcm: bytes, on_first_audio: Callable[[], None]) -> float:
+        """Ready audio sent while play() still waits for the reply's first audio (a filler during a tool call). The
+        reply's sentence times and length then count from the lead's start."""
+        started = time.monotonic()
+        seconds = self.play_pcm(pcm, on_first_audio)
+        if seconds:
+            self._lead = started, seconds
+        return seconds
+
     def play(self, stream, on_first_audio: Callable[[], None],
              on_sentence: Callable[[str, float | None], None] | None = None,
              on_words: Callable[[str, list[float] | None, float], None] | None = None) -> float:
+        self._lead = None
+        lead_s = 0.0   # set at the reply's first audio: the lead plus the silence after it
         first = _once(on_first_audio)
         engine = stream.engine
         timings_q = getattr(engine, "timings", None)
@@ -228,11 +241,13 @@ class BrowserAudio:
         bytes_per_s = 2 * channels * rate  # s16le
 
         def on_chunk(chunk: bytes) -> None:
-            nonlocal sent
+            nonlocal sent, lead_s
             with self._lock:
                 sink = self._sink if self._generation == generation else None
             if sink is None:
                 return
+            if not sent and self._lead is not None:
+                lead_s = max(self._lead[1], time.monotonic() - self._lead[0])
             first()
             sink(chunk)
             sent += len(chunk)
@@ -245,7 +260,7 @@ class BrowserAudio:
             def before_sentence(text: str) -> None:
                 _drain(timings_q)
                 captured.clear()
-                at_s = queued() / bytes_per_s
+                at_s = queued() / bytes_per_s + (self._lead[1] if self._lead is not None else 0.0)
                 sentence.update(at_s=at_s, engine_start=float(getattr(engine, "audio_duration", 0.0) or 0.0),
                                 capturing=True)
                 if is_current() and on_sentence is not None:
@@ -264,11 +279,13 @@ class BrowserAudio:
                     # the browser is still playing audio queued earlier.
                     rel = aligner.word_starts(text, b"".join(captured), rate, channels)
                     words = [sentence["at_s"] + r for r in rel] if rel is not None else None
-                on_words(text, words, queued() / bytes_per_s)
+                on_words(text, words, queued() / bytes_per_s + (self._lead[1] if self._lead is not None else 0.0))
 
             stream.play(on_audio_chunk=on_chunk, muted=True, before_sentence_synthesized=before_sentence,
                         on_sentence_synthesized=after_sentence, **self.play_kwargs)
-        return sent / bytes_per_s
+        if self._lead is not None:
+            lead_s = max(lead_s, self._lead[1])
+        return lead_s + sent / bytes_per_s
 
 
 class ServerAudio:
