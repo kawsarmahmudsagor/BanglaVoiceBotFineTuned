@@ -3,6 +3,9 @@ import type { DateTimeString, UUID } from './common';
 /** How long an OpenRouter model may reason before answering. Lower = faster replies. */
 export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high';
 
+/** off: every voice is answered; diarization: by the sound of the voice; isolation: the voice nearest the mic. */
+export type SpeakerFilter = 'off' | 'diarization' | 'isolation';
+
 export type EmbeddingMigrationStatus = 'running' | 'succeeded' | 'failed';
 
 /** Effective values (saved value, else the env/code default) plus `*_is_default` flags. */
@@ -45,8 +48,8 @@ export interface AgentConfig {
 
   /** The caller may interrupt the agent. */
   barge_in_enabled: boolean;
-  /** Only the customer is answered, not other voices in the room. */
-  diarization_enabled: boolean;
+  /** How the customer is told from other voices in the room. */
+  speaker_filter: SpeakerFilter;
 
   rag_enabled: boolean;
   rag_top_k: number;
@@ -70,7 +73,7 @@ export interface AgentConfig {
 /**
  * Only the fields sent are changed; null (or a blank string) resets a field to its default.
  * `api_key` is write-only: omitted/null keeps the saved key, "" clears it.
- * Null is ignored for barge_in_enabled, diarization_enabled, rag_enabled, rag_top_k, rag_similarity_threshold, chunk_size, chunk_overlap.
+ * Null is ignored for barge_in_enabled, speaker_filter, rag_enabled, rag_top_k, rag_similarity_threshold, chunk_size, chunk_overlap.
  */
 export interface AgentConfigUpdate {
   assistant_name?: string | null;
@@ -100,7 +103,7 @@ export interface AgentConfigUpdate {
   tts_sh_voices?: string | null;
 
   barge_in_enabled?: boolean | null;
-  diarization_enabled?: boolean | null;
+  speaker_filter?: SpeakerFilter | null;
 
   rag_enabled?: boolean | null;
   /** 1..20 */

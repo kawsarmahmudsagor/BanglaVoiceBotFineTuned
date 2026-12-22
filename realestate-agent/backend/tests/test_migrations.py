@@ -14,7 +14,7 @@ from reapp.config import get_settings
 
 _BACKEND = Path(__file__).resolve().parent.parent
 _REVISION = "c7a4e9b2d6f1"
-_SWITCHES = {"barge_in_enabled", "diarization_enabled"}  # d9e2c5a7b1f4
+_SWITCHES = {"barge_in_enabled", "speaker_filter"}  # d9e2c5a7b1f4, e5a1d8c3f7b2
 _NEW = {"stt_model", "tts_model", "tts_ref", "tts_fast", "tts_nfe_step", "tts_sh_voices"}
 _DROPPED = {
     "llm_provider", "stt_tts_provider", "deepgram_tts_model", "elevenlabs_voice_id",
@@ -69,6 +69,16 @@ def test_migration_up_down(scratch_url):
     assert _NEW | _SWITCHES <= columns
     assert not (_DROPPED & columns)
     assert not enum_exists
+
+    # The old on/off switch keeps its meaning both ways.
+    _alembic(scratch_url, "downgrade", "d9e2c5a7b1f4")
+    engine = sa.create_engine(scratch_url)
+    with engine.begin() as conn:
+        assert conn.execute(sa.text("update agent_config set diarization_enabled = false")).rowcount == 1
+    _alembic(scratch_url, "upgrade", "head")
+    with engine.connect() as conn:
+        assert conn.execute(sa.text("select speaker_filter from agent_config")).scalar() == "off"
+    engine.dispose()
 
     _alembic(scratch_url, "downgrade", "f1b9c8e2a3d4")
     columns, enum_exists = _state(scratch_url)

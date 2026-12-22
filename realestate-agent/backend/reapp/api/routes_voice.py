@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from reapp.api.deps import get_current_admin, get_db, get_optional_admin, get_voice_internal
 from reapp.models.call_schedule import CallStatus
 from reapp.repositories import call_schedule_repo
+from reapp.services import agent_config_service
 from reapp.services.voice_internal import VoiceBusy, VoiceError, VoiceInternal, VoiceUnavailable
 from reapp.services.voice_ticket import issue_ticket
 
@@ -27,6 +28,8 @@ class TicketRequest(BaseModel):
 
 class TicketOut(BaseModel):
     ticket: str
+    # Speaker isolation goes by loudness: the browser must not even the mic's levels out.
+    auto_gain: bool = True
 
 
 class PreviewRequest(BaseModel):
@@ -43,10 +46,13 @@ def create_ticket(
 ) -> TicketOut:
     """Inbound is public (the visitor id is the browser's anonymous id). A cold call
     or follow-up is answered by the admin on a call_schedule row that is live."""
+    auto_gain = agent_config_service.load().speaker_filter != "isolation"
     if payload.channel == "inbound":
         if payload.visitor_id is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "visitor_id is required")
-        return TicketOut(ticket=issue_ticket("inbound", visitor_id=payload.visitor_id))
+        return TicketOut(
+            ticket=issue_ticket("inbound", visitor_id=payload.visitor_id), auto_gain=auto_gain
+        )
 
     if admin is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
@@ -58,7 +64,8 @@ def create_ticket(
     if entry.status not in _LIVE_CALL:
         raise HTTPException(status.HTTP_409_CONFLICT, "This call is not ringing or in progress")
     return TicketOut(
-        ticket=issue_ticket(payload.channel, call_schedule_id=payload.call_schedule_id)
+        ticket=issue_ticket(payload.channel, call_schedule_id=payload.call_schedule_id),
+        auto_gain=auto_gain,
     )
 
 

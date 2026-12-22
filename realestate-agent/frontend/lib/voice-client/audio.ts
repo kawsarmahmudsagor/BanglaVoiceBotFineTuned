@@ -155,11 +155,20 @@ export interface Mic {
   level(): number;
 }
 
+/**
+ * What to ask of the mic. Speaker isolation tells the customer from the room by loudness, so there
+ * automatic gain control, which turns quiet voices up, is off, and the system's own voice isolation
+ * is on where the browser has it.
+ */
+export function micConstraints(autoGain: boolean): MediaTrackConstraints {
+  const base = { echoCancellation: true, noiseSuppression: true, channelCount: 1 };
+  if (autoGain) return base;
+  return { ...base, autoGainControl: false, voiceIsolation: true } as MediaTrackConstraints;
+}
+
 /** Capture the mic and deliver 16 kHz mono Int16 frames of 40 ms. */
-export async function startMic(onFrame: (pcm: Int16Array) => void): Promise<Mic> {
-  const media = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
-  });
+export async function startMic(onFrame: (pcm: Int16Array) => void, autoGain = true): Promise<Mic> {
+  const media = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(autoGain) });
   const ctx = new AudioContext();
   const url = workletUrl(RECORDER_WORKLET_SOURCE);
   try {

@@ -26,6 +26,7 @@ from voicebot.config import Settings
 from reapp.services.agent_config_service import ResolvedAgentConfig
 from revoice.diarize import TAKEOVER_TURNS, SharedModel, switch_on
 from revoice.fillers import Fillers
+from revoice.isolation import NearVoice
 from revoice.persist import MetricsDispatcher
 from revoice.slots import Slot, SlotPool
 from revoice.speech_text import to_speech
@@ -78,7 +79,7 @@ class AppliedSettings:
     max_tokens: int
     api_key: str = field(default="", repr=False)   # the OpenRouter key (dashboard, else OPENROUTER_API_KEY)
     barge_in: bool = True      # the caller may interrupt the agent
-    diarization: bool = True   # only the customer is answered, not other voices in the room
+    speaker_filter: str = "diarization"   # how other voices in the room are ignored: off, diarization or isolation
 
 
 def from_config(cfg: ResolvedAgentConfig, env: Settings) -> AppliedSettings:
@@ -100,7 +101,7 @@ def from_config(cfg: ResolvedAgentConfig, env: Settings) -> AppliedSettings:
         max_tokens=env.llm_max_tokens if cfg.max_output_tokens is None else cfg.max_output_tokens,
         api_key=cfg.api_key or env.openrouter_api_key,
         barge_in=cfg.barge_in_enabled,
-        diarization=cfg.diarization_enabled,
+        speaker_filter=cfg.speaker_filter,
     )
 
 
@@ -152,7 +153,7 @@ def slots_budget_mb(entries, s: AppliedSettings, gpu_total_mb: int) -> int:
     """The VRAM the slots may use: the GPU less the local LLM's llama-server, the diarizer and 2 GB headroom."""
     llm = _entry(entries, "llm", s.llm_model)
     llm_mb = llm.vram_mb or 0 if llm is not None and llm.engine == "llamacpp" else 0
-    return gpu_total_mb - llm_mb - (DIARIZER_MB if s.diarization else 0) - HEADROOM_MB
+    return gpu_total_mb - llm_mb - (DIARIZER_MB if s.speaker_filter == "diarization" else 0) - HEADROOM_MB
 
 
 def slot_limit(entries, s: AppliedSettings, gpu_total_mb: int, max_slots: int = 3) -> int:
@@ -634,10 +635,12 @@ class SlotBuilder:
             session.barge_in_mode = "onset" if settings.barge_in else "off"
             session.barge_in_min_ms = self._barge_in_ms
             session.join_unanswered = True
-            session.diarize_calls = settings.diarization
-            if settings.diarization:
+            session.diarize_calls = settings.speaker_filter in ("diarization", "isolation")
+            if settings.speaker_filter == "diarization":
                 session.diarizer_factory = self._diarizer.diarizer
                 session.diar_first_turn, session.diar_takeover_turns = True, TAKEOVER_TURNS
+            elif settings.speaker_filter == "isolation":   # NearVoice itself decides when somebody else takes over
+                session.diarizer_factory = NearVoice
             session.resume_instruction = RESUME_INSTRUCTION
             if self._fillers:
                 session.tool_filler = Fillers.synthesize(lambda text: self._synthesize(session.stream, to_speech(text)))

@@ -306,10 +306,10 @@ async def specials(a) -> dict:
 
 
 async def two_speakers(a) -> dict:
-    """Someone else in the room (a.other, 8 dB quieter): not answered and not able to interrupt, unlike the customer."""
+    """Someone else in the room (a.other, a.other_db quieter): not answered and not able to interrupt, unlike the customer."""
     def clip(text, voice=a.voice):
         x = load16k(path_for(Path(a.audio), voice, text))
-        return x if voice == a.voice else (x * 10 ** (-8 / 20)).astype(np.int16)
+        return x if voice == a.voice else (x * 10 ** (a.other_db / 20)).astype(np.int16)
     search, short = "গুলশানে ভাড়ার ফ্ল্যাট দেখান।", "দাঁড়ান, আগে বলেন লিফট আছে কি না?"
     out: dict = {}
 
@@ -382,6 +382,7 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--special", action="store_true")
     ap.add_argument("--other", help="a second voice of --audio: the speaker diarization checks")
+    ap.add_argument("--other-db", type=float, default=-8.0, help="how much quieter than the customer")
     ap.add_argument("--parallel", type=int, default=1)
     ap.add_argument("--snr", type=float, default=None)
     asyncio.run(main_async(ap.parse_args()))

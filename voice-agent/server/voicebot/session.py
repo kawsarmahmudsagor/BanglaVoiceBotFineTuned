@@ -1274,7 +1274,7 @@ class VoiceSession:
             log.exception("diarizer position failed")
             return None
 
-    def _decide_speaker(self) -> dict | None:
+    def _decide_speaker(self, text: str = "") -> dict | None:
         """Who spoke the utterance just transcribed (spec: turn check). None when diarization is off.
 
         Waits (polling every 20 ms) up to diar_wait_ms for the diarizer's timeline to cover the utterance.
@@ -1289,7 +1289,8 @@ class VoiceSession:
         start, end = (None, None) if window is None or window[2] != epoch else window[:2]
         self.timer.mark("diar_start")
         speaker: int | str = "unknown"
-        lag = 0
+        lag, note = 0, None
+        judge = getattr(d, "judge_turn", None)   # an isolator that goes by more than who spoke most (also gets the text)
         try:
             if start is not None and end is not None and start < end:
                 covered = d.covered()
@@ -1301,7 +1302,10 @@ class VoiceSession:
                     time.sleep(0.02)
                     covered = d.covered()
                 if covered >= end and self._active_diarizer() is d and self._diar_epoch == epoch:
-                    found = d.speaker_between(start, end)
+                    if judge is not None:
+                        found, note = judge(start, end, text)
+                    else:
+                        found = d.speaker_between(start, end)
                     # A reset that raced speaker_between may have answered from the new clock.
                     if found is not None and self._diar_epoch == epoch:
                         speaker = found
@@ -1309,7 +1313,8 @@ class VoiceSession:
             log.exception("speaker decision failed; passing the turn as unknown")
             speaker = "unknown"
         self.timer.mark("diar_done")
-        return {"diarization": True, "diar_mode": d.mode, "diar_speaker": speaker, "diar_lag_ms": round(lag / 16)}
+        fields = {"diarization": True, "diar_mode": d.mode, "diar_speaker": speaker, "diar_lag_ms": round(lag / 16)}
+        return fields if note is None else {**fields, "diar_note": note}
 
     def _diar_turn_fields(self) -> dict:
         """The diarization fields of a turn record with no speaker decision (typed turns, or off)."""
@@ -1682,13 +1687,23 @@ class VoiceSession:
                 return "fire", gen
             end = d.position()
             deadline = time.monotonic() + wait_ms / 1000
+            interrupts = getattr(d, "interrupts", None)
             while True:
                 with self._state_lock:
                     if self._barge_turn != turn_id or self._barge_fired:
                         return "stop", gen
+                    recording = self._recording
                 # The epoch is read without a lock (an int), as in _decide_speaker.
                 if self._active_diarizer() is not d or self._diar_epoch != epoch:
                     return "fire", gen
+                if interrupts is not None:
+                    # Goes by the speech so far, for as long as it lasts: the customer may join in over somebody else.
+                    if interrupts(onset):
+                        return "fire", gen
+                    if not recording:
+                        return "reject", gen
+                    time.sleep(BARGE_POLL_S)
+                    continue
                 share = d.share(primary, onset, end)
                 if self._diar_epoch != epoch:   # a reset raced share(): its answer may be on the new clock
                     return "fire", gen
@@ -1784,7 +1799,7 @@ class VoiceSession:
             with self._turn_lock:
                 self.timer.mark("stt_done")
                 text = text.strip()
-                diar = self._decide_speaker()
+                diar = self._decide_speaker(text)
                 if not current():
                     # Mic off or close() during the decision wait (up to diar_wait_ms): drop the transcript,
                     # as the check before the decision does.
@@ -1826,10 +1841,11 @@ class VoiceSession:
         speaker = diar["diar_speaker"]
         start, done = self.timer.get("diar_start"), self.timer.get("diar_done")
         wait_ms = round((done - start) * 1000) if start is not None and done is not None else None
-        self._emit({"type": "user_transcript", "text": text, "turn_id": None, "speaker": speaker, "ignored": True})
+        note = {"note": diar["diar_note"]} if diar.get("diar_note") else {}
+        self._emit({"type": "user_transcript", "text": text, "turn_id": None, "speaker": speaker, "ignored": True, **note})
         log.info("ignored speaker %d", speaker)
         self._write_event({"event": "diar_ignored", "speaker": speaker, "text": text, "diar_wait_ms": wait_ms,
-                           "diar_mode": diar["diar_mode"]})
+                           "diar_mode": diar["diar_mode"], **note})
         self.timer.reset()
 
     def _log_false_fire(self, pending: dict) -> None:

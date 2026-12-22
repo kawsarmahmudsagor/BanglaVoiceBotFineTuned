@@ -22,7 +22,7 @@ _COLUMNS = [
     "tts_nfe_step", "tts_sh_voices", "rag_enabled", "rag_top_k", "rag_similarity_threshold",
     "embedding_model", "chunk_size", "chunk_overlap", "embedding_migration_status",
     "embedding_migration_target", "embedding_migration_error", "greeting_followup",
-    "barge_in_enabled", "diarization_enabled",
+    "barge_in_enabled", "speaker_filter",
 ]  # fmt: skip
 
 
@@ -383,11 +383,12 @@ def test_saving_the_retired_language_placeholder_again_is_422(api):
 
 
 def test_call_switches_round_trip_and_ignore_null(api):
-    fields = ("barge_in_enabled", "diarization_enabled")
-    body = api.patch("/api/agent-config", json=dict.fromkeys(fields, True)).json()
-    assert all(body[field] is True for field in fields)
-    body = api.patch("/api/agent-config", json={"diarization_enabled": False}).json()
-    assert body["barge_in_enabled"] is True and body["diarization_enabled"] is False
-    assert agent_config_service.load().diarization_enabled is False
-    assert api.patch("/api/agent-config", json={"diarization_enabled": None}).json()["diarization_enabled"] is False
-    assert agent_config_service.resolve(None).diarization_enabled is True
+    body = api.patch("/api/agent-config", json={"barge_in_enabled": True, "speaker_filter": "diarization"}).json()
+    assert body["barge_in_enabled"] is True and body["speaker_filter"] == "diarization"
+    for choice in ("isolation", "off"):
+        body = api.patch("/api/agent-config", json={"speaker_filter": choice}).json()
+        assert body["barge_in_enabled"] is True and body["speaker_filter"] == choice
+        assert agent_config_service.load().speaker_filter == choice
+    assert api.patch("/api/agent-config", json={"speaker_filter": None}).json()["speaker_filter"] == "off"
+    assert api.patch("/api/agent-config", json={"speaker_filter": "both"}).status_code == 422
+    assert agent_config_service.resolve(None).speaker_filter == "diarization"

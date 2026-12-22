@@ -688,8 +688,9 @@ def test_slots_let_the_caller_interrupt_unless_switched_off(tmp_path):
     assert off.barge_in_mode == "off" and off.tool_filler is None
 
 
-def test_the_dashboard_switches_speaker_diarization(tmp_path):
+def test_the_dashboard_picks_the_speaker_filter(tmp_path):
     from revoice.diarize import TAKEOVER_TURNS
+    from revoice.isolation import NearVoice
 
     def build(**saved):
         sent = []
@@ -701,7 +702,11 @@ def test_the_dashboard_switches_speaker_diarization(tmp_path):
     session, sent = build()
     assert sent == [{"type": "update_settings", "diarization": True}]
     assert session.diar_first_turn is True and session.diar_takeover_turns == TAKEOVER_TURNS
-    session, sent = build(diarization_enabled=False)
+    session, sent = build(speaker_filter="isolation")
+    assert sent == [{"type": "update_settings", "diarization": True}]
+    assert session.diarizer_factory is NearVoice and not hasattr(session, "diar_takeover_turns")
+    session, sent = build(speaker_filter="off")
     assert sent == [] and session.diarize_calls is False
-    on, off = applied(), applied(diarization_enabled=False)
-    assert slots_budget_mb(ENTRIES, off, 32607) - slots_budget_mb(ENTRIES, on, 32607) == DIARIZER_MB
+    on = slots_budget_mb(ENTRIES, applied(), 32607)
+    for choice in ("off", "isolation"):   # neither loads the diarizer
+        assert slots_budget_mb(ENTRIES, applied(speaker_filter=choice), 32607) - on == DIARIZER_MB

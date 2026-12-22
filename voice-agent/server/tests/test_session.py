@@ -1711,6 +1711,32 @@ def test_a_speaker_takes_over_after_repeated_utterances(make, diar, events, reco
     assert [say_as(s, diar, recorder, events, spk, f"turn {i} here") for i, spk in enumerate(speakers)] \
         == [False, True, True, False, True, True, False, False, True]
 
+class FakeIsolator(FakeDiarizer):
+    """An isolator that decides on its own (realestate revoice.isolation.NearVoice): judge_turn and interrupts."""
+    def __init__(self): super().__init__(); self.near = False; self.judged = []
+    def judge_turn(self, s, e, text): self.judged.append((s, e, text)); return self.speaker, "-42 dB"
+    def interrupts(self, onset): return self.near
+
+def test_an_isolator_judges_the_turn_and_says_why(make, events, recorder, sink):
+    iso = FakeIsolator(); iso.pos = iso.cov = 16000; iso.speaker = 1
+    s = listening_diar_session(make, iso, events); ev = voice_turn(s, recorder, events, "Not you")
+    assert ev["ignored"] is True and ev["note"] == "-42 dB" and iso.windows == []
+    assert iso.judged == [(16000 - 3200, 16000, "Not you")]
+    assert wait_for(lambda: next((x for x in sink if x.get("event") == "diar_ignored"), None))["note"] == "-42 dB"
+
+def test_an_isolator_listens_for_an_interruption_as_long_as_the_speech_lasts(make, events, sink):
+    iso = FakeIsolator(); iso.pos = 32000
+    s = armed_diar(make, iso, events, "onset", wait_ms=0); s.on_recording_start(); time.sleep(0.2)
+    assert "barge_in" not in types(events)
+    iso.near = True; wait_for(lambda: "barge_in" in types(events))         # the customer joined in
+
+def test_an_isolator_rejects_a_voice_that_never_came_near(make, events, sink, backend):
+    iso = FakeIsolator(); iso.pos = 32000
+    s = armed_diar(make, iso, events, "onset"); s.on_recording_start(); time.sleep(0.1)
+    s.on_recording_stop(); wait_for(lambda: not s._barge_checking)
+    backend.gate.set(); r = wait_for(lambda: next((x for x in sink if "event" not in x), None))
+    assert r["diar_rejects"] == 1 and r["interrupted"] is False
+
 def test_barge_before_the_first_turn_fires_for_anyone(make, diar, events):
     diar.pos = 32000; diar.shares = [0.0]
     def factory(on_error): diar.on_error = on_error; return diar

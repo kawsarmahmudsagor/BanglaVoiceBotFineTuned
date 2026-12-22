@@ -344,6 +344,20 @@ def test_server_audio_reports_sentences_without_offset():
     ServerAudio(Rec()).play(s, lambda: None, on_sentence=lambda t, at: seen.append((t, at)))
     assert seen == [("One.", None)]
 
+def test_an_isolator_gates_what_the_recorder_hears_but_measures_the_mic():
+    class Recorder:
+        fed = []
+        def feed_audio(self, data, original_sample_rate): self.fed.append(data)
+
+    class Isolator:
+        fed = []
+        def gate(self, data): return bytes(len(data))
+        def feed(self, data): self.fed.append(data)
+
+    a = BrowserAudio(Recorder(), {}); a.diarizer = Isolator(); a.on_client_audio(b"\x03\x04")
+    assert Recorder.fed == [b"\x00\x00"] and Isolator.fed == [b"\x03\x04"]
+
+
 def test_browser_audio_taps_the_diarizer_only_when_attached_and_unmuted():
     class D:
         def __init__(self): self.fed = []

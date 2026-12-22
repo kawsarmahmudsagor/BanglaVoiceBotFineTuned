@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createPlayer } from './audio';
+import { createPlayer, micConstraints } from './audio';
 
 /** Just enough Web Audio for createPlayer: the gain node is what the test looks at. */
 function stubAudio() {
@@ -45,5 +45,16 @@ describe('createPlayer speaker switch', () => {
     expect(gain.gain.value).toBe(0);
     player.setMuted(false);
     expect(gain.gain.value).toBe(1);
+  });
+});
+
+describe('micConstraints', () => {
+  it('leaves loudness alone only for speaker isolation', () => {
+    expect(micConstraints(true)).not.toHaveProperty('autoGainControl');
+    expect(micConstraints(false)).toMatchObject({
+      autoGainControl: false,
+      echoCancellation: true,
+      noiseSuppression: true,
+    });
   });
 });

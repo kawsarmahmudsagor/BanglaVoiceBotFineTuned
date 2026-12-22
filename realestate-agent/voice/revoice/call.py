@@ -247,8 +247,16 @@ class CallController:
                 "Reasoning": getattr(backend, "reasoning", None) if getattr(backend, "cloud", False) else None,
                 "Text-to-speech": models.get("tts"), "Voice": Path(ref).stem if ref else None,
                 "Interruptions": {"onset": "on"}.get(mode := getattr(session, "barge_in_mode", None), mode),
-                "Speaker diarization": {True: "on", False: "off"}.get(getattr(session, "diarization", None)),
+                "Other voices": self._speaker_filter(),
                 "Tools": ", ".join(spec.name for spec in specs), "Call slot": self.slot.id}
+
+    def _speaker_filter(self) -> str | None:
+        session = self.slot.session
+        on = getattr(session, "diarization", None)
+        if not on:
+            return None if on is None else "answered"
+        mode = getattr(getattr(getattr(session, "audio", None), "diarizer", None), "mode", None)
+        return "ignored, by speaker isolation" if mode == "isolation" else "ignored, by speaker diarization"
 
     def _on_record(self, record: dict) -> None:
         """The slot's records during the call: finished turns and the voice pipeline's events."""

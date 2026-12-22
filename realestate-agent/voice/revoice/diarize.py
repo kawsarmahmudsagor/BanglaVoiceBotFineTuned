@@ -46,6 +46,6 @@ def _nemotron():
 
 
 def switch_on(session) -> None:
-    """Starts diarization on a slot's session, off this thread; also after an error in an earlier call stopped it."""
+    """Starts the speaker filter (diarization or isolation) on a slot's session, off this thread; also after an error in an earlier call stopped it."""
     if getattr(session, "diarize_calls", False) and not session.diarization:
         session.handle({"type": "update_settings", "diarization": True})

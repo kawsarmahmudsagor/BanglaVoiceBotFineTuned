@@ -79,7 +79,7 @@ export function useVoiceSession(): VoiceSessionValue {
   return value;
 }
 
-async function fetchTicket(opts: StartOptions): Promise<string> {
+async function fetchTicket(opts: StartOptions): Promise<{ ticket: string; auto_gain?: boolean }> {
   const res = await fetch(`${FASTAPI_URL}/api/voice/ticket`, {
     method: 'POST',
     credentials: 'include',
@@ -91,8 +91,7 @@ async function fetchTicket(opts: StartOptions): Promise<string> {
     }),
   });
   if (!res.ok) throw new Error(`Could not start the call (${res.status}).`);
-  const { ticket } = (await res.json()) as { ticket: string };
-  return ticket;
+  return (await res.json()) as { ticket: string; auto_gain?: boolean };
 }
 
 export function VoiceSessionProvider({ children }: { children: ReactNode }) {
@@ -111,6 +110,8 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
   const micGen = useRef(0);
   const listeners = useRef(new Map<string, Set<EventListener>>());
   const startingRef = useRef(false);
+  // Whether this call's mic may even its levels out (not with speaker isolation).
+  const autoGain = useRef(true);
   // Bumped by hangUp: a ticket fetch still running then must not open a socket.
   const startGen = useRef(0);
   const stateRef = useRef(state);
@@ -169,7 +170,7 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
     const gen = micGen.current;
     try {
       const started = await startCapture(
-        () => startMic((pcm) => s.sendAudio(pcm)),
+        () => startMic((pcm) => s.sendAudio(pcm), autoGain.current),
         () => micGen.current === gen && socket.current === s
       );
       if (!started) return;
@@ -256,8 +257,9 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
       dispatch({ kind: 'connecting' });
       setSpeakerOn(true); // the new call's speaker is a new, unmuted Playback
       try {
-        const ticket = await fetchTicket(opts);
+        const { ticket, auto_gain } = await fetchTicket(opts);
         if (startGen.current !== gen) return; // hung up while the ticket was on its way
+        autoGain.current = auto_gain ?? true;
         const s = new VoiceSocket(socketUrl(ticket), {
           onOpen: () => {
             dispatch({ kind: 'opened' });

@@ -159,7 +159,8 @@ class BrowserAudio:
     def on_client_audio(self, data: bytes) -> None:
         d = self.diarizer
         if not self._muted:
-            self.recorder.feed_audio(data, original_sample_rate=STT_SAMPLE_RATE)
+            gate = getattr(d, "gate", None)   # a level-based isolator silences what is far quieter than the customer
+            self.recorder.feed_audio(data if gate is None else gate(data), original_sample_rate=STT_SAMPLE_RATE)
             if d is not None:
                 d.feed(data)
 

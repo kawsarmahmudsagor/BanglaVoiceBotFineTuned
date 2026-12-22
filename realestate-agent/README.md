@@ -75,8 +75,10 @@ exports it into the voice process). `.env.example` documents every key. The voic
 - `OPENROUTER_API_KEY`, `OPENROUTER_PROVIDER_SORT=throughput`.
 - Call features, on by default (`.env.example` explains each): `VOICE_BARGE_IN_MS`, `VOICE_FILLERS`, `VOICE_LLM_HEDGE_MS`,
   `VOICE_PHONE_STT`. The first start downloads the two phone-number Whisper models if they are not cached.
-- Interruptions (barge-in) and speaker diarization are switches on the dashboard's Chatbot page (Model and voice tab), both on by
-  default. Diarization uses `nvidia/Nemotron-3-Diarization` (about 1 GB of VRAM, shared by all slots; downloaded on first
+- Interruptions (barge-in) are a switch on the dashboard's Chatbot page (Model and voice tab, on by default). Next to it, **Ignore other
+  voices** is Off, Speaker diarization (the default) or Speaker isolation. Isolation (`voice/revoice/isolation.py`) treats the voice nearest
+  the mic as the customer and leaves out much quieter ones, by loudness alone: no model, no GPU, but it cannot tell two equally loud people
+  apart. It needs the browser's automatic gain control off, which the call ticket tells the page. Diarization uses `nvidia/Nemotron-3-Diarization` (about 1 GB of VRAM, shared by all slots; downloaded on first
   use) and needs the voice venv's `diarization` extra (`voice/scripts/setup_venv.sh`); without it calls run undiarized.
 - `LLAMA_CTX` (see below). The voice service runs the llama-server itself with `--parallel` = `VOICE_SLOTS`
   (one llama.cpp slot per call slot), port 8092, container `realestate-llama`; port and container are not env

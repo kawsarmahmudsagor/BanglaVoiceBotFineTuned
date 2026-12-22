@@ -87,6 +87,17 @@ def test_inbound_ticket_is_public_and_needs_a_visitor(anon_api):
     assert claims["visitor_id"] == str(visitor)
 
 
+def test_the_mic_keeps_its_levels_for_speaker_isolation(api):
+    body = {"channel": "inbound", "visitor_id": str(uuid.uuid4())}
+    before = api.get("/api/agent-config").json()["speaker_filter"]
+    try:
+        for choice, auto_gain in (("isolation", False), ("diarization", True), ("off", True)):
+            api.patch("/api/agent-config", json={"speaker_filter": choice})
+            assert api.post("/api/voice/ticket", json=body).json()["auto_gain"] is auto_gain
+    finally:
+        api.patch("/api/agent-config", json={"speaker_filter": before})
+
+
 def test_inbound_ticket_public_requires_visitor(anon_api):
     assert anon_api.post("/api/voice/ticket", json={"channel": "inbound"}).status_code == 422
 

@@ -28,3 +28,17 @@ customer. `python -m bench.diar_bench --speaker NAME=WAV_DIR ...` scores the mod
 On 2026-12-22 (4 voices, 12 calls of 20 turns): 0 of 189 customer turns wrongly ignored, about 1 GB of VRAM, 0.36 x real time
 with 3 calls at once.
 
+## Speaker isolation
+
+`python -m bench.iso_bench --speaker NAME=WAV_DIR ...` scores the other choice, by loudness, on the same kind of calls. On 2026-12-22 (the
+same 4 voices, 24 calls of 20 turns per row; the customer's own loudness varies by +-4 dB):
+
+| The other person is quieter by | Customer turns wrongly ignored | Other people's turns ignored |
+|---|---|---|
+| 8 dB | 0 of 314 | 12 of 166 |
+| 14 dB | 0 of 314 | 75 of 166 |
+| 20 dB | 0 of 314 | 131 of 166 |
+| 30 dB | 0 of 314 | 166 of 166 |
+
+Part of the misses are takeovers: three turns in a row by somebody else are answered from the third on. `voice_bench --other lina --other-db -20`
+plays the same into a real call.

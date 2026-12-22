@@ -305,7 +305,8 @@ class CallLog:
         if kind == "user_transcript":
             if event.get("ignored"):
                 self._counts["ignored"] += 1
-                self._event("Diarization", f"ignored another voice (speaker {event.get('speaker')}): "
+                which = event.get("note") or f"speaker {event.get('speaker')}"
+                self._event("Other voice", f"ignored ({which}): "
                                            f"{self._said(event.get('text'))}")
             else:
                 self._event("Speech-to-text", f"heard {self._said(event.get('text'))}")

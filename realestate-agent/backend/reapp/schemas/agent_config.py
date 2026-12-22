@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+SpeakerFilterLiteral = Literal["off", "diarization", "isolation"]
 ReasoningEffortLiteral = Literal["none", "minimal", "low", "medium", "high"]
 
 
@@ -59,7 +60,7 @@ class AgentConfigOut(BaseModel):
     tts_nfe_step: int | None
     tts_sh_voices: str | None
     barge_in_enabled: bool
-    diarization_enabled: bool
+    speaker_filter: SpeakerFilterLiteral
 
     updated_at: datetime | None
     # Set when the save went through but couldn't be fully checked (voice service down).
@@ -94,7 +95,7 @@ class AgentConfigUpdate(BaseModel):
     tts_sh_voices: str | None = Field(default=None, max_length=255)
 
     barge_in_enabled: bool | None = None
-    diarization_enabled: bool | None = None
+    speaker_filter: SpeakerFilterLiteral | None = None
 
     rag_enabled: bool | None = None
     rag_top_k: int | None = Field(default=None, ge=1, le=20)
