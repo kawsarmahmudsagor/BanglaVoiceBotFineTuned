@@ -98,6 +98,8 @@ device = "cpu"
 family = "openai"
 fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
 label = "Cloud · gpt-oss-120b (OpenAI open-weight via OpenRouter)"
+# OpenRouter refuses effort "none" here ("Reasoning is mandatory"): reasoning "off" is sent as "minimal".
+reasoning_required = true
 
 [[entry]]
 slug = "nemotron-3-5-lightning"

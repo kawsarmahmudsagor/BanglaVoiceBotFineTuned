@@ -35,6 +35,8 @@ class Entry:
     voice: str | None = None
     language: str | None = None  # STT: spoken language for the recorder (None: whisper_fixes default "bn")
     label: str | None = None  # display name; None: the slug
+    # LLM (openrouter): the endpoint refuses reasoning effort "none"; "off" is sent as "minimal" instead
+    reasoning_required: bool = False
 
 
 _FIELDS = {f.name for f in fields(Entry)}

@@ -142,7 +142,11 @@ class LlamaCppBackend:
         if cloud:
             effort = self.reasoning if self.reasoning in REASONING else "off"
             # "none" turns reasoning off on OpenRouter; the reasoning text itself is not requested (not spoken).
-            body = {"reasoning": {"effort": "none" if effort == "off" else effort, "exclude": True}}
+            # A model that cannot turn it off (catalog reasoning_required) gets "minimal", with low's token budget.
+            sent = effort
+            if effort == "off" and getattr(self.entry, "reasoning_required", False):
+                effort, sent = "low", "minimal"
+            body = {"reasoning": {"effort": "none" if sent == "off" else sent, "exclude": True}}
             if self.settings.openrouter_provider_sort:
                 body["provider"] = {"sort": self.settings.openrouter_provider_sort}
             model, max_tokens = self.entry.model, params.max_tokens + REASONING_BUDGET[effort]

@@ -74,6 +74,39 @@ def test_cloud_stream_sends_model_and_reasoning_off_by_default():
                                       "provider": {"sort": "throughput"}}
 
 
+GPT_OSS = Entry(slug="gpt-oss-120b", kind="llm", role=None, engine="openrouter", model="openai/gpt-oss-120b",
+                device="cpu", family="openai", reasoning_required=True)
+
+
+def test_reasoning_required_model_gets_minimal_instead_of_none():
+    # OpenRouter 400 for gpt-oss-120b with effort "none": "Reasoning is mandatory for this endpoint and cannot be
+    # disabled" (VM 2026-12-22): every turn failed and the agent only apologised.
+    b, _ = make(e=GPT_OSS); b.start(); c = cloud_client(b)
+    assert b.reasoning == "off"
+    list(b.stream(MSGS, P, threading.Event()))
+    assert c.kwargs["extra_body"]["reasoning"] == {"effort": "minimal", "exclude": True}
+    assert c.kwargs["max_tokens"] == 256 + REASONING_BUDGET["low"]
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+def test_reasoning_required_model_keeps_a_chosen_effort(effort):
+    b, _ = make(e=GPT_OSS); b.start(); c = cloud_client(b)
+    b.reasoning = effort
+    list(b.stream(MSGS, P, threading.Event()))
+    assert c.kwargs["extra_body"]["reasoning"] == {"effort": effort, "exclude": True}
+    assert c.kwargs["max_tokens"] == 256 + REASONING_BUDGET[effort]
+
+
+def test_reasoning_required_after_a_switch():
+    b, _ = make(); b.start()
+    b.switch(GPT_OSS); c = cloud_client(b)
+    list(b.stream(MSGS, P, threading.Event()))
+    assert c.kwargs["extra_body"]["reasoning"]["effort"] == "minimal"
+    b.switch(LUNA); c = cloud_client(b)
+    list(b.stream(MSGS, P, threading.Event()))
+    assert c.kwargs["extra_body"]["reasoning"]["effort"] == "none"
+
+
 def test_cloud_body_has_provider_sort():
     b, _ = make(); b.start(); c = cloud_client(b)
     list(b.stream(MSGS, P, threading.Event()))

@@ -72,3 +72,11 @@ def test_shipped_catalog_has_the_other_openrouter_llms():
         "gpt-oss-120b": ("llm", "openrouter", "openai/gpt-oss-120b"),
         "nemotron-3-5-lightning": ("llm", "openrouter", "nvidia/nemotron-3.5-lightning"),
         "deepseek-v4-1-flash-1017": ("llm", "openrouter", "deepseek/deepseek-v4.1-flash-1017")}
+
+
+def test_only_gpt_oss_requires_reasoning():
+    # OpenRouter probe 2026-12-22: effort "none" is refused by gpt-oss-120b only; Luna, Nemotron, DeepSeek accept it
+    from pathlib import Path
+    from voicebot.catalog import load_catalog
+    entries = load_catalog(Path(__file__).parents[1] / "voicebot" / "catalog.toml")
+    assert [x.slug for x in entries if x.reasoning_required] == ["gpt-oss-120b"]
