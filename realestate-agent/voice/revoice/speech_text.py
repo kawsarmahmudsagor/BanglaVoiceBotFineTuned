@@ -90,6 +90,9 @@ _RESPELLINGS = {"কোন": "কোন্", "এগার": "এগারো", 
 _RESPELL_RE = re.compile(
     rf"(?<![{_BN_CHAR}])({'|'.join(map(re.escape, _RESPELLINGS))})(?![{_BN_CHAR}])"
 )
+# দেখে ("having seen") is said "dækhe" in some sentences (an open vowel, as in দেখেন). An invisible non-joiner after দে
+# keeps it "dekhe" in all of them; দেখি, দেখেছি and দেখেই are said right as they are.
+_DEKHE_RE = re.compile(rf"(?<![{_BN_CHAR}])দেখে(?![{_BN_CHAR}])")
 # "option" with an ending (অপশনগুলো, অপশনের) is said "oposhon" unless the প is marked as having no vowel.
 _OPTION_RE = re.compile(rf"(?<![{_BN_CHAR}])অপশন")
 
@@ -179,4 +182,5 @@ def to_speech(text: str) -> str:
     text = _PERCENT_RE.sub(" পার্সেন্ট", text)
     text = _TOKEN_RE.sub(_replace_token, text)
     text = _OPTION_RE.sub("অপ্শন", text)
+    text = _DEKHE_RE.sub("দে\u200cখে", text)
     return _RESPELL_RE.sub(lambda m: _RESPELLINGS[m.group(1)], text)

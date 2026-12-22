@@ -635,7 +635,7 @@ def test_llm_failure_plays_apology_clip(tmp_path):
     assert kw["logs_dir"] == tmp_path / "slot-1" and kw["rag"] is False and kw["shop"] is None
     assert kw["tts_text_hook"] is to_speech and kw["overrides"] == slot_overrides(applied(tts_ref="Sonya"))
     assert isinstance(kw["metrics_sink"], MetricsDispatcher) and kw["metrics_sink"] is builder.dispatcher(1)
-    fillers = [text for texts in TEXTS.values() for text in texts]
+    fillers = [to_speech(text) for texts in TEXTS.values() for text in texts]
     assert configured == [("stream", "Sonya")] and synthesized == [*fillers, to_speech(APOLOGY_TEXT)]
     assert session.tool_filler(["search_apartments"]) and session.tool_filler(["end_call"]) is None
     path = tmp_path / "slot-1" / "apology.wav"
