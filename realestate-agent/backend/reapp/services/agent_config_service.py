@@ -104,6 +104,9 @@ class ResolvedAgentConfig:
     tts_fast: bool | None = None
     tts_nfe_step: int | None = None
     tts_sh_voices: str | None = None
+    # The caller may interrupt the agent; only the customer is answered.
+    barge_in_enabled: bool = True
+    diarization_enabled: bool = True
 
 
 def resolve(row: AgentConfig | None, settings: Settings | None = None) -> ResolvedAgentConfig:
@@ -151,6 +154,8 @@ def resolve(row: AgentConfig | None, settings: Settings | None = None) -> Resolv
         tts_fast=row.tts_fast,
         tts_nfe_step=row.tts_nfe_step,
         tts_sh_voices=row.tts_sh_voices,
+        barge_in_enabled=row.barge_in_enabled is not False,
+        diarization_enabled=row.diarization_enabled is not False,
     )
 
 

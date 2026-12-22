@@ -14,7 +14,7 @@ from voicebot.config import Settings
 from reapp.services.agent_config_service import ResolvedAgentConfig
 from revoice.fillers import TEXTS
 from revoice.persist import MetricsDispatcher
-from revoice.settings_apply import (APOLOGY_TEXT, DRAIN_END_TEXT, Applier, AppliedSettings, SlotBuilder,
+from revoice.settings_apply import (APOLOGY_TEXT, DIARIZER_MB, DRAIN_END_TEXT, Applier, AppliedSettings, SlotBuilder,
                                     from_config, service_settings, slot_limit, slot_mb, slot_overrides,
                                     slots_budget_mb)
 from revoice.slots import SlotPool
@@ -623,7 +623,7 @@ def test_llm_failure_plays_apology_clip(tmp_path):
 
     def build_slot(shared, **kw):
         calls.append(kw)
-        return NS(stream=NS(name="stream"), apology_clip=None, apology_text="Sorry", llm_retries=0,
+        return NS(stream=NS(name="stream"), apology_clip=None, apology_text="Sorry", llm_retries=0, diarization=True,
                   close=lambda: None)
 
     shared = NS(entries=ENTRIES, settings=ENV)
@@ -652,7 +652,8 @@ def test_slot_build_survives_a_failed_apology_clip(tmp_path):
 
     builder = SlotBuilder(NS(entries=ENTRIES, settings=ENV), tmp_path,
                           build_slot=lambda shared, **kw: NS(stream=None, apology_clip=None, apology_text="",
-                                                             llm_retries=0, close=lambda: None),
+                                                             llm_retries=0, diarization=True,
+                                                             close=lambda: None),
                           configure=lambda *a: None, synthesize=synthesize)
     session = builder(0, applied())
     assert session.apology_clip is None and session.apology_text == APOLOGY_TEXT
@@ -662,7 +663,8 @@ def test_clip_record_dir_is_per_slot(tmp_path):
     calls = []
     env = Settings.load(env={"CLIP_RECORD_DIR": str(tmp_path / "clips")})
     builder = SlotBuilder(NS(entries=ENTRIES, settings=env), tmp_path,
-                          build_slot=lambda shared, **kw: calls.append(kw) or NS(stream=None, close=lambda: None),
+                          build_slot=lambda shared, **kw: calls.append(kw) or NS(stream=None, diarization=True,
+                                                                                 close=lambda: None),
                           configure=lambda *a: None, synthesize=lambda stream, text: _wav())
     builder(2, applied())
     assert calls[0]["overrides"]["clip_record_dir"] == tmp_path / "clips" / "slot-2"
@@ -677,10 +679,29 @@ def test_service_settings_follow_the_service_llama_port_and_keep_the_whole_call(
 
 
 def test_slots_let_the_caller_interrupt_unless_switched_off(tmp_path):
-    def build(**options):
-        session = NS(stream=NS(), tool_filler=None, close=lambda: None)
+    def build(saved, **options):
+        session = NS(stream=NS(), tool_filler=None, close=lambda: None, diarization=False, handle=lambda cmd: None)
         return SlotBuilder(NS(entries=ENTRIES, settings=ENV), tmp_path, build_slot=lambda shared, **kw: session,
-                           configure=lambda *a: None, synthesize=lambda stream, text: _wav(), **options)(0, applied())
-    on, off = build(barge_in_ms=350), build(barge_in=False, fillers=False)
+                           configure=lambda *a: None, synthesize=lambda stream, text: _wav(), **options)(0, applied(**saved))
+    on, off = build({}, barge_in_ms=350), build({"barge_in_enabled": False}, fillers=False)
     assert (on.barge_in_mode, on.barge_in_min_ms, on.join_unanswered) == ("onset", 350, True) and on.tool_filler
     assert off.barge_in_mode == "off" and off.tool_filler is None
+
+
+def test_the_dashboard_switches_speaker_diarization(tmp_path):
+    from revoice.diarize import TAKEOVER_TURNS
+
+    def build(**saved):
+        sent = []
+        session = NS(stream=NS(), diarization=False, close=lambda: None, handle=sent.append)
+        SlotBuilder(NS(entries=ENTRIES, settings=ENV), tmp_path, build_slot=lambda shared, **kw: session,
+                    configure=lambda *a: None, synthesize=lambda stream, text: _wav())(0, applied(**saved))
+        return session, sent
+
+    session, sent = build()
+    assert sent == [{"type": "update_settings", "diarization": True}]
+    assert session.diar_first_turn is True and session.diar_takeover_turns == TAKEOVER_TURNS
+    session, sent = build(diarization_enabled=False)
+    assert sent == [] and session.diarize_calls is False
+    on, off = applied(), applied(diarization_enabled=False)
+    assert slots_budget_mb(ENTRIES, off, 32607) - slots_budget_mb(ENTRIES, on, 32607) == DIARIZER_MB

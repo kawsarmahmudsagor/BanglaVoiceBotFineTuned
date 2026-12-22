@@ -1683,3 +1683,52 @@ def test_an_utterance_interrupted_before_any_reply_joins_the_next_one(gated_sess
     assert conv.turns == []
     backend.gate.set(); s.handle({"type": "send_text", "text": "in Dhanmondi"}); wait_for(lambda: conv.turns)
     assert conv.turns[0][0] == "I want a flat in Dhanmondi"
+
+
+# ---------- whose turns are answered: the first turn's speaker, and a takeover ----------
+
+def first_turn_session(make, diar, events, takeover=0):
+    s = diar_session(make, diar); s.diar_first_turn, s.diar_takeover_turns = True, takeover
+    turn_on(s, events); s.handle({"type": "start_listening"}); wait_for(lambda: s.audio.recorder.waiting)
+    return s
+
+def say_as(s, diar, recorder, events, speaker, text):
+    diar.speaker = speaker; diar.pos += 16000; diar.cov = diar.pos
+    s.on_recording_start(); diar.pos += 16000; diar.cov = diar.pos; s.on_recording_stop(); recorder.texts.append(text)
+    ev = wait_for(lambda: next((e for e in events if e["type"] == "user_transcript" and e["text"] == text), None))
+    s.wait_idle(2); return ev.get("ignored", False)
+
+def test_the_first_turns_speaker_is_the_customer(make, diar, events, recorder):
+    s = first_turn_session(make, diar, events)
+    assert [say_as(s, diar, recorder, events, spk, f"turn {i} here") for i, spk in enumerate((1, 0, 1, None))] \
+        == [False, True, False, False]
+    s.handle({"type": "clear"})                                          # the next call: anyone may be the customer
+    assert say_as(s, diar, recorder, events, 0, "another caller here") is False
+
+def test_a_speaker_takes_over_after_repeated_utterances(make, diar, events, recorder):
+    s = first_turn_session(make, diar, events, takeover=3)
+    speakers = (0, 1, 1, 0, 1, 1, 1, 1, 0)
+    assert [say_as(s, diar, recorder, events, spk, f"turn {i} here") for i, spk in enumerate(speakers)] \
+        == [False, True, True, False, True, True, False, False, True]
+
+def test_barge_before_the_first_turn_fires_for_anyone(make, diar, events):
+    diar.pos = 32000; diar.shares = [0.0]
+    def factory(on_error): diar.on_error = on_error; return diar
+    s = make(diarizer_factory=factory); s.diar_first_turn = True
+    turn_on(s, events); s.handle({"type": "update_settings", "barge_in_mode": "onset", "barge_in_min_ms": 0})
+    s.handle({"type": "start_listening"}); wait_for(lambda: s.audio.recorder.waiting)
+    s.backend.gate = threading.Event()
+    s.handle({"type": "send_text", "text": "Hi"}); wait_for(lambda: "assistant_delta" in types(events))
+    s.on_recording_start(); wait_for(lambda: "barge_in" in types(events))
+    s.backend.gate.set()
+
+
+def test_the_speaker_check_does_not_wait_for_the_closing_silence(make, diar, events, recorder, sink):
+    recorder.post_speech_silence_duration = 0.6
+    diar.pos, diar.cov = 32000, 32000 - 4800                             # 0.3 s behind, all of it silence
+    s = listening_diar_session(make, diar, events)
+    s.on_recording_start(); diar.pos, diar.cov = 64000, 64000 - 4800
+    s.on_recording_stop(); recorder.texts.append("Hello there")
+    assert wait_for(lambda: next((e for e in events if e["type"] == "user_transcript"), None))["speaker"] == 0
+    r = wait_for(lambda: next((x for x in sink if "event" not in x), None))
+    assert r["spans"]["diar_wait_ms"] < 20 and diar.windows[0] == (32000 - 3200, 64000 - 8000)

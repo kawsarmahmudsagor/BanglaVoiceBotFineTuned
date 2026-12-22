@@ -28,6 +28,7 @@ from reapp.services import agent_config_service
 from reapp.services.agent_config_service import ResolvedAgentConfig, render_template
 from revoice.app import CLOSE_INTERNAL_ERROR, CLOSE_SERVICE_ENDED, CloseCall
 from revoice.auth import Ticket
+from revoice.diarize import switch_on
 from revoice.persist import (CallTranscript, MetricsDispatcher, TurnPersister, WriteBuffer, mark_answered,
                              mark_completed)
 from revoice.phone_reader import PhoneReader
@@ -214,6 +215,7 @@ class CallController:
         self._base_prompt = prompt
         session.set_system_prompt(prompt)
         session.set_tools(tools)
+        switch_on(session)   # a no-op unless an error in an earlier call stopped it
         session.reply_filter_factory = lambda: ListingFocusFilter(userdata, tools)
         session.transcript_hook = self._fix_transcript
         # Re-attached so the controller sees the session's events (assistant_done, the tools' end_call) on their way
@@ -295,7 +297,7 @@ class CallController:
             self._asked_phone = bool(_ASKS_PHONE.search(event.get("text") or ""))
             self._set_endpoint()
             self._reply_done.set()
-        elif kind == "user_transcript":
+        elif kind == "user_transcript" and not event.get("ignored"):
             self._remember_name(event.get("text"))
             with self._event_lock:
                 self._greeting_pending = False   # a greeting that never finished: replies come from turn records

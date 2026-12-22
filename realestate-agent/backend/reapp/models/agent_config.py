@@ -70,6 +70,11 @@ class AgentConfig(TimestampedBase):
     # Voices whose স is respelled শ for the TTS.
     tts_sh_voices: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
+    # Call behaviour: whether the caller may interrupt the agent, and whether only the
+    # customer is answered (speaker diarization), not other voices in the room.
+    barge_in_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    diarization_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
     # Knowledge base (RAG)
     rag_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     rag_top_k: Mapped[int] = mapped_column(Integer, default=5, server_default="5")

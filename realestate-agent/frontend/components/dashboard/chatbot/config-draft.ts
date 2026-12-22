@@ -40,6 +40,9 @@ export interface ConfigDraft {
   /** Comma-separated voice names whose স is spoken as শ. */
   tts_sh_voices: string;
 
+  barge_in_enabled: boolean;
+  diarization_enabled: boolean;
+
   rag_enabled: boolean;
   rag_top_k: number;
   rag_similarity_threshold: number;
@@ -71,6 +74,8 @@ export const FIELD_TAB: Record<DraftKey, ChatbotTab> = {
   tts_fast: 'model',
   tts_nfe_step: 'model',
   tts_sh_voices: 'model',
+  barge_in_enabled: 'model',
+  diarization_enabled: 'model',
   rag_enabled: 'knowledge',
   rag_top_k: 'knowledge',
   rag_similarity_threshold: 'knowledge',
@@ -103,6 +108,8 @@ export function draftFrom(config: AgentConfig): ConfigDraft {
     tts_fast: config.tts_fast,
     tts_nfe_step: config.tts_nfe_step === null ? '' : String(config.tts_nfe_step),
     tts_sh_voices: config.tts_sh_voices ?? '',
+    barge_in_enabled: config.barge_in_enabled,
+    diarization_enabled: config.diarization_enabled,
     rag_enabled: config.rag_enabled,
     rag_top_k: config.rag_top_k,
     rag_similarity_threshold: config.rag_similarity_threshold,

@@ -14,6 +14,7 @@ from reapp.config import get_settings
 
 _BACKEND = Path(__file__).resolve().parent.parent
 _REVISION = "c7a4e9b2d6f1"
+_SWITCHES = {"barge_in_enabled", "diarization_enabled"}  # d9e2c5a7b1f4
 _NEW = {"stt_model", "tts_model", "tts_ref", "tts_fast", "tts_nfe_step", "tts_sh_voices"}
 _DROPPED = {
     "llm_provider", "stt_tts_provider", "deepgram_tts_model", "elevenlabs_voice_id",
@@ -65,14 +66,14 @@ def _state(url) -> tuple[set[str], bool]:
 def test_migration_up_down(scratch_url):
     _alembic(scratch_url, "upgrade", "head")
     columns, enum_exists = _state(scratch_url)
-    assert _NEW <= columns
+    assert _NEW | _SWITCHES <= columns
     assert not (_DROPPED & columns)
     assert not enum_exists
 
     _alembic(scratch_url, "downgrade", "f1b9c8e2a3d4")
     columns, enum_exists = _state(scratch_url)
     assert _DROPPED <= columns
-    assert not (_NEW & columns)
+    assert not ((_NEW | _SWITCHES) & columns)
     assert enum_exists
 
     _alembic(scratch_url, "upgrade", _REVISION)

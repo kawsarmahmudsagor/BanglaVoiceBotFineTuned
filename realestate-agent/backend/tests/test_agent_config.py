@@ -22,6 +22,7 @@ _COLUMNS = [
     "tts_nfe_step", "tts_sh_voices", "rag_enabled", "rag_top_k", "rag_similarity_threshold",
     "embedding_model", "chunk_size", "chunk_overlap", "embedding_migration_status",
     "embedding_migration_target", "embedding_migration_error", "greeting_followup",
+    "barge_in_enabled", "diarization_enabled",
 ]  # fmt: skip
 
 
@@ -379,3 +380,14 @@ def test_saving_the_retired_language_placeholder_again_is_422(api):
     detail = response.json()["detail"]
     assert detail.startswith("prompt_identity_rules:")
     assert "Unknown placeholder {default_language}" in detail
+
+
+def test_call_switches_round_trip_and_ignore_null(api):
+    fields = ("barge_in_enabled", "diarization_enabled")
+    body = api.patch("/api/agent-config", json=dict.fromkeys(fields, True)).json()
+    assert all(body[field] is True for field in fields)
+    body = api.patch("/api/agent-config", json={"diarization_enabled": False}).json()
+    assert body["barge_in_enabled"] is True and body["diarization_enabled"] is False
+    assert agent_config_service.load().diarization_enabled is False
+    assert api.patch("/api/agent-config", json={"diarization_enabled": None}).json()["diarization_enabled"] is False
+    assert agent_config_service.resolve(None).diarization_enabled is True

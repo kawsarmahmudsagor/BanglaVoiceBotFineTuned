@@ -33,6 +33,8 @@ router = APIRouter(
 _TEMPLATE_FIELDS = tuple(PLACEHOLDERS)
 # Can't be reset to a default (no NULL); a null in the PATCH body is ignored.
 _NOT_NULLABLE = {
+    "barge_in_enabled",
+    "diarization_enabled",
     "rag_enabled",
     "rag_top_k",
     "rag_similarity_threshold",
@@ -90,6 +92,8 @@ def _to_out(row: AgentConfig) -> AgentConfigOut:
         tts_fast=row.tts_fast,
         tts_nfe_step=row.tts_nfe_step,
         tts_sh_voices=row.tts_sh_voices,
+        barge_in_enabled=resolved.barge_in_enabled,
+        diarization_enabled=resolved.diarization_enabled,
         updated_at=row.updated_at,
     )
 

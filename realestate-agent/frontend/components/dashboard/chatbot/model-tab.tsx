@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useLoad } from '@/hooks/useLoad';
 import { api } from '@/lib/api-client';
+import { CallSection } from './call-section';
 import { LlmSection } from './llm-section';
 import { SttSection } from './stt-section';
 import type { ConfigDraftApi } from './use-config-draft';
@@ -59,6 +60,7 @@ export function ModelTab({ form }: { form: ConfigDraftApi }) {
       <LlmSection form={form} catalog={catalog.data} />
       <SttSection form={form} catalog={catalog.data} />
       <VoiceSection form={form} catalog={catalog.data} catalogVersion={catalogVersion} />
+      <CallSection form={form} />
     </div>
   );
 }

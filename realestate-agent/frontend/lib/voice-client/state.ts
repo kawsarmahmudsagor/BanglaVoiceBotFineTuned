@@ -93,9 +93,9 @@ function applyServer(state: VoiceState, e: ServerEvent): VoiceState {
     }
     case 'user_transcript': {
       // A turn the agent ignored is not part of the conversation.
-      if (e.ignored) return state;
       const m = last(items);
       const open = m && m.role === 'user' && !m.final;
+      if (e.ignored) return open ? { ...state, transcript: items.slice(0, -1) } : state;
       return {
         ...state,
         transcript: open

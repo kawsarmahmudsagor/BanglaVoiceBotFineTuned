@@ -305,6 +305,45 @@ async def specials(a) -> dict:
     return out
 
 
+async def two_speakers(a) -> dict:
+    """Someone else in the room (a.other, 8 dB quieter): not answered and not able to interrupt, unlike the customer."""
+    def clip(text, voice=a.voice):
+        x = load16k(path_for(Path(a.audio), voice, text))
+        return x if voice == a.voice else (x * 10 ** (-8 / 20)).astype(np.int16)
+    search, short = "গুলশানে ভাড়ার ফ্ল্যাট দেখান।", "দাঁড়ান, আগে বলেন লিফট আছে কি না?"
+    out: dict = {}
+
+    async def other(c, text) -> dict:
+        t = time.perf_counter()
+        c.say(clip(text, a.other))
+        await asyncio.sleep(10)
+        return {"heard": [(e["text"], e.get("ignored", False)) for _, e in c.since(t, "user_transcript")],
+                "answered": bool(c.since(t, "assistant_segment")), "cut": bool(c.since(t, "barge_in"))}
+
+    async with Caller(a.url) as c:
+        await c.greeting()
+        first = await c.turn(clip(search))
+        out["customer"] = {"latency": first["latency"], "transcripts": first["transcripts"], "reply": first["reply"][-120:]}
+        out["other_after_reply"] = await other(c, short)
+        n = len(c.audio)
+        c.say(clip(search))
+        await c.wait(lambda: len(c.audio) > n, 30)
+        await asyncio.sleep(2.0)
+        out["other_interrupts"] = await other(c, short)
+        await c.wait(lambda: time.perf_counter() > c.play_until, 40)
+        n = len(c.audio)
+        c.say(clip(search))
+        await c.wait(lambda: len(c.audio) > n, 30)
+        await asyncio.sleep(3.0)
+        t = time.perf_counter()
+        r = await c.turn(clip(short))
+        cut = c.since(t, "barge_in")
+        out["customer_interrupts"] = {"cut": bool(cut), "after_s": round(cut[0][0] - t, 2) if cut else None,
+                                      "transcripts": r["transcripts"], "reply": r["reply"][-120:]}
+        out["other_three_in_a_row"] = [await other(c, short) for _ in range(3)]
+    return out
+
+
 async def main_async(a) -> None:
     Path(a.out).mkdir(parents=True, exist_ok=True)
     results = []
@@ -327,6 +366,9 @@ async def main_async(a) -> None:
     if a.special:
         out["specials"] = await specials(a)
         print(json.dumps(out["specials"], ensure_ascii=False, indent=1))
+    if a.other:
+        out["two_speakers"] = await two_speakers(a)
+        print(json.dumps(out["two_speakers"], ensure_ascii=False, indent=1))
     (Path(a.out) / "result.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     print(json.dumps(summary))
 
@@ -339,6 +381,7 @@ def main() -> None:
     ap.add_argument("--scenarios", default="")
     ap.add_argument("--out", required=True)
     ap.add_argument("--special", action="store_true")
+    ap.add_argument("--other", help="a second voice of --audio: the speaker diarization checks")
     ap.add_argument("--parallel", type=int, default=1)
     ap.add_argument("--snr", type=float, default=None)
     asyncio.run(main_async(ap.parse_args()))

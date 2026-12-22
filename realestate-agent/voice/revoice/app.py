@@ -289,7 +289,7 @@ def start_service(config: VoiceConfig) -> Runtime:
     env = service_settings(Settings.load(), config.slots, config.llm_hedge_ms)
     applied = from_config(agent_config_service.load(), env)
     shared = build_shared(dataclasses.replace(env, llm_model=applied.llm_model))
-    builder = SlotBuilder(shared, config.logs_dir, barge_in=config.barge_in, barge_in_ms=config.barge_in_ms,
+    builder = SlotBuilder(shared, config.logs_dir, barge_in_ms=config.barge_in_ms,
                           fillers=config.fillers)
     phone_reader = _load_phone_reader(config.phone_stt)
     pool = SlotPool(lambda slot_id, version: builder(slot_id, applied), 0)

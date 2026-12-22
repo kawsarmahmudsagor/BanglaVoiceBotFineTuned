@@ -58,6 +58,8 @@ class AgentConfigOut(BaseModel):
     tts_fast: bool | None
     tts_nfe_step: int | None
     tts_sh_voices: str | None
+    barge_in_enabled: bool
+    diarization_enabled: bool
 
     updated_at: datetime | None
     # Set when the save went through but couldn't be fully checked (voice service down).
@@ -90,6 +92,9 @@ class AgentConfigUpdate(BaseModel):
     tts_fast: bool | None = None
     tts_nfe_step: int | None = Field(default=None, ge=1, le=64)
     tts_sh_voices: str | None = Field(default=None, max_length=255)
+
+    barge_in_enabled: bool | None = None
+    diarization_enabled: bool | None = None
 
     rag_enabled: bool | None = None
     rag_top_k: int | None = Field(default=None, ge=1, le=20)

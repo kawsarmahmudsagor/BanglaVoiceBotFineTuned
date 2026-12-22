@@ -32,6 +32,15 @@ describe('voice state', () => {
     ).toEqual([]);
   });
 
+  it('drops the half-written bubble of a transcript the agent ignored', () => {
+    expect(
+      run([
+        { type: 'user_partial', text: 'অন্য কেউ' },
+        { type: 'user_transcript', text: 'অন্য কেউ কথা', turn_id: null, ignored: true },
+      ]).transcript
+    ).toEqual([]);
+  });
+
   it('streams an assistant reply sentence by sentence and finalizes it', () => {
     const s = run([
       { type: 'user_transcript', text: 'হ্যালো', turn_id: 1 },

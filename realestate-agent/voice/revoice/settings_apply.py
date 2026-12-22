@@ -24,6 +24,7 @@ from typing import Any, Callable
 from voicebot.config import Settings
 
 from reapp.services.agent_config_service import ResolvedAgentConfig
+from revoice.diarize import TAKEOVER_TURNS, SharedModel, switch_on
 from revoice.fillers import Fillers
 from revoice.persist import MetricsDispatcher
 from revoice.slots import Slot, SlotPool
@@ -43,6 +44,7 @@ RETRY_MAX_S = 600.0   # the longest back-off between retries of a slot whose bui
 # Measured on the RTX 5090 VM (2026-12-21) for catalog entries whose vram_mb is missing (0) or lower: an F5 worker,
 # one faster-whisper copy (with its CUDA context), the fish-speech server at its synthesis peak.
 FAMILY_VRAM_MB = {"f5": 3400, "faster-whisper": 2000, "fish": 22000}
+DIARIZER_MB = 1000   # the one Nemotron diarizer all slots share (945 MB measured 2026-12-22)
 PREVIEW_MAX_CHARS = 300
 # The shared llama-server of this service (spec §4): its own port and container so the playground's (8091) can stay
 # installed; its --parallel is one llama.cpp slot per call slot (VOICE_SLOTS, service_settings). Context sizing stays
@@ -75,6 +77,8 @@ class AppliedSettings:
     temperature: float
     max_tokens: int
     api_key: str = field(default="", repr=False)   # the OpenRouter key (dashboard, else OPENROUTER_API_KEY)
+    barge_in: bool = True      # the caller may interrupt the agent
+    diarization: bool = True   # only the customer is answered, not other voices in the room
 
 
 def from_config(cfg: ResolvedAgentConfig, env: Settings) -> AppliedSettings:
@@ -95,6 +99,8 @@ def from_config(cfg: ResolvedAgentConfig, env: Settings) -> AppliedSettings:
         temperature=env.llm_temperature if cfg.temperature is None else cfg.temperature,
         max_tokens=env.llm_max_tokens if cfg.max_output_tokens is None else cfg.max_output_tokens,
         api_key=cfg.api_key or env.openrouter_api_key,
+        barge_in=cfg.barge_in_enabled,
+        diarization=cfg.diarization_enabled,
     )
 
 
@@ -143,10 +149,10 @@ def slot_mb(entries, s: AppliedSettings) -> int:
 
 
 def slots_budget_mb(entries, s: AppliedSettings, gpu_total_mb: int) -> int:
-    """The VRAM the slots may use: the GPU less the local LLM's llama-server and 2 GB headroom."""
+    """The VRAM the slots may use: the GPU less the local LLM's llama-server, the diarizer and 2 GB headroom."""
     llm = _entry(entries, "llm", s.llm_model)
     llm_mb = llm.vram_mb or 0 if llm is not None and llm.engine == "llamacpp" else 0
-    return gpu_total_mb - llm_mb - HEADROOM_MB
+    return gpu_total_mb - llm_mb - (DIARIZER_MB if s.diarization else 0) - HEADROOM_MB
 
 
 def slot_limit(entries, s: AppliedSettings, gpu_total_mb: int, max_slots: int = 3) -> int:
@@ -593,9 +599,10 @@ class SlotBuilder:
 
     def __init__(self, shared, logs_dir: Path, *, build_slot: Callable | None = None,
                  configure: Callable | None = None, synthesize: Callable[[Any, str], bytes] | None = None,
-                 barge_in: bool = True, barge_in_ms: int = 400, fillers: bool = True) -> None:
+                 barge_in_ms: int = 400, fillers: bool = True, diarizer: SharedModel | None = None) -> None:
         self.shared = shared
-        self._barge_in, self._barge_in_ms, self._fillers = barge_in, barge_in_ms, fillers
+        self._barge_in_ms, self._fillers = barge_in_ms, fillers
+        self._diarizer = diarizer or SharedModel()
         self.logs_dir = Path(logs_dir)
         self._build_slot = build_slot
         self._configure = configure or configure_stream
@@ -621,9 +628,13 @@ class SlotBuilder:
         try:
             self._configure(session.stream, settings, list(self.shared.entries))
             session.apology_text, session.llm_retries = APOLOGY_TEXT, 1
-            session.barge_in_mode = "onset" if self._barge_in else "off"
+            session.barge_in_mode = "onset" if settings.barge_in else "off"
             session.barge_in_min_ms = self._barge_in_ms
             session.join_unanswered = True
+            session.diarize_calls = settings.diarization
+            if settings.diarization:
+                session.diarizer_factory = self._diarizer.diarizer
+                session.diar_first_turn, session.diar_takeover_turns = True, TAKEOVER_TURNS
             session.resume_instruction = RESUME_INSTRUCTION
             if self._fillers:
                 session.tool_filler = Fillers.synthesize(lambda text: self._synthesize(session.stream, to_speech(text)))
@@ -636,6 +647,7 @@ class SlotBuilder:
             except Exception:
                 log.warning("slot %d: the apology clip could not be synthesized; the apology is synthesized when "
                             "needed", slot_id, exc_info=True)
+            switch_on(session)
         except BaseException:
             _close_session(session)
             raise

@@ -43,6 +43,11 @@ export interface AgentConfig {
   /** Comma-separated voice names whose স is spoken as শ; null = the service default. */
   tts_sh_voices: string | null;
 
+  /** The caller may interrupt the agent. */
+  barge_in_enabled: boolean;
+  /** Only the customer is answered, not other voices in the room. */
+  diarization_enabled: boolean;
+
   rag_enabled: boolean;
   rag_top_k: number;
   rag_similarity_threshold: number;
@@ -65,7 +70,7 @@ export interface AgentConfig {
 /**
  * Only the fields sent are changed; null (or a blank string) resets a field to its default.
  * `api_key` is write-only: omitted/null keeps the saved key, "" clears it.
- * Null is ignored for rag_enabled, rag_top_k, rag_similarity_threshold, chunk_size, chunk_overlap.
+ * Null is ignored for barge_in_enabled, diarization_enabled, rag_enabled, rag_top_k, rag_similarity_threshold, chunk_size, chunk_overlap.
  */
 export interface AgentConfigUpdate {
   assistant_name?: string | null;
@@ -93,6 +98,9 @@ export interface AgentConfigUpdate {
   /** 8..64 */
   tts_nfe_step?: number | null;
   tts_sh_voices?: string | null;
+
+  barge_in_enabled?: boolean | null;
+  diarization_enabled?: boolean | null;
 
   rag_enabled?: boolean | null;
   /** 1..20 */

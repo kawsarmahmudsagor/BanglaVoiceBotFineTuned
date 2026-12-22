@@ -248,6 +248,15 @@ class VoiceSession:
         self.diarization = False     # on and attached to the audio
         self.diar_mode = "ultra_low_latency"
         self.diar_wait_ms = 600      # guarded by _state_lock
+        # Whose turns are answered. By default Speaker 0, the first voice since the last reset. diar_first_turn: the
+        # speaker of the first turn instead, so a voice that only leaked in earlier (the agent's own echo during its
+        # greeting) can't take the customer's place. diar_takeover_turns: after this many ignored utterances in a row
+        # by one other speaker, that speaker is answered from then on (the phone was handed over, or the customer's
+        # voice got a new label); 0 = never. Set both before switching diarization on.
+        self.diar_first_turn = False
+        self.diar_takeover_turns = 0
+        self._diar_primary: int | None = 0                       # None: nobody yet; _state_lock
+        self._diar_other: tuple[int | None, int] = (None, 0)     # the last ignored speaker, how often in a row
         # The current utterance on the diarizer's timeline (sample indices at 16 kHz; None: unknown), set by
         # the recorder callbacks. Guarded by _state_lock.
         self._utt_start: int | None = None
@@ -1220,10 +1229,37 @@ class VoiceSession:
             self._utt_start = self._utt_end = None
             self._last_window = None
             self._barge_onset_sample = None   # a barge check on the old clock fails open
+            self._diar_primary = None if self.diar_first_turn else 0
+            self._diar_other = (None, 0)
+
+    def _other_speaker(self, speaker: int | str) -> bool:
+        """True when the utterance just decided is not the customer's and gets no turn."""
+        if speaker == "unknown":
+            return False
+        with self._state_lock:
+            if self._diar_primary is None:
+                self._diar_primary = speaker
+            if speaker == self._diar_primary:
+                self._diar_other = (None, 0)
+                return False
+            last, count = self._diar_other
+            count = count + 1 if speaker == last else 1
+            if self.diar_takeover_turns and count >= self.diar_takeover_turns:
+                log.info("speaker %d takes over from speaker %d after %d utterances", speaker, self._diar_primary, count)
+                self._diar_primary, self._diar_other = speaker, (None, 0)
+                return False
+            self._diar_other = (speaker, count)
+            return True
 
     def _pre_samples(self) -> int:
         """RealtimeSTT's pre-roll (the audio kept from before the VAD start) in samples at 16 kHz."""
         return int(getattr(self.audio.recorder, "pre_recording_buffer_duration", 0.2) * 16000)
+
+    def _quiet_samples(self) -> int:
+        """The silence that ended the utterance, less 0.1 s: nobody spoke in it, so the speaker check need not wait for
+        the diarizer (0.2-0.3 s behind) to cover it."""
+        silence = float(getattr(self.audio.recorder, "post_speech_silence_duration", 0.0) or 0.0)
+        return int(max(0.0, silence - 0.1) * 16000)
 
     @staticmethod
     def _diar_position(d) -> int | None:
@@ -1504,7 +1540,8 @@ class VoiceSession:
         d = self._active_diarizer()
         with self._state_lock:
             self._recording = False
-            self._utt_end = self._diar_position(d) if d is not None else None
+            pos = self._diar_position(d) if d is not None else None
+            self._utt_end = max(0, pos - self._quiet_samples()) if pos is not None else None
             self._last_window = (self._utt_start, self._utt_end, self._diar_epoch)
             if self._barge_turn is None or self._barge_fired:
                 return
@@ -1631,9 +1668,9 @@ class VoiceSession:
         onset, a timeout, a diarizer that is gone or reset, or any diarizer exception gives "fire"."""
         with self._state_lock:
             onset, gen = self._barge_onset_sample, self._barge_onset_gen
-            epoch, wait_ms = self._diar_epoch, self.diar_wait_ms
+            epoch, wait_ms, primary = self._diar_epoch, self.diar_wait_ms, self._diar_primary
         try:
-            if onset is None:
+            if onset is None or primary is None:
                 return "fire", gen
             end = d.position()
             deadline = time.monotonic() + wait_ms / 1000
@@ -1644,13 +1681,13 @@ class VoiceSession:
                 # The epoch is read without a lock (an int), as in _decide_speaker.
                 if self._active_diarizer() is not d or self._diar_epoch != epoch:
                     return "fire", gen
-                share = d.share(0, onset, end)
+                share = d.share(primary, onset, end)
                 if self._diar_epoch != epoch:   # a reset raced share(): its answer may be on the new clock
                     return "fire", gen
                 if share is not None:
                     if share >= BARGE_SHARE:
                         return "fire", gen
-                    log.info("barge-in on turn %d rejected: Speaker 0 share %.2f", turn_id, share)
+                    log.info("barge-in on turn %d rejected: speaker %d share %.2f", turn_id, primary, share)
                     return "reject", gen
                 if d.covered() >= end:
                     # Covered but no voiced frame (a cough, quiet echo, early audio after a reset): the
@@ -1746,7 +1783,7 @@ class VoiceSession:
                     self.timer.reset()
                     dropped = True
                     break
-                if diar is not None and diar["diar_speaker"] not in (0, "unknown"):
+                if diar is not None and self._other_speaker(diar["diar_speaker"]):
                     if pending is not None:
                         # The barge-in check passed (or failed open) but the turn check says another speaker.
                         log.info("barge-in on turn %d fired, but its utterance was speaker %s: ignored",

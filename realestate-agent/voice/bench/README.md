@@ -20,3 +20,11 @@ of the database: scripted calls write bookings (`text_bench` refuses the live na
 
 The customer is synthesized speech, cleaner than real callers, and the samples are small. In the "after" voice run the
 caller repeats a number when asked; the "before" runs had no repeat step.
+
+## Speaker diarization
+
+`voice_bench --voice farhan --other lina` plays a second person into a call: they must be ignored and unable to interrupt, unlike the
+customer. `python -m bench.diar_bench --speaker NAME=WAV_DIR ...` scores the model alone on calls built from single-speaker clips.
+On 2026-12-22 (4 voices, 12 calls of 20 turns): 0 of 189 customer turns wrongly ignored, about 1 GB of VRAM, 0.36 x real time
+with 3 calls at once.
+

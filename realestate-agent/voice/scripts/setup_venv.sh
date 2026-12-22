@@ -13,8 +13,8 @@ fi
 TORCH=(torch==2.7.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu128)
 step "Install CUDA torch + torchaudio"
 uv pip install --python .venv "${TORCH[@]}"
-step "Install voicebot server[runtime,dev], backend and revoice (editable)"
-uv pip install --python .venv -e "../../voice-agent/server[runtime,dev]" -e "../backend[dev]" -e ".[dev]"
+step "Install voicebot server[runtime,dev,diarization], backend and revoice (editable)"
+uv pip install --python .venv -e "../../voice-agent/server[runtime,dev,diarization]" -e "../backend[dev]" -e ".[dev]"
 # A dependency may have pulled in another torch build; put the CUDA one back.
 step "Re-assert CUDA torch + torchaudio"
 uv pip install --python .venv "${TORCH[@]}"
