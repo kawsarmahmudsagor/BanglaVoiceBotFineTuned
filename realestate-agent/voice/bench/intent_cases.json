@@ -1,0 +1,360 @@
+{
+ "histories": {
+  "start": [
+   {
+    "role": "assistant",
+    "content": "আসসালামু আলাইকুম, আমি সোনিয়া। বলুন, কীভাবে আপনাকে সাহায্য করতে পারি?"
+   }
+  ],
+  "uttara": [
+   {
+    "role": "user",
+    "content": "আমি উত্তরাতে ফ্ল্যাট খুঁজছি"
+   },
+   {
+    "role": "assistant",
+    "content": null,
+    "tool_calls": [
+     {
+      "id": "c1",
+      "type": "function",
+      "function": {
+       "name": "search_apartments",
+       "arguments": "{\"location\": \"Uttara\", \"listing_type\": \"rent\"}"
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "c1",
+    "name": "search_apartments",
+    "content": "{\"result\": \"Found 3 matching listings, on the customer's screen: #1 Budget 2BR Apartment in Uttara Sector 7 - 16,500 taka/month, 2bd/1ba, 850 sqft, lift, generator_backup. #2 Family Flat in Uttara Sector 3 - 32,000 taka/month, 2bd/2ba, 1100 sqft, parking. #3 Modern Flat in Uttara Sector 11 - 45,000 taka/month, 3bd/3ba, 1500 sqft, lift, parking, gas_line\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "উত্তরায় ৩টি ফ্ল্যাট আছে। সেক্টর ৭-এরটি ১৬,৫০০ টাকা, আর সেক্টর ৩-এরটি ৩২,০০০ টাকা। কোনটা পছন্দ?"
+   }
+  ],
+  "booking": [
+   {
+    "role": "user",
+    "content": "সেক্টর সাতের ফ্ল্যাটটা দেখতে চাই"
+   },
+   {
+    "role": "assistant",
+    "content": null,
+    "tool_calls": [
+     {
+      "id": "c2",
+      "type": "function",
+      "function": {
+       "name": "update_booking_form",
+       "arguments": "{\"listing_number\": 1}"
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "c2",
+    "name": "update_booking_form",
+    "content": "{\"result\": \"Form updated. Still missing: day and time, name, phone number.\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "জি, কোন দিন আর কয়টায় দেখতে আসতে চান?"
+   }
+  ],
+  "confirm": [
+   {
+    "role": "user",
+    "content": "আমার নাম রাকিব"
+   },
+   {
+    "role": "assistant",
+    "content": null,
+    "tool_calls": [
+     {
+      "id": "c3",
+      "type": "function",
+      "function": {
+       "name": "update_booking_form",
+       "arguments": "{\"full_name\": \"Rakib\"}"
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "c3",
+    "name": "update_booking_form",
+    "content": "{\"result\": \"The form is complete. Read it back and ask them to confirm.\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "রাকিব সাহেব, উত্তরা সেক্টর ৭-এর ফ্ল্যাট, শুক্রবার সকাল ১১টা, এই তথ্য কি ঠিক আছে?"
+   }
+  ]
+ },
+ "cases": [
+  [
+   "start",
+   "আমি উত্তরাতে ফ্ল্যাট খুঁজতে ছিলাম",
+   "search_apartments",
+   {
+    "location": "Uttara"
+   }
+  ],
+  [
+   "start",
+   "গুলশানে কি কেনার জন্য কোনো ফ্ল্যাট আছে",
+   "search_apartments",
+   {
+    "location": "Gulshan",
+    "listing_type": "sale"
+   }
+  ],
+  [
+   "start",
+   "মিরপুর বারোতে বিশ হাজারের মধ্যে দুই রুমের বাসা লাগবে",
+   "search_apartments",
+   {
+    "location": "Mirpur 12",
+    "budget_max": 20000,
+    "bedrooms": 2
+   }
+  ],
+  [
+   "start",
+   "ami dhanmondi te 3 bedroom er flat khujchi",
+   "search_apartments",
+   {
+    "location": "Dhanmondi",
+    "bedrooms": 3
+   }
+  ],
+  [
+   "start",
+   "Do you have any furnished apartments in Banani?",
+   "search_apartments",
+   {
+    "location": "Banani",
+    "amenities": [
+     "furnished"
+    ]
+   }
+  ],
+  [
+   "start",
+   "এক কোটি টাকার মধ্যে ফ্ল্যাট কিনতে চাই",
+   "search_apartments",
+   {
+    "budget_max": 10000000,
+    "listing_type": "sale"
+   }
+  ],
+  [
+   "start",
+   "একটা অফিস স্পেস ভাড়া নিতে চাচ্ছি বনানীতে",
+   "search_apartments",
+   {
+    "location": "Banani",
+    "property_type": "commercial",
+    "listing_type": "rent"
+   }
+  ],
+  [
+   "uttara",
+   "আরো কম দামে কিছু আছে",
+   "search_apartments",
+   null
+  ],
+  [
+   "uttara",
+   "হ্যাঁ আমি তিন বেডরুমের ফ্ল্যাটেই খুঁজতেছিলাম",
+   "search_apartments",
+   {
+    "location": "Uttara",
+    "bedrooms": 3
+   }
+  ],
+  [
+   "uttara",
+   "আচ্ছা কেনার জন্য কোনো ফ্ল্যাট আছে আমি রেন্ট করতে চাচ্ছি না",
+   "search_apartments",
+   {
+    "location": "Uttara",
+    "listing_type": "sale"
+   }
+  ],
+  [
+   "uttara",
+   "ধানমন্ডিতে কি আছে",
+   "search_apartments",
+   {
+    "location": "Dhanmondi"
+   }
+  ],
+  [
+   "uttara",
+   "আরো দেখান",
+   "search_apartments",
+   {
+    "location": "Uttara",
+    "more": true
+   }
+  ],
+  [
+   "uttara",
+   "parking lagbe amar",
+   "search_apartments",
+   {
+    "location": "Uttara",
+    "amenities": [
+     "parking"
+    ]
+   }
+  ],
+  [
+   "uttara",
+   "কোনো ডিসকাউন্ট বা অফার চলতেছে",
+   "search_offers",
+   null
+  ],
+  [
+   "uttara",
+   "কিস্তিতে কেনার কোনো সুযোগ আছে",
+   "search_offers",
+   {
+    "offer_type": "installment_plan"
+   }
+  ],
+  [
+   "start",
+   "আপনাদের কি এখন কোনো অফার আছে",
+   "search_offers",
+   null
+  ],
+  [
+   "uttara",
+   "প্রথমটা দেখতে যেতে চাই",
+   "booking"
+  ],
+  [
+   "uttara",
+   "সেক্টর তিনের ফ্ল্যাটটা ভিজিট করা যাবে শুক্রবারে",
+   "booking"
+  ],
+  [
+   "booking",
+   "শুক্রবার সকাল এগারোটায়",
+   "booking"
+  ],
+  [
+   "booking",
+   "kal bikal 4 tay",
+   "booking"
+  ],
+  [
+   "booking",
+   "আমার নাম সাদিয়া রহমান",
+   "booking"
+  ],
+  [
+   "booking",
+   "জিরো ওয়ান সেভেন ওয়ান ওয়ান টু থ্রি ফোর ফাইভ সিক্স সেভেন",
+   "booking"
+  ],
+  [
+   "confirm",
+   "হ্যাঁ ঠিক আছে",
+   "booking"
+  ],
+  [
+   "confirm",
+   "না সময়টা বিকাল চারটা করেন",
+   "booking"
+  ],
+  [
+   "confirm",
+   "জি কনফার্ম করেন",
+   "booking"
+  ],
+  [
+   "start",
+   "হ্যালো শুনতে পাচ্ছেন",
+   "small_talk"
+  ],
+  [
+   "start",
+   "আসসালামু আলাইকুম",
+   "small_talk"
+  ],
+  [
+   "uttara",
+   "ধন্যবাদ আপনাকে",
+   "small_talk"
+  ],
+  [
+   "uttara",
+   "কি বললেন আরেকবার বলেন",
+   "small_talk"
+  ],
+  [
+   "uttara",
+   "আচ্ছা ঠিক আছে রাখি তাহলে",
+   "small_talk"
+  ],
+  [
+   "uttara",
+   "প্রথমটাতে লিফট আছে",
+   "small_talk"
+  ],
+  [
+   "uttara",
+   "সেক্টর তিনের বাসাটা কত স্কয়ার ফিট",
+   "small_talk"
+  ],
+  [
+   "uttara",
+   "how many bathrooms does the second one have?",
+   "small_talk"
+  ],
+  [
+   "uttara",
+   "একটু দাঁড়ান",
+   "small_talk"
+  ],
+  [
+   "confirm",
+   "কোন ফ্ল্যাটটার কথা বললেন",
+   "small_talk"
+  ],
+  [
+   "start",
+   "আপনি কি মানুষ না রোবট",
+   "small_talk|other"
+  ],
+  [
+   "uttara",
+   "আমি একটা অভিযোগ জানাতে চাই",
+   "other"
+  ],
+  [
+   "start",
+   "আপনাদের অফিস কোথায়",
+   "other|small_talk"
+  ],
+  [
+   "uttara",
+   "একজন মানুষের সাথে কথা বলতে চাই",
+   "other"
+  ],
+  [
+   "start",
+   "আজকে আবহাওয়া কেমন",
+   "other|small_talk"
+  ]
+ ]
+}

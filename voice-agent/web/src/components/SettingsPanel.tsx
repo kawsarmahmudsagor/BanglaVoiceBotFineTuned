@@ -260,6 +260,20 @@ export function SettingsPanel({ config, settings, onChange, catalog, switching, 
         </div>
       )}
 
+      {config?.defaults.jev !== undefined && (
+        <div className="field">
+          <label className="check" title="Jev, a small model, starts clear lookups early; a lightweight model writes a short line heard meanwhile">
+            <input id="jev" type="checkbox" checked={!!settings?.jev}
+              disabled={disabled || !config.jev_available}
+              onChange={e => onChange({ jev: e.target.checked })} />
+            <span>Jev pipeline (early lookups, quick replies)</span>
+          </label>
+          <p className="hint">{!config.jev_available
+            ? "Needs OPENROUTER_API_KEY and the mock shop on the server."
+            : settings?.tools ? "Uses OpenRouter for each message." : "Works while tool calling is on. Uses OpenRouter for each message."}</p>
+        </div>
+      )}
+
       {config?.defaults.word_align !== undefined && (
         <div className="field">
           <label className="check" title={noAlign ?? "Forced word alignment for TTS models without word timings (Piper, Qwen, Inflect, Coqui)"}>

@@ -168,6 +168,7 @@ class Settings:
     llm_model: str = ""
     # Tool calling with the mock shop (voicebot.shop, spec 2026-12-10): on at start; the UI switches it per session
     tools_enabled: bool = False
+    jev_enabled: bool = False       # JEV_ENABLED: the Jev pipeline (voicebot.jev) on at start; also a UI switch
     shop_data: Path | None = None   # SHOP_DATA: the shop JSON; None = voicebot/shop/mock_shop.json
     # Latin words respelled in Bangla script before the TTS (voicebot.bn.latin)
     translit: bool = True
@@ -287,6 +288,7 @@ class Settings:
             voice_runs_root=Path(get("VOICE_RUNS_ROOT", "/srv/mlops/runs")),
             llm_model=get("LLM_MODEL", ""),
             tools_enabled=tools_enabled,
+            jev_enabled=get("JEV_ENABLED", "false", _bool),
             shop_data=path_or_none("SHOP_DATA"),
             translit=get("TRANSLIT", "true", _bool),
             translit_learn=get("TRANSLIT_LEARN", "batch", _choice("off", "batch", "live")),

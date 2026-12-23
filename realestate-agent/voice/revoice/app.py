@@ -287,6 +287,7 @@ def start_service(config: VoiceConfig) -> Runtime:
     from revoice.call_log import CallLog, start_retention
     from revoice import spoken_words
     from revoice.settings_apply import SlotBuilder, from_config, service_settings
+    from revoice.jev_profile import Assistant
 
     env = service_settings(Settings.load(), config.slots, config.llm_hedge_ms)
     applied = from_config(agent_config_service.load(), env)
@@ -299,6 +300,8 @@ def start_service(config: VoiceConfig) -> Runtime:
     applier = Applier(pool, shared, env, agent_config_service.load, applied=applied, build=builder,
                       max_slots=config.slots, drain_timeout_s=config.drain_timeout_s,
                       learn_words=lambda: spoken_words.learn(shared.translit))
+    translit = shared.translit
+    assistant = Assistant(lambda: applier.settings, translit.convert if translit is not None else None)
 
     def close() -> None:
         retention.set()
@@ -311,6 +314,7 @@ def start_service(config: VoiceConfig) -> Runtime:
                     log.exception("closing slot %d failed", slot.id)
         if phone_reader is not None:
             phone_reader.close()
+        assistant.close()
         shared.close()
 
     try:
@@ -323,6 +327,6 @@ def start_service(config: VoiceConfig) -> Runtime:
     def call_factory(slot: Slot, ticket: Ticket, emit: Callable) -> CallController:
         return CallController(slot, ticket, emit, metrics=builder.dispatcher(slot.id), phone_reader=phone_reader,
                               call_log=CallLog(config.logs_dir, with_text=config.log_customer_text),
-                              conversations_dir=config.conversations_dir)
+                              conversations_dir=config.conversations_dir, assistant=assistant)
 
     return Runtime(pool=pool, call_factory=call_factory, applier=applier, close=close)

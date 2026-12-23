@@ -80,6 +80,9 @@ exports it into the voice process). `.env.example` documents every key. The voic
   the mic as the customer and leaves out much quieter ones, by loudness alone: no model, no GPU, but it cannot tell two equally loud people
   apart. It needs the browser's automatic gain control off, which the call ticket tells the page. Diarization uses `nvidia/Nemotron-3-Diarization` (about 1 GB of VRAM, shared by all slots; downloaded on first
   use) and needs the voice venv's `diarization` extra (`voice/scripts/setup_venv.sh`); without it calls run undiarized.
+- **Jev pipeline** is a switch in the same place, off by default (`voicebot/jev`, `voice/revoice/jev_profile.py`). On: Jev, a small decision
+  model, starts clear searches before the main LLM asks for them, and the chosen lightweight model writes the short line said meanwhile;
+  code drops a line that states a result, price or promise. Off: the main LLM alone with the fixed "one moment" clips (`VOICE_FILLERS`).
 - `LLAMA_CTX` (see below). The voice service runs the llama-server itself with `--parallel` = `VOICE_SLOTS`
   (one llama.cpp slot per call slot), port 8092, container `realestate-llama`; port and container are not env
   settings.

@@ -14,7 +14,7 @@ from reapp.config import get_settings
 
 _BACKEND = Path(__file__).resolve().parent.parent
 _REVISION = "c7a4e9b2d6f1"
-_SWITCHES = {"barge_in_enabled", "speaker_filter"}  # d9e2c5a7b1f4, e5a1d8c3f7b2
+_SWITCHES = {"barge_in_enabled", "speaker_filter", "jev_enabled", "quick_line_model"}
 _NEW = {"stt_model", "tts_model", "tts_ref", "tts_fast", "tts_nfe_step", "tts_sh_voices"}
 _DROPPED = {
     "llm_provider", "stt_tts_provider", "deepgram_tts_model", "elevenlabs_voice_id",

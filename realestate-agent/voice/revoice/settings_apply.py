@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from voicebot.config import Settings
+from voicebot.jev.small_models import DEFAULT_QUICK_MODEL
 
 from reapp.services.agent_config_service import ResolvedAgentConfig
 from revoice.diarize import TAKEOVER_TURNS, SharedModel, switch_on
@@ -80,6 +81,8 @@ class AppliedSettings:
     max_tokens: int
     api_key: str = field(default="", repr=False)   # the OpenRouter key (dashboard, else OPENROUTER_API_KEY)
     barge_in: bool = True      # the caller may interrupt the agent
+    jev_enabled: bool = False                     # the Jev pipeline (voicebot.jev); off: the main LLM and the fixed clips
+    quick_line_model: str = DEFAULT_QUICK_MODEL   # its lightweight model
     speaker_filter: str = "diarization"   # how other voices in the room are ignored: off, diarization or isolation
 
 
@@ -103,6 +106,8 @@ def from_config(cfg: ResolvedAgentConfig, env: Settings) -> AppliedSettings:
         api_key=cfg.api_key or env.openrouter_api_key,
         barge_in=cfg.barge_in_enabled,
         speaker_filter=cfg.speaker_filter,
+        jev_enabled=cfg.jev_enabled,
+        quick_line_model=cfg.quick_line_model or DEFAULT_QUICK_MODEL,
     )
 
 
@@ -232,6 +237,12 @@ class Applier:
         self._retrier: threading.Thread | None = None
         self._jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="settings-apply")
         pool.on_release = self._on_release
+
+    @property
+    def settings(self) -> AppliedSettings:
+        """The settings saved last."""
+        with self._lock:
+            return self._settings
 
     # ---------- spellings ----------
 

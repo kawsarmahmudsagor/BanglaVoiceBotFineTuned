@@ -29,6 +29,7 @@ from reapp.models.client import Client
 from reapp.models.property import Property
 from reapp.services import agent_config_service
 from revoice.call import greeting_text
+from revoice.jev_profile import REAL_ESTATE
 from revoice.reply_filter import ListingFocusFilter
 from revoice.settings_apply import from_config, service_settings, slot_overrides
 from revoice.tools import RealEstateTools
@@ -36,6 +37,8 @@ from voicebot.bn.playground import textsplit
 from voicebot.bn.runs import load_entries
 from voicebot.config import Settings
 from voicebot.conversation import Conversation
+from voicebot.jev.small_models import SmallModels
+from voicebot.jev.turn_assist import CallAssist
 from voicebot.llm.base import GenerationParams
 from voicebot.llm.llamacpp_backend import LlamaCppBackend
 from voicebot.speech_filter import filter_stream
@@ -171,7 +174,20 @@ def check_turn(t, calls: list[dict], reply: str) -> list[str]:
     return out
 
 
-def run_scenario(s: Scenario, settings: Settings, entry, greeting: str) -> dict:
+class Budget:
+    """Stops the run before the next turn once max_usd is spent."""
+    def __init__(self, max_usd: float | None) -> None:
+        self.max_usd, self.spent, self._lock = max_usd, 0.0, threading.Lock()
+
+    def add(self, usd: float) -> None:
+        with self._lock:
+            self.spent += usd
+
+    def empty(self) -> bool:
+        return self.max_usd is not None and self.spent >= self.max_usd
+
+
+def run_scenario(s: Scenario, settings: Settings, entry, greeting: str, jev: SmallModels | None, budget: Budget) -> dict:
     started = datetime.now(timezone.utc) - timedelta(seconds=5)
     schedule_id = setup_call(s)
     userdata = resolve_call(s.channel, uuid.uuid4() if s.channel == "inbound" else None, schedule_id)
@@ -189,18 +205,30 @@ def run_scenario(s: Scenario, settings: Settings, entry, greeting: str) -> dict:
     params = GenerationParams(settings.llm_temperature, settings.llm_top_p, settings.llm_max_tokens)
     evidence = [prompt, json.dumps(specs[0].schema)]
     rows = []
+    helper = CallAssist(jev, REAL_ESTATE, tools.schemas()) if jev is not None else None
     for t in s.turns:
+        if budget.empty():
+            break
         evidence.append(t.say)
         booked_before = userdata.client_id is not None and s.channel == "inbound"
-        turn = ToolTurn(backend, tools, tools.schemas())
-        flt = ListingFocusFilter(userdata, tools)
-        t0 = time.perf_counter()
         marks: dict = {}
         parts: list[str] = []
+
+        def say(line: str) -> bool:
+            if parts:
+                return False
+            marks.setdefault("line", time.perf_counter() - t0)
+            return True
+        messages = conv.messages(t.say)
+        t0 = time.perf_counter()
+        assist = helper(messages, say) if helper is not None else None
+        turn = ToolTurn(backend, tools, tools.schemas(), on_tools=assist.tools if assist else None,
+                        first_plan=assist.plan if assist else None)
+        flt = ListingFocusFilter(userdata, tools)
         error = None
 
         def filtered():
-            for chunk in turn.stream(conv.messages(t.say), params, threading.Event()):
+            for chunk in turn.stream(messages, params, threading.Event()):
                 marks.setdefault("ttft", time.perf_counter() - t0)
                 if out := flt.feed(chunk):
                     yield out
@@ -215,6 +243,10 @@ def run_scenario(s: Scenario, settings: Settings, entry, greeting: str) -> dict:
             error = f"{type(e).__name__}: {e}"
         total = time.perf_counter() - t0
         reply = "".join(parts)
+        if assist:
+            assist.stop()
+        note = assist.record() if assist else {}
+        budget.add(sum(c.get("cost") or 0 for c in turn.llm_calls) + note.get("cost", 0))
         evidence += [json.dumps(c["result"], ensure_ascii=False) for c in turn.calls]
         evidence += [json.dumps(c["arguments"], ensure_ascii=False) for c in turn.calls]
         booked = any(c["name"] == "book_appointment" and "result" in c["result"] for c in turn.calls)
@@ -227,7 +259,9 @@ def run_scenario(s: Scenario, settings: Settings, entry, greeting: str) -> dict:
         if error:
             problems.append(f"ERROR {error}")
         rows.append({"say": t.say, "reply": reply, "tools": [{"name": c["name"], "arguments": c["arguments"], "ms": c["ms"],
-                                                              "error": c["result"].get("error")} for c in turn.calls],
+                                                              "error": c["result"].get("error"),
+                                                              "planned": bool(c.get("planned"))} for c in turn.calls],
+                     "line": marks.get("line"), "jev": note, "llm_ms": [c.get("ms") for c in turn.llm_calls],
                      "ttft": marks.get("ttft"), "sentence": marks.get("sentence", total), "total": total,
                      "finish": backend.last_finish_reason, "problems": problems})
         conv.add_exchange(t.say, reply, steps=turn.steps)
@@ -255,6 +289,9 @@ def summary(results: list[dict]) -> dict:
             "conv_goal_pass": sum(not r["final_problems"] for r in results),
             "first_sentence_p50": round(statistics.median([t["sentence"] for t in turns]), 2),
             "first_sentence_p90": round(pct([t["sentence"] for t in turns], 0.9), 2),
+            "early_lookups": sum(c["planned"] for t in turns for c in t["tools"]),
+            "quick_lines": sum(len(t["jev"].get("lines") or []) for t in turns),
+            "line_p50": round(statistics.median(lines), 2) if (lines := [t["line"] for t in turns if t["line"]]) else None,
             "tool_turn_p50": round(statistics.median(with_tool), 2) if with_tool else None,
             "plain_turn_p50": round(statistics.median(no_tool), 2) if no_tool else None}
 
@@ -267,6 +304,8 @@ def main() -> None:
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--workers", type=int, default=5)
     ap.add_argument("--set", action="append", default=[], help="Settings field override, e.g. openrouter_provider_sort=latency")
+    ap.add_argument("--jev", action="store_true", help="with the Jev pipeline (voicebot.jev)")
+    ap.add_argument("--max-usd", type=float, help="stop before the next turn once this much is spent")
     ap.add_argument("--greeting", default="আসসালামু আলাইকুম! আমি সোনিয়া, হরাইজন রিয়েলটি থেকে বলছি। আপনি কেমন ফ্ল্যাট বা বাড়ি খুঁজছেন?")
     args = ap.parse_args()
     from sqlalchemy import text
@@ -283,15 +322,17 @@ def main() -> None:
     entry = next(e for e in load_entries(CATALOG, settings.voice_runs_root) if e.slug == args.llm)
     only = {x for x in args.only.split(",") if x}
     todo = [s for s in SCENARIOS if not only or s.name in only]
+    config = agent_config_service.load()
+    jev, budget = SmallModels(config.api_key) if args.jev else None, Budget(args.max_usd)
     results = []
     with cf.ThreadPoolExecutor(args.workers) as pool:
         for _ in range(args.repeat):   # one round after the other: a scenario's repeats book under the same phone number
-            results += pool.map(lambda s: run_scenario(s, settings, entry, args.greeting), todo)
+            results += pool.map(lambda s: run_scenario(s, settings, entry, args.greeting, jev, budget), todo)
             time.sleep(6)              # outcome() counts bookings from 5 s before a conversation's start
-    out = {"llm": args.llm, "overrides": args.set, "summary": summary(results), "results": results}
+    out = {"llm": args.llm, "overrides": args.set, "jev": args.jev, "usd": round(budget.spent, 5), "summary": summary(results), "results": results}
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1, default=str)
-    print(json.dumps(out["summary"]))
+    print(json.dumps({**out["summary"], "usd": out["usd"]}))
 
 
 if __name__ == "__main__":

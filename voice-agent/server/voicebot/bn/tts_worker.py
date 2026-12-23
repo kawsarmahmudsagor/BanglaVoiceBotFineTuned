@@ -44,6 +44,7 @@ class BanglaWorkerEngine(WorkerEngine):
         self._closed = False
         self._crash: str | None = None   # this reply's worker crash, until take_crash()
         self._crashed = False            # the worker died during this reply: skip its remaining sentences
+        self._one_at_a_time = threading.Lock()   # the worker answers one request at a time
 
     def reset_audio_duration(self) -> None:
         # TextToAudioStream.play() calls this at the start of every reply (BaseEngine.__init__ once too): a Stop
@@ -54,11 +55,9 @@ class BanglaWorkerEngine(WorkerEngine):
         self._crash = None
 
     def synthesize(self, text: str, *args) -> bool:
-        normalized = bn_normalize(text, mode="tts").strip()
+        normalized = self._readable(text)
         if not normalized:
             return True  # nothing to speak: skipped, not an error
-        if self.sh:
-            normalized = respell_sh(normalized)
         if self._crashed or self._closed:
             return False
         if not self._client.alive():
@@ -69,7 +68,8 @@ class BanglaWorkerEngine(WorkerEngine):
                 self.timings_log.append(SentenceTiming(text=normalized, start=now, first_chunk=None, end=now,
                                                        synth_s=0.0, audio_s=0.0, error=str(exc)))
                 return self._crash_reply(f"restarting the TTS worker failed: {exc}")
-        ok = super().synthesize(normalized, *args)
+        with self._one_at_a_time:
+            ok = super().synthesize(normalized, *args)
         if ok or self._closed:
             return ok
         error = self.errors[-1] if self.errors else "synthesis error"
@@ -77,6 +77,31 @@ class BanglaWorkerEngine(WorkerEngine):
             return self._crash_reply(error)
         log.warning("TTS sentence failed and was skipped: %r: %s", normalized, error)
         return False
+
+    def _readable(self, text: str) -> str:
+        normalized = bn_normalize(text, mode="tts").strip()
+        return respell_sh(normalized) if normalized and self.sh else normalized
+
+    def speak_aside(self, text: str) -> bytes:
+        """text as s16le PCM in the current voice, outside the reply's own sentences (a quick line). Empty when the
+        worker cannot: the next sentence of a reply restarts it."""
+        normalized = self._readable(text)
+        with self._one_at_a_time:
+            if not normalized or self._crashed or self._closed or not self._client.alive():
+                return b""
+            request = {"op": "synth", "id": self._next_id, "text": normalized, **self._ref}
+            self._next_id += 1
+            pcm = []
+            try:
+                for kind, payload in self._client.synth(request):
+                    if kind == "A":
+                        pcm.append(bytes(payload))
+                    elif payload.get("ev") == "error":
+                        return b""
+            except WorkerError as exc:
+                log.warning("a quick line could not be synthesized: %s", exc)
+                return b""
+        return b"".join(pcm)
 
     def _crash_reply(self, message: str) -> bool:
         log.error("TTS worker failed; the rest of this reply is skipped: %s", message)

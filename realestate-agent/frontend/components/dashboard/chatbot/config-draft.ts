@@ -1,6 +1,7 @@
 import type {
   AgentConfig,
   AgentConfigUpdate,
+  QuickLineModel,
   ReasoningEffort,
   SpeakerFilter,
   UUID,
@@ -43,6 +44,9 @@ export interface ConfigDraft {
 
   barge_in_enabled: boolean;
   speaker_filter: SpeakerFilter;
+  jev_enabled: boolean;
+  /** '' = the service default. */
+  quick_line_model: QuickLineModel | '';
 
   rag_enabled: boolean;
   rag_top_k: number;
@@ -77,6 +81,8 @@ export const FIELD_TAB: Record<DraftKey, ChatbotTab> = {
   tts_sh_voices: 'model',
   barge_in_enabled: 'model',
   speaker_filter: 'model',
+  jev_enabled: 'model',
+  quick_line_model: 'model',
   rag_enabled: 'knowledge',
   rag_top_k: 'knowledge',
   rag_similarity_threshold: 'knowledge',
@@ -111,6 +117,8 @@ export function draftFrom(config: AgentConfig): ConfigDraft {
     tts_sh_voices: config.tts_sh_voices ?? '',
     barge_in_enabled: config.barge_in_enabled,
     speaker_filter: config.speaker_filter,
+    jev_enabled: config.jev_enabled,
+    quick_line_model: config.quick_line_model ?? '',
     rag_enabled: config.rag_enabled,
     rag_top_k: config.rag_top_k,
     rag_similarity_threshold: config.rag_similarity_threshold,

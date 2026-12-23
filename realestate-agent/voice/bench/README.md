@@ -7,6 +7,8 @@ of the database: scripted calls write bookings (`text_bench` refuses the live na
   before 2026-12-22's harness fixes.
 - `customer_audio` then `voice_bench`: synthesized customer speech over the call WebSocket (latency = last speech sample
   sent to first reply audio), `--special` for interruptions, noise and pauses, `--snr` for background noise.
+- `text_bench --jev --max-usd X`: the same with the Jev pipeline on; `intent_bench`: Jev, the lookup arguments and the quick line alone
+  (results in `docs/jev-quick-reply-design.md`).
 - `phone_stt synth` then `phone_e2e`: spoken phone numbers. `llm_probe`: LLM latency per OpenRouter host.
 
 ## Results 2026-12-22 (RTX 5090, STT r-5af3e11f, TTS r-aebbf032, Sonya(salam))

@@ -718,3 +718,8 @@ def test_the_dashboard_picks_the_speaker_filter(tmp_path):
     on = slots_budget_mb(ENTRIES, applied(), 32607)
     for choice in ("off", "isolation"):   # neither loads the diarizer
         assert slots_budget_mb(ENTRIES, applied(speaker_filter=choice), 32607) - on == DIARIZER_MB
+
+
+def test_the_jev_pipeline_is_off_unless_saved_on():
+    assert applied().jev_enabled is False and applied(jev_enabled=True).jev_enabled is True
+    assert applied().quick_line_model and applied(quick_line_model="x").quick_line_model == "x"

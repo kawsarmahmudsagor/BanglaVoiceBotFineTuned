@@ -49,14 +49,15 @@ How to read this file
   Diarization     checking that it is the customer, not someone else nearby
   AI model        one request to the LLM; a reply that uses a tool takes two or more
   Tool            the agent looking something up or booking
-  Filler          the short "one moment" clip played while a tool runs
+  Intent          Jev, a small model, saying what the message needs; a sure search starts early
+  Quick line      the short line the customer hears while the answer is worked out
   Text-to-speech  one sentence of the reply into voice, as the voice gets it
   Playback        the customer's browser playing the reply
   Barge-in        the customer spoke over the agent
 
-  First sound     customer stops talking -> hears the agent (a filler counts)
+  First sound     customer stops talking -> hears the agent (a quick line counts)
   Answer ready    customer stops talking -> the answer itself has audio
-                  (only shown when a filler played first)
+                  (only shown when a quick line played first)
 
   Costs are what OpenRouter reported. A reply the customer cut off, and the
   slower of two requests when the AI model was asked twice, report none.
@@ -197,12 +198,25 @@ def steps(record: dict, *, with_text: bool = True) -> list[dict]:
             shown = result.get("error" if failed else "result", result) if isinstance(result, dict) else result
             details += f" {_one_line(_json(call.get('arguments')))} -> {_one_line(_json(shown), _MAX_RESULT)}"
         rows.append({"name": f"tool.{call.get('name')}", "part": "Tool", "at_ms": call.get("at_ms"), "ms": call.get("ms"),
-                     "details": details + (" (REFUSED)" if failed else ""),
-                     "metadata": {"tool": call.get("name"), "failed": failed}})
+                     "details": details + (" (REFUSED)" if failed else "") + (" (started early)" if call.get("planned") else ""),
+                     "metadata": {"tool": call.get("name"), "failed": failed, "planned": bool(call.get("planned"))}})
 
+    assist = record.get("assist") or {}
+    if assist:
+        if assist.get("next"):
+            details = f"next step {assist['next']} ({assist['p']:.2f}), {_usd(assist.get('cost') or 0)} for the small models"
+        else:
+            details = "no answer"
+        if assist.get("failed"):
+            details += f", FAILED {', '.join(assist['failed'])}"
+        if assist.get("line_dropped"):
+            details += ", quick line not said" + (f': "{_one_line(assist["line_dropped"])}"' if with_text else "")
+        rows.append({"name": "intent", "part": "Intent", "at_ms": assist.get("at_ms"), "ms": assist.get("decide_ms"),
+                     "details": details, "metadata": {k: v for k, v in assist.items() if k not in ("lines", "line_dropped")}})
     if record.get("filler") and marks.get("tts_first_audio") is not None:
-        rows.append({"name": "filler", "part": "Filler", "at_ms": marks["tts_first_audio"], "ms": None,
-                     "details": "one-moment clip starts", "metadata": {}})
+        said = " / ".join(assist.get("lines") or [])
+        rows.append({"name": "filler", "part": "Quick line", "at_ms": marks["tts_first_audio"], "ms": None,
+                     "details": f'"{_one_line(said)}"' if with_text and said else "starts", "metadata": {}})
 
     for i, sentence in enumerate(record.get("tts_sentences") or [], 1):
         details = f"sentence {i}, {sentence.get('audio_s')} s of voice"
@@ -215,13 +229,13 @@ def steps(record: dict, *, with_text: bool = True) -> list[dict]:
                      "metadata": {"sentence": i, "audio_s": sentence.get("audio_s"), "error": sentence.get("error"),
                                   "first_chunk_ms": sentence.get("first_chunk_ms")}})
     # Steps that start in the same millisecond read in the order one led to the other.
-    order = ("Filler", "Playback", "Tool")
+    order = ("Quick line", "Playback", "Tool")
     return sorted(rows, key=lambda r: (r["at_ms"] is None, r["at_ms"] or 0,
                                        order.index(r["part"]) if r["part"] in order else len(order)))
 
 
 def answer_ready_ms(record: dict) -> int | None:
-    """Customer stops talking -> the answer's own audio, for a turn where a filler was heard first."""
+    """Customer stops talking -> the answer's own audio, for a turn where a quick line was heard first."""
     first = next(iter(record.get("tts_sentences") or []), {})
     if not record.get("filler") or first.get("at_ms") is None or first.get("first_chunk_ms") is None:
         return None
@@ -368,6 +382,7 @@ class CallLog:
         rows = steps(record, with_text=self._with_text)
         for call in record.get("llm_calls") or []:
             self._add_usage(call)
+        self._cost += (record.get("assist") or {}).get("cost") or 0
         self._tools.update(c.get("name") for c in record.get("tool_calls") or [])
         heard_ms = spans.get("perceived_ms")
         if heard_ms is not None:
@@ -419,7 +434,7 @@ class CallLog:
             out.append(("Text-to-speech", f"{_s(sum(s.get('synth_ms') or 0 for s in sentences))} for "
                                           f"{_count(len(sentences), 'sentence')}, "
                                           f"{sum(float(s.get('audio_s') or 0) for s in sentences):.1f} s of voice"))
-        out.append(("First sound", _s(spans.get("perceived_ms")) + (" (filler)" if record.get("filler") else "")))
+        out.append(("First sound", _s(spans.get("perceived_ms")) + (" (quick line)" if record.get("filler") else "")))
         if (ready := answer_ready_ms(record)) is not None:
             out.append(("Answer ready", _s(ready)))
         out.append(("Whole turn", _s(spans.get("total_ms"))))

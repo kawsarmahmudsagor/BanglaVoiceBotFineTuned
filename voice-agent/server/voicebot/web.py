@@ -123,6 +123,19 @@ def _load_shop(s: Settings):
         return None
 
 
+def _jev_factory(s: Settings, shop) -> Callable | None:
+    """Makes the Jev pipeline's helper for the mock shop's tools; None without the shop or an OpenRouter key."""
+    if shop is None or not s.openrouter_api_key:
+        return None
+
+    def factory():
+        from voicebot.jev.shop import SHOP
+        from voicebot.jev.small_models import SmallModels
+        from voicebot.jev.turn_assist import CallAssist
+        return CallAssist(SmallModels(s.openrouter_api_key), SHOP, shop.schemas())
+    return factory
+
+
 def _build_translit(s: Settings):
     """The TTS-side Latin -> Bangla converter (voicebot.bn.latin), warmed with the shop's names; None when off."""
     from voicebot.bn.latin import from_settings

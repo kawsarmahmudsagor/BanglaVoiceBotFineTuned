@@ -141,7 +141,7 @@ def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, 
     from voicebot.conversation_files import ConversationLog
     from voicebot.turn_files import TurnFileLog
     from voicebot.web import (FALLBACK, _build_diarizer_factory, _build_rag, _build_word_aligner, _conversation,
-                              _safe_call, make_close, session_callbacks, shutdown_resources, start_with_sampler)
+                              _jev_factory, _safe_call, make_close, session_callbacks, shutdown_resources, start_with_sampler)
 
     s = replace(shared.settings, **overrides) if overrides else shared.settings
     entries, gpu, translit = shared.entries, shared.gpu, shared.translit
@@ -247,6 +247,10 @@ def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, 
             _safe_call(cleanup, "cleanup after a failed slot build")
             raise
     holder.append(session)
+    if owns_shared:   # a service that brings its own tools gives each call its own turn_assist
+        session.jev_factory = _jev_factory(s, shop)
+        if s.jev_enabled and (session.jev_factory is None or not session._set_jev(True)):
+            log.warning("JEV_ENABLED needs OPENROUTER_API_KEY and the mock shop; the Jev pipeline stays off")
     close_slot = make_close(session, gpu if owns_shared else None, backend, rag=rag_service, stt_stream=stt_stream)
     if owns_shared:
         def close_all() -> None:

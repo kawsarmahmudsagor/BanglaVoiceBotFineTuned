@@ -6,6 +6,12 @@ export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high';
 /** off: every voice is answered; diarization: by the sound of the voice; isolation: the voice nearest the mic. */
 export type SpeakerFilter = 'off' | 'diarization' | 'isolation';
 
+/** Lightweight OpenRouter models offered for quick replies. */
+export type QuickLineModel =
+  | 'google/gemini-3.5-flash-lite'
+  | 'google/gemini-2.5-flash-lite'
+  | 'anthropic/claude-haiku-5.5';
+
 export type EmbeddingMigrationStatus = 'running' | 'succeeded' | 'failed';
 
 /** Effective values (saved value, else the env/code default) plus `*_is_default` flags. */
@@ -50,6 +56,10 @@ export interface AgentConfig {
   barge_in_enabled: boolean;
   /** How the customer is told from other voices in the room. */
   speaker_filter: SpeakerFilter;
+  /** The Jev pipeline: early searches and model-written quick replies. Off = the main LLM alone. */
+  jev_enabled: boolean;
+  /** Writes those lines; null = the service default. */
+  quick_line_model: QuickLineModel | null;
 
   rag_enabled: boolean;
   rag_top_k: number;
@@ -73,7 +83,7 @@ export interface AgentConfig {
 /**
  * Only the fields sent are changed; null (or a blank string) resets a field to its default.
  * `api_key` is write-only: omitted/null keeps the saved key, "" clears it.
- * Null is ignored for barge_in_enabled, speaker_filter, rag_enabled, rag_top_k, rag_similarity_threshold, chunk_size, chunk_overlap.
+ * Null is ignored for barge_in_enabled, speaker_filter, jev_enabled, rag_enabled, rag_top_k, rag_similarity_threshold, chunk_size, chunk_overlap.
  */
 export interface AgentConfigUpdate {
   assistant_name?: string | null;
@@ -104,6 +114,8 @@ export interface AgentConfigUpdate {
 
   barge_in_enabled?: boolean | null;
   speaker_filter?: SpeakerFilter | null;
+  jev_enabled?: boolean | null;
+  quick_line_model?: QuickLineModel | null;
 
   rag_enabled?: boolean | null;
   /** 1..20 */

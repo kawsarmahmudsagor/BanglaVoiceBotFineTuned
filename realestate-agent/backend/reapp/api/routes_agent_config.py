@@ -35,6 +35,7 @@ _TEMPLATE_FIELDS = tuple(PLACEHOLDERS)
 _NOT_NULLABLE = {
     "barge_in_enabled",
     "speaker_filter",
+    "jev_enabled",
     "rag_enabled",
     "rag_top_k",
     "rag_similarity_threshold",
@@ -94,6 +95,8 @@ def _to_out(row: AgentConfig) -> AgentConfigOut:
         tts_sh_voices=row.tts_sh_voices,
         barge_in_enabled=resolved.barge_in_enabled,
         speaker_filter=resolved.speaker_filter,
+        jev_enabled=resolved.jev_enabled,
+        quick_line_model=resolved.quick_line_model,
         updated_at=row.updated_at,
     )
 

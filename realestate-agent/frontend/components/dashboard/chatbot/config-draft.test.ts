@@ -30,6 +30,8 @@ const config: AgentConfig = {
   tts_sh_voices: null,
   barge_in_enabled: true,
   speaker_filter: 'diarization',
+  jev_enabled: false,
+  quick_line_model: null,
   rag_enabled: true,
   rag_top_k: 4,
   rag_similarity_threshold: 0.3,

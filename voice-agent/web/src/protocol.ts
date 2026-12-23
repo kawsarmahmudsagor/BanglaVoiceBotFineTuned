@@ -15,6 +15,8 @@ export interface Defaults { system_prompt: string; temperature: number; top_p: n
   diarization?: boolean; diar_mode?: DiarMode; diar_wait_ms?: number;
   /** Tool calling with the server's mock shop (absent: an older server). */
   tools?: boolean;
+  /** The Jev pipeline: early lookups and written quick lines (absent: an older server). */
+  jev?: boolean;
   /** Reasoning effort of a cloud LLM (used only when ServerConfig.llm_reasoning is true). */
   reasoning?: Reasoning }
 export type Reasoning = "off" | "low" | "medium" | "high";
@@ -41,6 +43,8 @@ export interface ServerConfig { llm_backend: "transformers" | "llamacpp"; audio_
   /** Features this server refuses, with the reason (keys: word_align, barge_in_words). */
   unsupported?: Record<string, string>;
   /** The server loaded a mock shop, so tools can be switched on; seller_prompt: the seller LLM's training prompt. */
+  /** The server can run the Jev pipeline (mock shop and OpenRouter key). */
+  jev_available?: boolean;
   tools_available?: boolean; seller_prompt?: string; seller_rag_template?: string;
   /** The Sellora chat LLM's training prompt and its knowledge-base RAG template (no tools). */
   sellora_prompt?: string; sellora_rag_template?: string;

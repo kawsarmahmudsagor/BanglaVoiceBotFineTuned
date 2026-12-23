@@ -77,6 +77,11 @@ class AgentConfig(TimestampedBase):
     speaker_filter: Mapped[str] = mapped_column(
         String(20), default="diarization", server_default="diarization"
     )
+    # The Jev pipeline: a small model starts sure searches early, and a lightweight OpenRouter
+    # model (NULL = the voice service's default) writes the short line said meanwhile. Off = the
+    # main LLM alone, with fixed "one moment" clips.
+    jev_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    quick_line_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
     # Knowledge base (RAG)
     rag_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

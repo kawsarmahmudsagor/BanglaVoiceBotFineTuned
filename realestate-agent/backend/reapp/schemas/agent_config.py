@@ -5,6 +5,10 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 SpeakerFilterLiteral = Literal["off", "diarization", "isolation"]
+# The voice service knows how to ask each of these (voicebot.jev.small_models.QUICK_MODELS).
+QuickLineModelLiteral = Literal[
+    "google/gemini-3.5-flash-lite", "google/gemini-2.5-flash-lite", "anthropic/claude-haiku-5.5"
+]
 ReasoningEffortLiteral = Literal["none", "minimal", "low", "medium", "high"]
 
 
@@ -61,6 +65,9 @@ class AgentConfigOut(BaseModel):
     tts_sh_voices: str | None
     barge_in_enabled: bool
     speaker_filter: SpeakerFilterLiteral
+    jev_enabled: bool
+    # null = the voice service's default.
+    quick_line_model: QuickLineModelLiteral | None
 
     updated_at: datetime | None
     # Set when the save went through but couldn't be fully checked (voice service down).
@@ -96,6 +103,8 @@ class AgentConfigUpdate(BaseModel):
 
     barge_in_enabled: bool | None = None
     speaker_filter: SpeakerFilterLiteral | None = None
+    jev_enabled: bool | None = None
+    quick_line_model: QuickLineModelLiteral | None = None
 
     rag_enabled: bool | None = None
     rag_top_k: int | None = Field(default=None, ge=1, le=20)

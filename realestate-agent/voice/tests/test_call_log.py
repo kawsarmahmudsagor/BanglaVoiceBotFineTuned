@@ -13,6 +13,8 @@ RECORD = {
     "turn_id": 29, "source": "voice", "interrupted": False, "origin_ts": T0.isoformat(), "ts": T0.isoformat(),
     "transcript": "মিরপুরে ফ্ল্যাট দেখান, আমার নম্বর 01711234567", "reply": "মিরপুরে ৫টি ফ্ল্যাট আছে।", "heard": None,
     "stt_final": "r-stt", "tts_model": "r-tts", "llm_model": "gpt-6-luna", "filler": True,
+    "assist": {"at_ms": 612, "next": "search_apartments", "p": 0.97, "several": 0.1, "decide_ms": 280, "cost": 0.0005,
+               "lines": ["মিরপুরে ফ্ল্যাট দেখছি।"]},
     "marks": {"speech_end": 0, "endpoint": 602, "stt_done": 611, "tts_first_audio": 1884, "play_done": 9000},
     "spans": {"silence_wait_ms": 602, "stt_ms": 9, "perceived_ms": 1900, "total_ms": 9000, "llm_total_ms": 4900},
     "llm_calls": [
@@ -70,14 +72,15 @@ def test_a_call_writes_one_readable_file(tmp_path):
     assert "=== Turn 1 | inbound_chat |" in text and "017******67" in text and "01711234567" not in text
     rows = text.splitlines()
     order = [next(i for i, line in enumerate(rows) if part in line) for part in
-             ("asks for search_apartments", "search_apartments {", "one-moment clip", "writes the reply", "sentence 1")]
+             ("asks for search_apartments", "search_apartments {", "মিরপুরে ফ্ল্যাট দেখছি", "writes the reply", "sentence 1")]
     assert order == sorted(order)
     assert "5,000 in (80% cached) / 30 out, $0.0010" in text and "asked twice" in text and "15000000" in text
-    assert "First sound ...................... 1.90 s (filler)" in text
+    assert "next step search_apartments (0.97)" in text and '"মিরপুরে ফ্ল্যাট দেখছি।"' in text
+    assert "First sound ...................... 1.90 s (quick line)" in text
     assert "Answer ready ..................... 5.33 s" in text
     summary = text.split("=== Call summary")[1]
     assert "the customer hung up" in summary and "search_apartments x1" in summary
-    assert "3 calls, 15,600 in / 121 out, $0.0070" in summary and "Other voices ignored" in summary
+    assert "3 calls, 15,600 in / 121 out, $0.0075" in summary and "Other voices ignored" in summary
 
 
 def test_the_jsonl_holds_the_steps_but_nothing_that_was_said(tmp_path):

@@ -22,7 +22,7 @@ _COLUMNS = [
     "tts_nfe_step", "tts_sh_voices", "rag_enabled", "rag_top_k", "rag_similarity_threshold",
     "embedding_model", "chunk_size", "chunk_overlap", "embedding_migration_status",
     "embedding_migration_target", "embedding_migration_error", "greeting_followup",
-    "barge_in_enabled", "speaker_filter",
+    "barge_in_enabled", "speaker_filter", "jev_enabled", "quick_line_model",
 ]  # fmt: skip
 
 
@@ -392,3 +392,15 @@ def test_call_switches_round_trip_and_ignore_null(api):
     assert api.patch("/api/agent-config", json={"speaker_filter": None}).json()["speaker_filter"] == "off"
     assert api.patch("/api/agent-config", json={"speaker_filter": "both"}).status_code == 422
     assert agent_config_service.resolve(None).speaker_filter == "diarization"
+
+
+def test_the_jev_pipeline_is_off_until_switched_on(api):
+    assert agent_config_service.resolve(None).jev_enabled is False
+    model = "anthropic/claude-haiku-5.5"
+    body = api.patch("/api/agent-config", json={"jev_enabled": True, "quick_line_model": model}).json()
+    assert (body["jev_enabled"], body["quick_line_model"]) == (True, model)
+    assert api.patch("/api/agent-config", json={"jev_enabled": None}).json()["jev_enabled"] is True
+    assert agent_config_service.load().quick_line_model == model
+    assert api.patch("/api/agent-config", json={"quick_line_model": "x/y"}).status_code == 422
+    body = api.patch("/api/agent-config", json={"jev_enabled": False, "quick_line_model": None}).json()
+    assert (body["jev_enabled"], body["quick_line_model"]) == (False, None)

@@ -164,7 +164,15 @@ class VoiceSession:
         # Set after construction by a service that wants them (realestate revoice); None/False keeps the plain behaviour.
         # transcript_hook(text, audio) -> text: corrects a voice transcript before its turn (audio: float32 16 kHz or None).
         self.transcript_hook: Callable[[str, object], str] | None = None
-        # tool_filler(tool names) -> s16le PCM in output_format or None: played while a reply's tools run.
+        # turn_assist(messages, say) -> an object that helps one reply with tools along, made when the reply starts:
+        # plan(done) may name the first tool call before the LLM does, tools(calls) hears what is about to run, stop()
+        # ends it, record() goes into the turn's record. say(text) speaks a short line while the answer is worked out
+        # and returns False when it is too late or the voice cannot (its engine needs speak_aside).
+        self.turn_assist: Callable | None = None
+        # Makes a turn_assist for this session (the Jev pipeline) or None; update_settings {"jev": bool} uses it.
+        self.jev_factory: Callable[[], Callable | None] | None = None
+        # tool_filler(tool names) -> s16le PCM in output_format or None: a ready clip played while a reply's tools run,
+        # when turn_assist is not there to say something better.
         self.tool_filler: Callable[[list[str]], bytes | None] | None = None
         # An utterance whose reply was interrupted before any of it was heard (the caller went on after a pause) is put
         # in front of the next one, so the LLM sees the whole sentence.
@@ -448,7 +456,9 @@ class VoiceSession:
                             "diar_wait_ms": diar_wait, "tts_ref": getattr(self.stream, "tts_ref", None),
                             "nfe_step": getattr(self.stream, "nfe_step", None),
                             "f5_fast": getattr(self.stream, "f5_fast", None), "tools": self.tools_enabled,
+                            "jev": self.turn_assist is not None,
                             "reasoning": getattr(self.backend, "reasoning", "off")},
+               "jev_available": self.jev_factory is not None,
                "tools_available": self.shop is not None, "seller_prompt": SELLER_SYSTEM_PROMPT,
                "seller_rag_template": SELLER_RAG_TEMPLATE,
                "sellora_prompt": SELLORA_SYSTEM_PROMPT, "sellora_rag_template": SELLORA_RAG_TEMPLATE,
@@ -857,6 +867,11 @@ class VoiceSession:
                 bad.append("tools need the mock shop, which this server did not load")
             elif cmd["tools"] and not getattr(self.backend, "supports_tools", False):
                 bad.append("tools need an LLM served by llama-server (tool calls)")
+        if "jev" in cmd:
+            if not isinstance(cmd["jev"], bool):
+                bad.append("jev must be true or false")
+            elif cmd["jev"] and self.jev_factory is None:
+                bad.append("the Jev pipeline needs an OpenRouter key and the mock shop")
         if "reasoning" in cmd:
             if cmd["reasoning"] not in ("off", "low", "medium", "high"):
                 bad.append("reasoning must be off, low, medium or high")
@@ -991,6 +1006,8 @@ class VoiceSession:
             self._set_diar_mode(cmd["diar_mode"])
         if "diarization" in cmd:
             self._set_diarization(cmd["diarization"])
+        if "jev" in cmd and not self._set_jev(cmd["jev"]):
+            self._error("bad_settings", "the Jev pipeline could not be started; see the server log")
         stale = False
         with self._state_lock:
             changes = {k: cmd[k] for k in ("temperature", "top_p", "max_tokens") if k in cmd}
@@ -1501,6 +1518,19 @@ class VoiceSession:
         self._emit({"type": "tool_call", "turn_id": turn_id, **call})
         self._stamp_start(call)   # after the emit: the UI needs no copy
 
+    def _has_line_voice(self) -> bool:
+        return callable(getattr(getattr(self.stream, "engine", None), "speak_aside", None))
+
+    def _line_text(self, text: str) -> str:
+        """A quick line as the TTS gets it: the same rewriting as a reply's own sentences."""
+        text = self._speakable(text)
+        return self.translit.convert(text) if self.translit is not None else text
+
+    def _set_jev(self, on: bool) -> bool:
+        """Switches the Jev pipeline from the next turn on. False: it could not be made (no factory, no API key)."""
+        self.turn_assist = self.jev_factory() if on and self.jev_factory is not None else None
+        return not on or self.turn_assist is not None
+
     def _stamp_start(self, call: dict) -> None:
         """When a step that just ended (a tool or LLM call) started, from the turn's origin, for the log's timeline."""
         done = self.timer.since_origin_ms()
@@ -1942,7 +1972,9 @@ class VoiceSession:
             gen = self._clear_gen
             backend = self.backend
             tool_turn = (ToolTurn(backend, self.shop, self.shop.schemas(), on_call=lambda c: self._on_tool_call(turn_id, c),
-                                  on_tools=lambda names: play_filler(names), on_llm=self._stamp_start)
+                                  on_tools=lambda calls: hear_tools(calls), on_llm=self._stamp_start,
+                                  first_plan=(lambda done: assist[0].plan(done) if assist else done(None))
+                                  if self.turn_assist is not None and instruction is None else None)
                          if self.tools_enabled and getattr(backend, "supports_tools", False) else None)
         rag_settings = self.rag.settings if self.rag is not None else None  # the RAG switch at turn start
         diar_record = self._diar_turn_fields()   # the diarization switch at turn start
@@ -1964,7 +1996,24 @@ class VoiceSession:
         errors: list[BaseException] = []
         consumed: list[bool] = []  # set once TTS starts reading the LLM stream
         browser = self.audio.output_format is not None
-        filled: list[bool] = []   # a filler clip was played in this reply
+        filled: list[bool] = []   # a quick line or a filler clip was played in this reply
+        assist: list = []         # turn_assist's helper, once started
+        assist_at: list = []
+
+        def say_line(text: str) -> bool:
+            """A short line while the answer is worked out; not once the answer has begun."""
+            if not self._has_line_voice() or not browser or parts or stop_event.is_set():
+                return False
+            try:
+                pcm = self.stream.engine.speak_aside(self._line_text(text))
+                if not pcm or parts or stop_event.is_set():
+                    return False
+                filled.append(True)
+                self.audio.play_lead(pcm, on_first_audio)
+                return True
+            except Exception:
+                log.exception("turn %d: the quick line could not be played", turn_id)
+                return False
 
         def play_filler(names: list[str]) -> None:
             """A short ready clip ("one moment") while the reply's tools run, if nothing was said yet."""
@@ -1977,6 +2026,25 @@ class VoiceSession:
                     self.audio.play_lead(pcm, on_first_audio)
             except Exception:
                 log.exception("turn %d: the filler could not be played", turn_id)
+
+        def hear_tools(calls: list[dict]) -> None:
+            if assist:
+                try:
+                    assist[0].tools(calls)
+                except Exception:
+                    log.exception("turn %d: the turn helper failed", turn_id)
+                if self._has_line_voice():
+                    return
+            play_filler([c["name"] for c in calls])
+
+        def start_assist() -> None:
+            if self.turn_assist is None or tool_turn is None or instruction is not None:
+                return
+            try:
+                assist_at.append(self.timer.since_origin_ms())
+                assist.append(self.turn_assist(messages, say_line))
+            except Exception:
+                log.exception("turn %d: the turn helper could not start", turn_id)
 
         def generate():
             source = (tool_turn.stream(messages, params, stop_event) if tool_turn is not None
@@ -2062,6 +2130,7 @@ class VoiceSession:
             self._set_status("thinking")
             if rag_on:
                 messages = self._retrieve(text, turn_id, rag_fields) or messages
+            start_assist()
             self.stream.feed(tokens())
             audio_seconds = self.audio.play(self.stream, on_first_audio, on_sentence, on_words)
             take_crash = getattr(getattr(self.stream, "engine", None), "take_crash", None)
@@ -2123,12 +2192,16 @@ class VoiceSession:
                 tool_fields.update(tool_calls=tool_turn.calls, tool_ms=sum(c["ms"] for c in tool_turn.calls),
                                    llm_calls=tool_turn.llm_calls,
                                    filler=bool(filled))
+                if assist:
+                    tool_fields["assist"] = {"at_ms": assist_at[0], **assist[0].record()}
             self._finish_metrics(turn_id, source, interrupted, params, reply, text, rag_fields, interrupt_fields,
                                  diar_record, (stt_wall, turn_wall), tool_fields=tool_fields)
         except Exception as e:
             log.exception("turn %d failed", turn_id)
             self._error("llm_error", str(e))
         finally:
+            if assist:
+                assist[0].stop()
             self._disarm()
             # Every exit path: the TTS sentence timings of a turn that wrote no record (LLM error, TTS failure)
             # must not reach the next turn's record. audio.play has returned on all paths that reach here.

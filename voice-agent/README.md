@@ -128,6 +128,11 @@ spoken. The calls and results stay in the chat history, as in training, and each
   shop JSON.
 - Each browser session gets a fresh copy of the shop; orders placed in a call are kept in memory only.
 - Test script: `mock_conversation_tools.txt`.
+- **Jev pipeline** (switch under tool calling, off by default; `JEV_ENABLED=true` starts with it on): `server/voicebot/jev`.
+  Jev, a small decision model on OpenRouter, reads each message next to the LLM; a lookup it is sure of starts before the
+  LLM asks for it, and Gemini 3.5 Flash Lite writes one short line ("শাড়ির কালেকশন দেখছি।") heard meanwhile. The line may not
+  state a result, price or promise; code drops one that does. Needs tool calling, an OpenRouter key and, for the
+  line, a TTS that runs in a worker. Off, replies are the LLM alone, as before.
 
 ## Tests (no GPU, network or models)
 

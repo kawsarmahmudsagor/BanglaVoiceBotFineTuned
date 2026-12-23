@@ -107,6 +107,9 @@ class ResolvedAgentConfig:
     # The caller may interrupt the agent; how other voices are told from the customer (off, diarization, isolation).
     barge_in_enabled: bool = True
     speaker_filter: str = "diarization"
+    # The Jev pipeline and the lightweight model it uses; None = the voice service's.
+    jev_enabled: bool = False
+    quick_line_model: str | None = None
 
 
 def resolve(row: AgentConfig | None, settings: Settings | None = None) -> ResolvedAgentConfig:
@@ -156,6 +159,8 @@ def resolve(row: AgentConfig | None, settings: Settings | None = None) -> Resolv
         tts_sh_voices=row.tts_sh_voices,
         barge_in_enabled=row.barge_in_enabled is not False,
         speaker_filter=row.speaker_filter or "diarization",
+        jev_enabled=bool(row.jev_enabled),
+        quick_line_model=row.quick_line_model,
     )
 
 

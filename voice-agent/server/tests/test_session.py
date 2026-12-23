@@ -1639,7 +1639,7 @@ def test_a_greeting_cleared_midway_keeps_nothing(session, stream, events, conv, 
     assert [m["role"] for m in conv.messages("x")] == ["system", "user"]
 
 
-# ---------- service hooks (realestate revoice): transcript_hook, tool_filler, join_unanswered ----------
+# ---------- service hooks (realestate revoice): transcript_hook, turn_assist, join_unanswered ----------
 
 @pytest.mark.texts(["phone 123"])
 def test_transcript_hook_corrects_the_voice_turn(session_with_texts, backend, events):
@@ -1654,24 +1654,71 @@ def test_a_failing_transcript_hook_keeps_the_text(session_with_texts, backend):
     session_with_texts.handle({"type": "start_listening"}); wait_for(lambda: backend.calls)
     assert backend.calls[0][0][-1]["content"] == "hello there"
 
-def test_filler_plays_once_while_tools_run_and_stays_out_of_the_reply(make, conv, audio, events, sink):
-    from voicebot.shop.mock_shop import MockShop
+class Helper:
+    """A turn_assist helper: says its line at once, or when the reply's tools are about to run."""
+    def __init__(self, say, at_once): self.say, self.at_once, self.log = say, at_once, []
+    def start(self):
+        if self.at_once: self.log.append(self.say("দেখছি।"))
+        return self
+    def plan(self, done): done(None)
+    def tools(self, calls):
+        self.log.append([c["name"] for c in calls])
+        if not self.at_once: self.log.append(self.say("অফার দেখছি।"))
+    def stop(self): self.log.append("stop")
+    def record(self): return {"next": "search_offers"}
+
+def _helped(make, audio, steps, at_once=False):
+    s = make(shop=MockShop.load(), tools_enabled=True); leads, helpers = [], []
+    audio.play_lead = lambda pcm, on_first: leads.append(pcm)
+    s.stream.engine = NS(speak_aside=lambda text: text.encode())
+    s.turn_assist = lambda messages, say: helpers.append(Helper(say, at_once)) or helpers[-1].start()
+    s.backend = ToolBackend(steps)
+    return s, leads, helpers
+
+def test_a_quick_line_is_heard_but_stays_out_of_the_reply(make, conv, audio, sink):
+    s, leads, helpers = _helped(make, audio, [[OFFERS], ["অফার আছে।"]], at_once=True)
+    s.handle({"type": "send_text", "text": "অফার?"}); wait_for(lambda: sink and helpers[0].log[-1:] == ["stop"])
+    assert leads == ["দেখছি।".encode()] and conv.turns[-1][1] == "অফার আছে।"
+    assert helpers[0].log == [True, ["get_offers"], "stop"]
+    assert sink[0]["filler"] is True and sink[0]["assist"]["next"] == "search_offers" and "at_ms" in sink[0]["assist"]
+
+def test_no_quick_line_after_the_reply_has_begun(make, audio, sink):
+    s, leads, helpers = _helped(make, audio, [["দেখছি। ", OFFERS], ["আছে।"]])
+    s.handle({"type": "send_text", "text": "অফার?"}); wait_for(lambda: sink)
+    assert leads == [] and sink[0]["filler"] is False and helpers[0].log[:2] == [["get_offers"], False]
+
+def test_without_the_jev_pipeline_the_fixed_clip_plays_once(make, conv, audio, sink):
     s = make(shop=MockShop.load(), tools_enabled=True); leads = []
     audio.play_lead = lambda pcm, on_first: leads.append(pcm)
     s.tool_filler = lambda names: b"pcm" if names == ["get_offers"] else None
-    offers = {"id": "c1", "name": "get_offers", "arguments": "{}"}
-    s.backend = ToolBackend([[offers], [dict(offers, id="c2")], ["অফার আছে।"]])
+    s.backend = ToolBackend([[OFFERS], [dict(OFFERS, id="c2")], ["অফার আছে।"]])
     s.handle({"type": "send_text", "text": "অফার?"}); wait_for(lambda: sink)
-    assert leads == [b"pcm"] and conv.turns[-1][1] == "অফার আছে।" and sink[0]["filler"] is True
+    assert leads == [b"pcm"] and conv.turns[-1][1] == "অফার আছে।"
+    assert sink[0]["filler"] is True and "assist" not in sink[0]
 
-def test_no_filler_after_the_reply_has_begun(make, audio, sink):
-    from voicebot.shop.mock_shop import MockShop
-    s = make(shop=MockShop.load(), tools_enabled=True); leads = []
-    audio.play_lead = lambda pcm, on_first: leads.append(pcm)
-    s.tool_filler = lambda names: b"pcm"
-    s.backend = ToolBackend([["দেখছি। ", {"id": "c1", "name": "get_offers", "arguments": "{}"}], ["আছে।"]])
+def test_a_voice_without_quick_lines_keeps_the_fixed_clip(make, audio, sink):
+    s, leads, helpers = _helped(make, audio, [[OFFERS], ["আছে।"]])
+    s.stream.engine = object(); s.tool_filler = lambda names: b"pcm"
     s.handle({"type": "send_text", "text": "অফার?"}); wait_for(lambda: sink)
-    assert leads == [] and sink[0]["filler"] is False
+    assert leads == [b"pcm"] and helpers[0].log[:2] == [["get_offers"], False]
+
+def test_the_jev_pipeline_is_a_setting_off_by_default(make, events):
+    s = make(shop=MockShop.load(), tools_enabled=True)
+    assert s.config()["defaults"]["jev"] is False and s.config()["jev_available"] is False
+    s.handle({"type": "update_settings", "jev": True})
+    assert events[-1]["code"] == "bad_settings" and s.turn_assist is None
+    helper = lambda messages, say: None
+    s.jev_factory = lambda: helper
+    s.handle({"type": "update_settings", "jev": True})
+    assert s.turn_assist is helper and s.config()["defaults"]["jev"] is True
+    s.handle({"type": "update_settings", "jev": False})
+    assert s.turn_assist is None
+
+def test_a_helper_that_cannot_start_leaves_the_reply_alone(make, conv, audio, sink):
+    s, leads, _ = _helped(make, audio, [["জি।"]])
+    s.turn_assist = lambda messages, say: 1 / 0
+    s.handle({"type": "send_text", "text": "হাই"}); wait_for(lambda: sink)
+    assert conv.turns[-1][1] == "জি।" and "assist" not in sink[0]
 
 def test_an_utterance_interrupted_before_any_reply_joins_the_next_one(gated_session, backend, conv, events):
     s = gated_session; s.join_unanswered = True

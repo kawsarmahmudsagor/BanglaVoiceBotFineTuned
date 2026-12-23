@@ -31,6 +31,7 @@ from revoice.app import CLOSE_INTERNAL_ERROR, CLOSE_SERVICE_ENDED, CloseCall
 from revoice.auth import Ticket
 from revoice.call_log import CallLog
 from revoice.diarize import switch_on
+from revoice.jev_profile import Assistant
 from revoice.persist import (CallTranscript, MetricsDispatcher, TurnPersister, WriteBuffer, mark_answered,
                              mark_completed)
 from revoice.phone_reader import PhoneReader
@@ -126,13 +127,14 @@ class CallController:
     def __init__(self, slot: Slot, ticket: Ticket, emit: Callable[[object], None], *,
                  metrics: MetricsDispatcher | None = None, end_call_wait_s: float = END_CALL_WAIT_S,
                  phone_reader: PhoneReader | None = None, call_log: CallLog | None = None,
-                 conversations_dir: Path | None = None) -> None:
+                 conversations_dir: Path | None = None, assistant: Assistant | None = None) -> None:
         self.slot = slot
         self.ticket = ticket
         self._emit = emit
         self._metrics = metrics
         self._end_call_wait_s = end_call_wait_s
         self._phone_reader = phone_reader
+        self._assistant = assistant   # gives the call its Jev pipeline while that is switched on
         self._conversations_dir = conversations_dir   # readable copies of the transcripts; None: only the database
         self._log = call_log or CallLog(Path("logs"))   # writes nothing until its start()
         self._asked_phone = False                  # the agent's last reply asked for the caller's number
@@ -224,6 +226,8 @@ class CallController:
         switch_on(session)   # a no-op unless an error in an earlier call stopped it
         session.reply_filter_factory = lambda: ListingFocusFilter(userdata, tools)
         session.transcript_hook = self._fix_transcript
+        session.turn_assist = (self._assistant.for_call([spec.schema for spec in specs])
+                               if self._assistant is not None else None)
         # Re-attached so the controller sees the session's events (assistant_done, the tools' end_call) on their way
         # to the browser; this also binds the tools' emit to the session's.
         session.attach(self._on_event, self._emit)
@@ -248,6 +252,8 @@ class CallController:
                 "AI model": getattr(backend, "model_label", None),
                 "Reasoning": getattr(backend, "reasoning", None) if getattr(backend, "cloud", False) else None,
                 "Text-to-speech": models.get("tts"), "Voice": Path(ref).stem if ref else None,
+                "Jev pipeline": (f"on, quick lines by {assist.model}"
+                                 if (assist := getattr(session, "turn_assist", None)) is not None else "off"),
                 "Interruptions": {"onset": "on"}.get(mode := getattr(session, "barge_in_mode", None), mode),
                 "Other voices": self._speaker_filter(),
                 "Tools": ", ".join(spec.name for spec in specs), "Call slot": self.slot.id}
@@ -520,7 +526,7 @@ class CallController:
             self._metrics.clear()
         session.set_tools(self._previous_tools)
         session.reply_filter_factory = self._previous_filter
-        session.transcript_hook = None
+        session.transcript_hook = session.turn_assist = None
         self._asked_phone = False
         self._set_endpoint()   # back to the recorder's own turn-end silence
         session.set_system_prompt(self._previous_prompt)   # an idle slot keeps no caller's prompt

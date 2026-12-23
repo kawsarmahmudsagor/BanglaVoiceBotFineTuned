@@ -275,6 +275,15 @@ describe("SettingsPanel tool calling", () => {
 });
 
 
+describe("SettingsPanel Jev pipeline", () => {
+  it("is a switch, off unless the server says on, and disabled when the server cannot run it", () => {
+    expect(render({ jev_available: true }, { jev: true })).toMatch(/<input id="jev" type="checkbox" checked=""/);
+    expect(render({ jev_available: true }, { jev: false })).toMatch(/<input id="jev" type="checkbox"\/>/);
+    expect(render({ jev_available: false }, { jev: false })).toMatch(/<input id="jev" type="checkbox" disabled=""/);
+    expect(render({}, {})).not.toContain("Jev pipeline");
+  });
+});
+
 describe("SettingsPanel LLM reasoning", () => {
   const isReasoning = (p: Record<string, unknown>) => p.id === "llm-reasoning";
   it("shows the reasoning choice only for an LLM that takes it, and sends reasoning", () => {

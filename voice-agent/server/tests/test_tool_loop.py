@@ -96,7 +96,7 @@ def test_on_tools_names_each_round_before_it_runs():
     class Shop:
         def call(self, name, args): order.append(("run", name)); return {"result": "ok"}
     b = ScriptedBackend([[call("a", {}), call("b", {}, id="c2")], ["শেষ।"]])
-    t = ToolTurn(b, Shop(), [{}], on_tools=lambda names: order.append(("about", names)))
+    t = ToolTurn(b, Shop(), [{}], on_tools=lambda calls: order.append(("about", [c["name"] for c in calls])))
     assert list(t.stream([], P, threading.Event())) == ["শেষ।"]
     assert order == [("about", ["a", "b"]), ("run", "a"), ("run", "b")]
 
@@ -122,3 +122,56 @@ def test_every_llm_request_is_noted_with_what_the_backend_reported():
     list(t.stream([], P, threading.Event()))
     assert seen == t.llm_calls and [c["tools"] for c in seen] == [["get_offers"], []]
     assert seen[0]["first_text_ms"] is None and isinstance(seen[1]["first_text_ms"], int) and seen[1]["cost"] == 0.1
+
+
+class SlowBackend(ScriptedBackend):
+    """Answers its first request only when gate is set, or when the request is dropped."""
+    def __init__(self, steps):
+        super().__init__(steps); self.asked = []; self.gate, self.dropped = threading.Event(), threading.Event()
+    def stream(self, messages, params, stop_event, **kw):
+        if not self.asked:                  # a list: the first round runs on a copy of the backend
+            self.asked.append(True)
+            while not self.gate.wait(0.01):
+                if stop_event.is_set():
+                    self.dropped.set(); return
+        yield from super().stream(messages, params, stop_event, **kw)
+
+
+def test_a_call_planned_first_replaces_the_first_request():
+    b = SlowBackend([["শাড়ি আছে।"]]); about = []
+    planned = call("search_products", {"query": "শাড়ি"}, id=None)
+    t = ToolTurn(b, MockShop.load(), [{}], on_tools=about.append, first_plan=lambda done: done(planned))
+    assert list(t.stream([], P, threading.Event())) == ["শাড়ি আছে।"]
+    assert b.dropped.wait(2) and len(t.llm_calls) == 1       # the dropped request is not in the log
+    assert t.calls[0]["planned"] is True and about == [[{"name": "search_products", "arguments": planned["arguments"]}]]
+    assert t.steps[1]["tool_call_id"] == t.steps[0]["tool_calls"][0]["id"]
+
+
+def test_without_a_plan_the_llm_chooses():
+    b = ScriptedBackend([[call("get_offers", {})], ["আছে।"]])
+    t = ToolTurn(b, MockShop.load(), [{}], first_plan=lambda done: done(None))
+    assert list(t.stream([], P, threading.Event())) == ["আছে।"]
+    assert t.calls[0]["name"] == "get_offers" and "planned" not in t.calls[0] and len(t.llm_calls) == 2
+
+
+def test_a_plan_after_the_llm_has_answered_is_ignored():
+    late = []
+    b = ScriptedBackend([["জি।"]]); t = ToolTurn(b, MockShop.load(), [{}], first_plan=late.append)
+    out = t.stream([], P, threading.Event())
+    assert next(out) == "জি।"
+    late[0](call("get_offers", {}))
+    assert list(out) == [] and t.calls == []
+
+
+def test_a_failing_first_request_still_raises():
+    class Broken(ScriptedBackend):
+        def stream(self, *a, **kw):
+            raise RuntimeError("down")
+            yield
+    t = ToolTurn(Broken([]), MockShop.load(), [{}], first_plan=lambda done: None)
+    try:
+        list(t.stream([], P, threading.Event()))
+    except RuntimeError as exc:
+        assert str(exc) == "down"
+    else:
+        raise AssertionError("not raised")

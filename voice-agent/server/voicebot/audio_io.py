@@ -205,11 +205,14 @@ class BrowserAudio:
         return sent / bytes_per_s
 
     def play_lead(self, pcm: bytes, on_first_audio: Callable[[], None]) -> float:
-        """Ready audio sent while play() still waits for the reply's first audio (a filler during a tool call). The
-        reply's sentence times and length then count from the lead's start."""
+        """Ready audio sent while play() still waits for the reply's first audio (a quick line). The reply's sentence
+        times and length then count from the first lead's start."""
         started = time.monotonic()
         seconds = self.play_pcm(pcm, on_first_audio)
         if seconds:
+            before = self._lead
+            if before is not None:   # a second one starts when the first has played
+                started, seconds = before[0], max(before[1], started - before[0]) + seconds
             self._lead = started, seconds
         return seconds
 

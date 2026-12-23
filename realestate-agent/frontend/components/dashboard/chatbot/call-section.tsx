@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { SpeakerFilter } from '@/lib/api-client';
+import type { QuickLineModel, SpeakerFilter } from '@/lib/api-client';
 import type { ConfigDraftApi } from './use-config-draft';
 
 const SPEAKER_FILTERS: { value: SpeakerFilter; label: string; hint: string }[] = [
@@ -23,6 +23,13 @@ const SPEAKER_FILTERS: { value: SpeakerFilter; label: string; hint: string }[] =
     label: 'Speaker isolation (nearest voice)',
     hint: 'Goes by loudness: the customer is the voice closest to the mic, and much quieter voices or a TV are left out. Best in a noisy room; it can’t tell apart two people who are equally loud.',
   },
+];
+
+/** The first one is the service default (saved as ''). */
+const QUICK_LINE_MODELS: { value: QuickLineModel; label: string }[] = [
+  { value: 'google/gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (fastest, recommended)' },
+  { value: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite (cheapest)' },
+  { value: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5 (slower)' },
 ];
 
 /** How the agent behaves while someone is talking on a call. */
@@ -68,6 +75,39 @@ export function CallSection({ form }: { form: ConfigDraftApi }) {
             </p>
           )}
         </div>
+        <SwitchRow
+          label="Jev pipeline (faster lookups, written quick replies)"
+          description="On: a small model (Jev) starts clear searches early, and a lightweight model writes a short line that fits what the customer said. Uses OpenRouter for each message. Off: the main model alone, with a fixed “one moment” phrase."
+          checked={draft.jev_enabled}
+          onCheckedChange={(checked) => set('jev_enabled', checked)}
+        />
+        {draft.jev_enabled && (
+          <div className="grid gap-2 py-3">
+            <FormField
+              id="quick_line_model"
+              label="Quick reply model"
+              hint="Writes the quick replies and prepares search details."
+            >
+              {(control) => (
+                <Select
+                  value={draft.quick_line_model || QUICK_LINE_MODELS[0].value}
+                  onValueChange={(value) => set('quick_line_model', value as QuickLineModel)}
+                >
+                  <SelectTrigger {...control} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {QUICK_LINE_MODELS.map((m) => (
+                      <SelectItem key={m.value} value={m.value}>
+                        {m.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </FormField>
+          </div>
+        )}
       </div>
     </SectionCard>
   );

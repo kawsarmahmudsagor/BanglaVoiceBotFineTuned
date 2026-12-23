@@ -80,6 +80,28 @@ def test_synthesize_sends_normalized_text():
     assert sent == bn_normalize("৳৫০০ দিন", mode="tts").strip() and sent != "৳৫০০ দিন"
     assert eng.queue.get_nowait() == PCM
 
+def test_a_quick_line_is_synthesized_beside_the_reply():
+    client = loaded(); eng = BanglaWorkerEngine(client)
+    assert eng.speak_aside("৳৫০০ দেখছি।") == PCM and eng.queue.empty() and eng.timings_log == []
+    assert client.reqs[0]["text"] == bn_normalize("৳৫০০ দেখছি।", mode="tts").strip()
+    assert eng.speak_aside("  ") == b""
+    client.script = lambda c, req: iter([("A", PCM), ("J", {"ev": "error", "message": "x"})])
+    assert eng.speak_aside("দেখছি।") == b""
+    client.die()
+    assert eng.speak_aside("দেখছি।") == b"" and len(client.reqs) == 2
+
+def test_a_quick_line_waits_for_the_sentence_being_spoken():
+    order, gate = [], threading.Event()
+    def script(client, req):
+        order.append(("start", req["text"])); gate.wait(2); order.append(("end", req["text"]))
+        yield ("A", PCM); yield DONE
+    eng = BanglaWorkerEngine(loaded(script=script))
+    jobs = [threading.Thread(target=f, args=(t,)) for f, t in ((eng.synthesize, "এক।"), (eng.speak_aside, "দুই।"))]
+    jobs[0].start(); time.sleep(0.05); jobs[1].start(); time.sleep(0.05)
+    assert len(order) == 1
+    gate.set(); [j.join(3) for j in jobs]
+    assert [kind for kind, _ in order] == ["start", "end", "start", "end"]
+
 def test_blank_after_normalize_is_skipped():
     client = loaded(); eng = BanglaWorkerEngine(client)
     assert eng.synthesize("  \n ") is True and client.reqs == [] and eng.timings_log == []
