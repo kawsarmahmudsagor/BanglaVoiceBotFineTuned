@@ -34,6 +34,8 @@ _HELD_TAIL = re.compile(r"[A-Za-z]+-?$")
 BANGLA = re.compile(r"^[ঀ-৿‌‍ ]+$")
 #: Independent vowels that begin a Bangla suffix, and their vowel signs: "Course-এ" -> "কোর্সে".
 _VOWEL_SIGN = {"এ": "ে", "ই": "ি", "আ": "া", "ও": "ো", "উ": "ু"}
+#: The endings -এ and -এর, not a word such as একটি.
+_E_ENDING = re.compile(r"এর?(?![ঀ-৿])")
 _CONSONANT = re.compile(r"[ক-হড়-য়]$")
 
 LETTERS = {
@@ -78,7 +80,7 @@ _DIGRAPHS = [("tch", "চ"), ("sch", "স্ক"), ("tion", "শন"), ("sion", 
              ("ph", "ফ"), ("gh", "গ"), ("ck", "ক"), ("kh", "খ"), ("bh", "ভ"), ("dh", "ধ"), ("qu", "কোয়")]
 _CONS = {"b": "ব", "c": "ক", "d": "ড", "f": "ফ", "g": "গ", "h": "হ", "j": "জ", "k": "ক", "l": "ল", "m": "ম",
          "n": "ন", "p": "প", "q": "ক", "r": "র", "s": "স", "t": "ট", "v": "ভ", "x": "ক্স", "z": "জ"}
-_VOWELS = [("ee", "ি"), ("ea", "ি"), ("oo", "ু"), ("ai", "েই"), ("ay", "েই"), ("ou", "াউ"), ("ow", "াউ"),
+_VOWELS = [("ee", "ি"), ("ea", "ি"), ("oo", "ু"), ("oa", "ো"), ("ai", "েই"), ("ay", "েই"), ("ou", "াউ"), ("ow", "াউ"),
            ("oi", "য়"), ("a", "া"), ("e", "ে"), ("i", "ি"), ("o", "ো"), ("u", "া")]
 _INDEPENDENT = {"া": "আ", "ে": "এ", "ি": "ই", "ো": "ও", "ু": "উ", "েই": "এই", "াউ": "আউ", "য়": "অয়"}
 
@@ -232,8 +234,8 @@ class Transliterator:
                 if suffix in _VOWEL_SIGN and _CONSONANT.search(bn):
                     bn += _VOWEL_SIGN[suffix]          # "Course-এ" -> "কোর্সে", "bike-এর" -> "বাইকের"
                     pos += 1
-                elif suffix == "এ" and (pos + 1 == len(text) or not 0x0980 <= ord(text[pos + 1]) <= 0x09FF):
-                    bn += "য়ে"                          # after a vowel: "Agargaon-এ" -> "আগারগাঁওয়ে"
+                elif suffix == "এ" and _E_ENDING.match(text, pos):
+                    bn += "য়ে"                          # after a vowel: "Agargaon-এ" -> "আগারগাঁওয়ে", "Avenue-এর" -> "এভিনিউয়ের"
                     pos += 1
             if text.startswith(".", pos) and (pos + 1 == len(text) or text[pos + 1].isspace()):
                 bn += "।"                              # the TTS was trained on "।" sentence ends
