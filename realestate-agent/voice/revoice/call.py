@@ -125,13 +125,15 @@ class CallController:
 
     def __init__(self, slot: Slot, ticket: Ticket, emit: Callable[[object], None], *,
                  metrics: MetricsDispatcher | None = None, end_call_wait_s: float = END_CALL_WAIT_S,
-                 phone_reader: PhoneReader | None = None, call_log: CallLog | None = None) -> None:
+                 phone_reader: PhoneReader | None = None, call_log: CallLog | None = None,
+                 conversations_dir: Path | None = None) -> None:
         self.slot = slot
         self.ticket = ticket
         self._emit = emit
         self._metrics = metrics
         self._end_call_wait_s = end_call_wait_s
         self._phone_reader = phone_reader
+        self._conversations_dir = conversations_dir   # readable copies of the transcripts; None: only the database
         self._log = call_log or CallLog(Path("logs"))   # writes nothing until its start()
         self._asked_phone = False                  # the agent's last reply asked for the caller's number
         self._endpoint_s: float | None = None      # the recorder's own turn-end silence, while PHONE_SILENCE_S is set
@@ -191,7 +193,7 @@ class CallController:
             if self._state == "ended":
                 return   # ended while resolving: nothing was written
             self.userdata = userdata
-        transcript = CallTranscript(userdata, self._buffer)
+        transcript = CallTranscript(userdata, self._buffer, self._conversations_dir)
         transcript.open()
         if userdata.call_schedule_id is not None:
             schedule_id = userdata.call_schedule_id

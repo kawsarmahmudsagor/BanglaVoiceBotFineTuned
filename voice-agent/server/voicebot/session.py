@@ -812,6 +812,7 @@ class VoiceSession:
                 self.conversation.set_greeting(stored)
         if current:
             self._emit({"type": "assistant_done", "text": text, "interrupted": interrupted, "heard": heard})
+            self._write_event({"event": "greeting", "text": stored, "interrupted": interrupted})
 
     def _playback_started(self, cmd: dict) -> None:
         with self._state_lock:

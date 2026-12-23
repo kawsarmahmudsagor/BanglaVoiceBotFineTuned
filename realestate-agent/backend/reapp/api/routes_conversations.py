@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Literal
 
@@ -5,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from reapp.api.deps import get_current_admin, get_db
+from reapp.config import get_settings
 from reapp.models.conversation import ConversationStatus
 from reapp.repositories import client_repo, conversation_repo
 from reapp.schemas.conversation import (
@@ -16,6 +18,8 @@ from reapp.schemas.conversation import (
     ConversationOut,
     ConversationPage,
 )
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/conversations",
@@ -81,10 +85,22 @@ def get_conversation(conversation_id: uuid.UUID, db: Session = Depends(get_db)) 
     )
 
 
+def _delete_copies(ids: list[uuid.UUID]) -> None:
+    """The readable copies in logs/conversations/ go with the conversations."""
+    folder = get_settings().conversations_path
+    for conversation_id in ids:
+        for path in folder.glob(f"*_{conversation_id}.txt"):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("the local copy %s could not be deleted: %s", path.name, exc)
+
+
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_conversation(conversation_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
     if not conversation_repo.delete_many(db, [conversation_id]):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found")
+    _delete_copies([conversation_id])
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -92,4 +108,7 @@ def delete_conversation(conversation_id: uuid.UUID, db: Session = Depends(get_db
 def bulk_delete_conversations(
     payload: BulkDeleteRequest, db: Session = Depends(get_db)
 ) -> BulkDeleteResult:
-    return BulkDeleteResult(deleted=conversation_repo.delete_many(db, list(set(payload.ids))))
+    ids = list(set(payload.ids))
+    deleted = conversation_repo.delete_many(db, ids)
+    _delete_copies(ids)
+    return BulkDeleteResult(deleted=deleted)

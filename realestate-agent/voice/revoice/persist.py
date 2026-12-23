@@ -10,6 +10,7 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
 
 from reapp.agent.transcript import TOOL_OUTPUT_MAX_CHARS, create_conversation
@@ -18,6 +19,7 @@ from reapp.db.session import SessionLocal
 from reapp.models.call_schedule import CallStatus
 from reapp.models.conversation import MessageRole
 from reapp.repositories import call_schedule_repo, conversation_repo
+from voicebot.conversation_files import ConversationFile, tool_line
 
 log = logging.getLogger(__name__)
 
@@ -84,11 +86,14 @@ def _db_call(fn: Callable, *args, **kwargs):
 
 class CallTranscript:
     """The call's conversations row and its messages, written in order (seq) on one writer thread so the voice loop
-    never waits for the database. Same add()/finish() as reapp's TranscriptRecorder, with failed writes buffered."""
+    never waits for the database. Same add()/finish() as reapp's TranscriptRecorder, with failed writes buffered.
+    folder: also keep a readable copy of the conversation there (voicebot.conversation_files), database or not."""
 
-    def __init__(self, userdata: SessionUserdata, buffer: WriteBuffer) -> None:
+    def __init__(self, userdata: SessionUserdata, buffer: WriteBuffer, folder: Path | None = None) -> None:
         self._userdata = userdata
         self._buffer = buffer
+        self._folder = folder
+        self._file: ConversationFile | None = None
         self._seq = 0
         self._closed = False
         self._lock = threading.Lock()
@@ -131,6 +136,20 @@ class CallTranscript:
             self._create()   # the row may not exist yet if the database was down at open()
             _db_call(conversation_repo.add_message, self.conversation_id, **row)
         self._buffer.run(f"storing transcript item {row['seq']}", insert)
+        if self._folder is not None:
+            try:
+                self._copy(row)
+            except Exception:
+                log.exception("saving the conversation's local copy failed")
+
+    def _copy(self, row: dict) -> None:
+        if self._file is None:
+            # The dashboard finds the copy by the conversation's id; without a database there is none to share.
+            self._file = ConversationFile(self._folder, self._userdata.channel.value,
+                                          str(self.conversation_id or uuid.uuid4()))
+        tool = row["role"] == MessageRole.tool.value
+        self._file.add(row["role"], tool_line(row["tool_name"], row["tool_args"]) if tool else row["text"],
+                       row["created_at"])
 
     def finish(self) -> None:
         """Waits for the queued messages, then marks the conversation ended and links the lead found in the call.

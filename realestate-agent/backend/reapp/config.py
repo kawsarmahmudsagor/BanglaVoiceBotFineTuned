@@ -82,6 +82,11 @@ class Settings(BaseSettings):
         return _BACKEND_ROOT.parent / (self.voice_logs_dir or "logs")
 
     @property
+    def conversations_path(self) -> Path:
+        """Readable copies of the conversations, written by the voice service."""
+        return self.logs_path / "conversations"
+
+    @property
     def upload_path(self) -> Path:
         return Path(self.upload_dir) if self.upload_dir else _BACKEND_ROOT / "storage" / "uploads"
 

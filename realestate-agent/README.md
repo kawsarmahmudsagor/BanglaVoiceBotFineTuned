@@ -171,17 +171,18 @@ containerised (it needs the GPU and the voice-agent code).
 
 ## Logs
 
-Everything is saved under `logs/` (`VOICE_LOGS_DIR`), nothing is shown in the dashboard:
+Everything is saved under `logs/` (`VOICE_LOGS_DIR`), the dashboard shows only the conversations, from the database:
 
 | File | Holds |
 |---|---|
 | `logs/turns/<channel>_<date>_<time>_<conversation id>.log` | One readable file per call: every step of every reply with its timing, tokens and USD cost, running averages, a call summary. The file opens with how to read it. |
+| `logs/conversations/<channel>_<date>_<time>_<conversation id>.txt` | One plain transcript per conversation, the same as on the dashboard's Conversations page. Not masked, never cleaned up; deleting the conversation in the dashboard deletes it. `python -m revoice.export_conversations` adds missing ones from the database. |
 | `logs/latency-<YYYY-MM-DD>.jsonl` | The same steps for scripts, one JSON object each, by UTC date; nothing that was said |
 | `logs/services/{voice,backend,scheduler}.log` | What each service prints (the last 5 files of 10 MB) |
 | `logs/slot-<n>/` | Raw debugging data per call slot: full turn records, the prompt, recordings of what the customer said |
 
-Phone numbers and emails are masked in the first three; names in free text can remain. **`logs/slot-<n>/` is not masked and
-is never cleaned up.** `VOICE_LOG_CUSTOMER_TEXT=off` leaves what was said out of the call logs and stops the raw data.
+Phone numbers and emails are masked in the call logs, the JSONL and the service logs; names in free text can remain. **`logs/slot-<n>/` is not masked and
+is never cleaned up.** `VOICE_LOG_CUSTOMER_TEXT=off` leaves what was said out of the call logs and stops the transcripts and the raw data.
 Call logs and JSONL files older than `VOICE_LOG_RETENTION_DAYS` (14) are removed at startup and once a day.
 
 ## Verification checklist

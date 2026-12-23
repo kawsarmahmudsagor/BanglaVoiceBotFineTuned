@@ -97,8 +97,8 @@ def build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None = 
     recorder, TTS stream and streaming transcriber; turns.jsonl, turns.log, turns/ and audio/ under logs_dir.
     overrides: Settings fields for this slot (stt_final, tts_model, tts_ref, llm_model, ...). shop: the ToolExecutor
     (None: no tools). rag=False: no RagService (no bge-m3). metrics_sink: also gets every turn record, after the
-    slot's own logs; its exceptions are logged. turn_files=False: no turns/ and latency-<date>.jsonl (the caller writes
-    its own); raw_logs=False: no turns.jsonl, turns.log and audio/ either. session.close() closes only the slot's own parts."""
+    slot's own logs; its exceptions are logged. turn_files=False: no turns/, conversations/ and latency-<date>.jsonl (the
+    caller writes its own); raw_logs=False: no turns.jsonl, turns.log and audio/ either. session.close() closes only the slot's own parts."""
     return _build_slot(shared, logs_dir=Path(logs_dir), overrides=overrides, shop=shop, tts_text_hook=tts_text_hook,
                        rag=rag, metrics_sink=metrics_sink, turn_files=turn_files, raw_logs=raw_logs,
                        server_factory=partial(ExternalServer, shared=shared.llm_entry), owns_shared=False)
@@ -138,6 +138,7 @@ def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, 
     from voicebot.stt import make_recorder, timing_callbacks
     from voicebot.timing import TurnTimer, append_jsonl, append_turn_text
     from voicebot.tts import list_voices, make_tts, output_format, warm_up
+    from voicebot.conversation_files import ConversationLog
     from voicebot.turn_files import TurnFileLog
     from voicebot.web import (FALLBACK, _build_diarizer_factory, _build_rag, _build_word_aligner, _conversation,
                               _safe_call, make_close, session_callbacks, shutdown_resources, start_with_sampler)
@@ -201,6 +202,7 @@ def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, 
 
     turns_jsonl, turns_text = logs_dir / TURNS_JSONL, logs_dir / TURNS_TEXT
     turn_log = TurnFileLog(logs_dir) if turn_files else None
+    conversation_log = ConversationLog(logs_dir) if turn_files else None
 
     def sink(record: dict) -> None:
         try:
@@ -209,6 +211,7 @@ def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, 
                 append_turn_text(turns_text, record)
             if turn_log is not None:
                 turn_log(record)
+                conversation_log(record)
         finally:
             if metrics_sink is not None:
                 try:

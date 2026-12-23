@@ -39,6 +39,11 @@ class VoiceConfig:
     llm_hedge_ms: int = 1300       # VOICE_LLM_HEDGE_MS: ask a stalled cloud LLM a second time; 0 = off
     phone_stt: tuple[str, ...] = DEFAULT_MODELS   # VOICE_PHONE_STT: the models that read phone numbers; off = none
 
+    @property
+    def conversations_dir(self) -> Path | None:
+        """Where each conversation's readable copy goes; None when what was said must stay out of the files."""
+        return self.logs_dir / "conversations" if self.log_customer_text else None
+
     @classmethod
     def load(cls) -> "VoiceConfig":
         settings = get_settings()

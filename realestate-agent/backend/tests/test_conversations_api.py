@@ -1,9 +1,11 @@
 import uuid
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import text
 
+from reapp.api import routes_conversations
 from reapp.db.session import SessionLocal
 from reapp.repositories import client_repo, conversation_repo
 
@@ -100,6 +102,18 @@ def test_delete_and_bulk_delete(api):
     finally:
         db.close()
     assert api.post("/api/conversations/bulk-delete", json={"ids": []}).status_code == 422
+
+
+def test_delete_removes_the_local_copies(api, monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        routes_conversations, "get_settings", lambda: SimpleNamespace(conversations_path=tmp_path)
+    )
+    ids = [_conversation() for _ in range(3)]
+    for i in ids:
+        (tmp_path / f"inbound_chat_2026-12-23_10-00-00_{i}.txt").write_text("x")
+    assert api.delete(f"/api/conversations/{ids[0]}").status_code == 204
+    api.post("/api/conversations/bulk-delete", json={"ids": [str(ids[1])]})
+    assert [p.name.split("_")[-1] for p in tmp_path.iterdir()] == [f"{ids[2]}.txt"]
 
 
 @pytest.mark.parametrize(

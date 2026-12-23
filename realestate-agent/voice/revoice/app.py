@@ -319,6 +319,7 @@ def start_service(config: VoiceConfig) -> Runtime:
 
     def call_factory(slot: Slot, ticket: Ticket, emit: Callable) -> CallController:
         return CallController(slot, ticket, emit, metrics=builder.dispatcher(slot.id), phone_reader=phone_reader,
-                              call_log=CallLog(config.logs_dir, with_text=config.log_customer_text))
+                              call_log=CallLog(config.logs_dir, with_text=config.log_customer_text),
+                              conversations_dir=config.conversations_dir)
 
     return Runtime(pool=pool, call_factory=call_factory, applier=applier, close=close)

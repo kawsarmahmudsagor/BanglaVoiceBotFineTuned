@@ -120,6 +120,23 @@ def test_call_transcript_writes_rows_and_finishes_once():
     assert (again.ended_at, again.message_count) == (first.ended_at, first.message_count)
 
 
+def test_transcript_keeps_a_readable_copy_even_when_the_db_is_down(tmp_path, monkeypatch):
+    transcript = CallTranscript(SessionUserdata(channel=Channel.inbound_chat), WriteBuffer(), tmp_path)
+    transcript.open()
+    _conversations.append(transcript.conversation_id)
+    transcript.add("assistant", "আসসালামু আলাইকুম")
+    transcript.add("user", "গুলশানে ফ্ল্যাট আছে?")
+    transcript.add("tool", "5 found", tool_name="search_apartments", tool_args={"location": "Gulshan"})
+    monkeypatch.setattr(conversation_repo, "add_message", db_down)
+    transcript.add("assistant", "জি, পাঁচটি আছে।")
+    transcript.finish()
+    (path,) = tmp_path.iterdir()
+    assert path.name.startswith("inbound_chat_") and path.name.endswith(f"_{transcript.conversation_id}.txt")
+    said = [x.split("] ", 1)[1] for x in path.read_text(encoding="utf-8").splitlines() if x.startswith("[")]
+    assert said == ["Agent: আসসালামু আলাইকুম", "Customer: গুলশানে ফ্ল্যাট আছে?",
+                    '  (tool) search_apartments {"location": "Gulshan"}', "Agent: জি, পাঁচটি আছে।"]
+
+
 def test_db_down_buffers_and_retries(monkeypatch):
     real, calls = conversation_repo.add_message, []
 
