@@ -44,6 +44,9 @@ class FakeVoice:
         self.applied += 1
         return {"version": self.applied}
 
+    def learn_words(self):
+        self.learned = getattr(self, "learned", 0) + 1
+
     def status(self):
         self._up()
         return {"slots": 3}

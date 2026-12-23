@@ -55,6 +55,11 @@ def create_internal_router(token: str, get_applier: Callable[[], Applier | None]
             log.exception("could not apply the saved settings")
             raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"Could not apply the settings: {exc}")
 
+    @router.post("/learn-words", status_code=status.HTTP_202_ACCEPTED)
+    def learn_words(a: Applier = Depends(applier)) -> dict:
+        a.learn_words()
+        return {"started": True}
+
     @router.get("/status")
     def get_status(a: Applier = Depends(applier)) -> dict:
         return a.status()

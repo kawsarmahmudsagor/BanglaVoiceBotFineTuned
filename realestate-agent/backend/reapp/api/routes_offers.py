@@ -1,13 +1,14 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from reapp.api.deps import get_current_admin, get_db
+from reapp.api.deps import get_current_admin, get_db, get_voice_internal
 from reapp.models.offer import Offer
 from reapp.repositories import offer_repo
 from reapp.schemas.offer import OfferCreate, OfferOut, OfferUpdate
+from reapp.services.voice_internal import VoiceInternal
 
 router = APIRouter(prefix="/api/offers", tags=["offers"], dependencies=[Depends(get_current_admin)])
 
@@ -30,7 +31,13 @@ def get_offer(offer_id: uuid.UUID, db: Session = Depends(get_db)):
 
 
 @router.post("", response_model=OfferOut, status_code=status.HTTP_201_CREATED)
-def create_offer(payload: OfferCreate, db: Session = Depends(get_db)):
+def create_offer(
+    payload: OfferCreate,
+    tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    voice: VoiceInternal = Depends(get_voice_internal),
+):
+    tasks.add_task(voice.learn_words)  # runs only after a successful answer
     try:
         return offer_repo.create(db, payload.model_dump())
     except offer_repo.OfferValidationError as exc:
@@ -38,7 +45,14 @@ def create_offer(payload: OfferCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/{offer_id}", response_model=OfferOut)
-def update_offer(offer_id: uuid.UUID, payload: OfferUpdate, db: Session = Depends(get_db)):
+def update_offer(
+    offer_id: uuid.UUID,
+    payload: OfferUpdate,
+    tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    voice: VoiceInternal = Depends(get_voice_internal),
+):
+    tasks.add_task(voice.learn_words)  # runs only after a successful answer
     offer = _get_or_404(db, offer_id)
     current = OfferOut.model_validate(offer).model_dump(
         include=set(OfferCreate.model_fields)

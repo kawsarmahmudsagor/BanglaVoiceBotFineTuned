@@ -1,5 +1,6 @@
 """The voice service's internal API (/internal/*, revoice.internal) over a fake applier pool."""
 
+import threading
 from dataclasses import replace
 
 import pytest
@@ -77,6 +78,16 @@ def test_apply_and_status(h):
     assert [s["state"] for s in status["slots"]] == ["idle"] * 3 and status["draining"] is False
 
 
+def test_learn_words_runs_on_request_and_after_a_settings_save(h):
+    ran = threading.Semaphore(0)
+    h.applier._learn_words = ran.release
+    c = client(h)
+    assert c.post("/internal/learn-words").status_code == 401
+    assert c.post("/internal/learn-words", headers=AUTH).status_code == 202 and ran.acquire(timeout=2)
+    c.post("/internal/apply", headers=AUTH)
+    assert ran.acquire(timeout=2)
+
+
 def test_preview_returns_wav_in_the_default_text(h):
     r = client(h).post("/internal/preview", json={"text": None, "draft": {"tts_ref": "r1"}}, headers=AUTH)
     assert r.status_code == 200 and r.headers["content-type"] == "audio/wav" and r.content == b"RIFF-fake"
@@ -101,7 +112,8 @@ def test_start_service_builds_the_slot_plan(monkeypatch, tmp_path):
 
     def build_shared(settings, **kw):
         seen["settings"] = settings
-        return NS(entries=list(ENTRIES), settings=settings, llm_server=None, close=lambda: seen.update(closed=True))
+        return NS(entries=list(ENTRIES), settings=settings, llm_server=None, translit=None,
+                  close=lambda: seen.update(closed=True))
 
     built: list = []
 

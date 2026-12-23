@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import logging
+import os
 import threading
 import time
 import wave
@@ -117,9 +118,15 @@ def slot_overrides(s: AppliedSettings) -> dict:
 HISTORY_TURNS = 40
 
 
+# Learns the Bangla spelling of English words no table has (voicebot.bn.latin), in the background.
+SPELLING_MODEL = "openai/gpt-6-luna"
+
+
 def service_settings(env: Settings, slots: int = 3, hedge_ms: int = 0) -> Settings:
-    """The env Settings with this service's llama-server port, container and parallel slots (one per call slot), and
-    the whole call in the LLM's history."""
+    """The env Settings with this service's llama-server port, container and parallel slots (one per call slot), the
+    whole call in the LLM's history, and SPELLING_MODEL learning new words unless TRANSLIT_LEARN is set."""
+    if not os.environ.get("TRANSLIT_LEARN"):
+        env = dataclasses.replace(env, translit_learn="live", translit_model=SPELLING_MODEL)
     base_url = env.llama_base_url
     own = f":{env.llama_port}"
     if base_url.endswith(own):   # derived from LLAMA_PORT, not a LLAMA_BASE_URL of its own: follow the service's port
@@ -195,9 +202,11 @@ class Applier:
                  load_entries: Callable[[], list] | None = None,
                  gpu_total_mb: int | None = None, free_mb: Callable[[], int | None] | None = None,
                  max_slots: int = 3, drain_timeout_s: float = 300.0,
-                 hangup_wait_s: float = 30.0, poll_s: float = 0.5, retry_s: float = 30.0) -> None:
+                 hangup_wait_s: float = 30.0, poll_s: float = 0.5, retry_s: float = 30.0,
+                 learn_words: Callable[[], None] | None = None) -> None:
         self.pool, self.shared, self.env = pool, shared, env
         self._load_config = load_config
+        self._learn_words = learn_words
         self._build = build
         self._synthesize = synthesize or make_synthesizer(shared)
         self._restart_llm = restart_llm or restart_llm_server
@@ -223,6 +232,18 @@ class Applier:
         self._retrier: threading.Thread | None = None
         self._jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="settings-apply")
         pool.on_release = self._on_release
+
+    # ---------- spellings ----------
+
+    def learn_words(self) -> None:
+        """The listings, offers or agency details changed: learns the English words in them, on its own thread."""
+        def run() -> None:
+            try:
+                self._learn_words()
+            except Exception:
+                log.exception("could not look for new words to spell")
+        if self._learn_words is not None:
+            threading.Thread(target=run, name="learn-words", daemon=True).start()
 
     # ---------- apply ----------
 
@@ -252,6 +273,7 @@ class Applier:
             self.pool.draining = True   # before returning: no new call starts on the old LLM
         log.info("applying settings version %d%s", version, " (LLM switch: draining)" if switch else "")
         self._submit(self._apply_job, switch)
+        self.learn_words()
         return {"version": version, **self.status()}
 
     def _submit(self, job: Callable, *args) -> None:

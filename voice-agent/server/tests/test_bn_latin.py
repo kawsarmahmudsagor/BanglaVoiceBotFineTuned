@@ -128,3 +128,62 @@ def test_silent_e_softens_c_and_g():
     assert phonetic("reference").endswith("ন্স")
     assert phonetic("pronounce").endswith("ন্স")
     assert phonetic("change").endswith("ঞ্জ") or phonetic("change").endswith("ন্জ")
+
+
+# ---------- the OpenRouter learner ----------
+
+class _Answer:
+    def __init__(self, words, cost):
+        self.body = json.dumps({"usage": {"cost": cost}, "choices": [{"message": {"content": json.dumps(words)}}]})
+
+    def read(self):
+        return self.body.encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return None
+
+
+def test_openrouter_learner_asks_the_model_and_stops_at_the_budget(monkeypatch):
+    sent = []
+
+    def urlopen(req, timeout):
+        sent.append((req.full_url, req.headers["Authorization"], json.loads(req.data)))
+        return _Answer({"Zara": "জারা"}, 0.03)
+    monkeypatch.setattr(latin.urllib.request, "urlopen", urlopen)
+    s = NS(translit_model="openai/gpt-6-luna", openrouter_api_key="k", ollama_url="http://x")
+    learn = latin._learner(s, dict(T))
+    assert learn(["zara"]) == {"zara": "জারা"} and learn(["zara"]) == {"zara": "জারা"}
+    url, auth, body = sent[0]
+    assert url.startswith("https://openrouter.ai/") and auth == "Bearer k" and body["model"] == "openai/gpt-6-luna"
+    t = tr(learner=learn)
+    assert t.learn(["aarong"]) == {} and len(sent) == 2      # $0.06 spent: over the budget, nothing is sent
+
+
+def test_a_failed_word_is_asked_again():
+    answers = [OSError("down"), {"zara": "জারা"}]
+
+    def learner(words):
+        got = answers.pop(0)
+        if isinstance(got, Exception):
+            raise got
+        return got
+    t = tr(learner=learner)
+    assert t.warm(["Zara"]) == 1 and t.learn(["zara"]) == {}
+    assert t.warm(["Zara"]) == 1 and t.learn(["zara"]) == {"zara": "জারা"}
+
+
+def test_an_explanation_is_not_a_spelling():
+    t = tr(learner=lambda words: {"zara": "জারা " * 20})
+    assert t.learn(["zara"]) == {}
+
+
+def test_hand_corrections_are_read_again(tmp_path):
+    learned = tmp_path / "l.tsv"
+    t = tr(learned_path=learned, learner=lambda words: {"zara": "যারা"})
+    t.learn(["zara"])
+    learned.write_text("zara\tজারা\n", encoding="utf-8")
+    t.warm([])
+    assert t.word("Zara") == "জারা"

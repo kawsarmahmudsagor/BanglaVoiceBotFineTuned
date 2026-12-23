@@ -285,18 +285,20 @@ def start_service(config: VoiceConfig) -> Runtime:
     from reapp.services import agent_config_service
     from revoice.call import CallController
     from revoice.call_log import CallLog, start_retention
+    from revoice import spoken_words
     from revoice.settings_apply import SlotBuilder, from_config, service_settings
 
     env = service_settings(Settings.load(), config.slots, config.llm_hedge_ms)
     applied = from_config(agent_config_service.load(), env)
-    shared = build_shared(dataclasses.replace(env, llm_model=applied.llm_model))
+    shared = build_shared(dataclasses.replace(env, llm_model=applied.llm_model, openrouter_api_key=applied.api_key))
     builder = SlotBuilder(shared, config.logs_dir, barge_in_ms=config.barge_in_ms,
                           fillers=config.fillers, raw_logs=config.log_customer_text)
     retention = start_retention(config.logs_dir, config.log_retention_days)
     phone_reader = _load_phone_reader(config.phone_stt)
     pool = SlotPool(lambda slot_id, version: builder(slot_id, applied), 0)
     applier = Applier(pool, shared, env, agent_config_service.load, applied=applied, build=builder,
-                      max_slots=config.slots, drain_timeout_s=config.drain_timeout_s)
+                      max_slots=config.slots, drain_timeout_s=config.drain_timeout_s,
+                      learn_words=lambda: spoken_words.learn(shared.translit))
 
     def close() -> None:
         retention.set()
@@ -313,6 +315,7 @@ def start_service(config: VoiceConfig) -> Runtime:
 
     try:
         applier.start()
+        applier.learn_words()
     except BaseException:
         close()
         raise

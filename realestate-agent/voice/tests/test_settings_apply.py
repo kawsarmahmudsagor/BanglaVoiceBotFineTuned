@@ -183,6 +183,14 @@ def test_from_config_saved_values():
     assert applied(reasoning_effort="minimal").reasoning == "off"
 
 
+def test_new_words_are_spelled_by_the_cloud_model_unless_env_says_otherwise(monkeypatch):
+    monkeypatch.delenv("TRANSLIT_LEARN", raising=False)
+    s = service_settings(ENV)
+    assert (s.translit_learn, s.translit_model) == ("live", "openai/gpt-6-luna")
+    monkeypatch.setenv("TRANSLIT_LEARN", "off")
+    assert service_settings(ENV).translit_model == ENV.translit_model
+
+
 def test_slot_overrides_and_service_settings():
     o = slot_overrides(applied(tts_ref="Sonya", llm_model="gemma", api_key="k"))
     assert o == {"stt_final": "r-stt", "tts_model": "r-f5", "tts_ref": "Sonya", "tts_sh_voices": ("Farhan", "Lina"),

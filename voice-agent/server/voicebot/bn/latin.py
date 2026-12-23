@@ -9,7 +9,7 @@ A Latin word is looked up in this order, and Latin never reaches the TTS:
    the words in the LLM datasets and the mock shop) plus the learned table (TRANSLIT_LEARNED);
 2. an acronym (all capitals, up to 5 letters, e.g. COD, XL) is spelled letter by letter: সিওডি, এক্সএল;
 3. otherwise rough letter-to-sound rules (phonetic), and the word is a miss: logged to TRANSLIT_MISSES and, with
-   TRANSLIT_LEARN=live, converted by the Ollama model in the background and added to the learned table, so it is
+   TRANSLIT_LEARN=live, converted by the LLM (TRANSLIT_MODEL) in the background and added to the learned table, so it is
    exact from the next time on. With TRANSLIT_LEARN=batch (default) "python -m voicebot.bn.latin learn" converts
    the logged misses later, when the GPU is free.
 
@@ -29,6 +29,7 @@ from typing import Callable, Iterable, Iterator
 log = logging.getLogger(__name__)
 
 TABLE = Path(__file__).with_name("latin_bn.tsv")
+OPENROUTER_CHAT = "https://openrouter.ai/api/v1/chat/completions"
 LATIN_WORD = re.compile(r"[A-Za-z]+")
 _HELD_TAIL = re.compile(r"[A-Za-z]+-?$")
 BANGLA = re.compile(r"^[ঀ-৿‌‍ ]+$")
@@ -178,6 +179,8 @@ class Transliterator:
     def warm(self, words: Iterable[str]) -> int:
         """Queue words no table knows (e.g. the shop's product names at startup); returns how many were new."""
         n = 0
+        if self.learned_path is not None:
+            self.table.update(load_table(self.learned_path))   # lines corrected by hand since the last time
         for w in words:
             for part in LATIN_WORD.findall(w):
                 if part.lower() not in self.table and not (part.isupper() and len(part) <= 5) and len(part) > 1:
@@ -212,8 +215,11 @@ class Transliterator:
             got = self.learner(todo)
         except Exception as e:  # the LLM is down or slow: the rules keep speaking, the words stay misses
             log.warning("translit: learner failed for %d words: %s", len(todo), e)
+            with self._lock:
+                self._missed.difference_update(todo)   # asked again the next time one comes up
             return {}
-        ok = {w: bn for w, bn in got.items() if w in todo and isinstance(bn, str) and BANGLA.match(bn.strip())}
+        ok = {w: bn for w, bn in got.items() if w in todo and isinstance(bn, str) and BANGLA.match(bn.strip())
+              and len(bn) <= 4 * len(w) + 10}          # a spelling, not an explanation
         ok = {w: bn.strip() for w, bn in ok.items()}
         self.table.update(ok)
         if self.learned_path is not None:
@@ -312,18 +318,65 @@ def ollama_learner(url: str, model: str, table: dict[str, str], timeout: float =
     return learn
 
 
+# ---------- OpenRouter learner ----------
+
+CLOUD_NOTE = (" Names of places and people in Bangladesh get their usual Bangla spelling (Gulshan -> গুলশান, Chowdhury "
+              "-> চৌধুরী). The words come from property listings and customer calls.")
+#: One run of the service never spends more than this on spellings. A word costs about $0.00001.
+MAX_SPEND_USD = 0.05
+
+
+def openrouter_learner(api_key: str, model: str, table: dict[str, str], timeout: float = 30.0,
+                       max_spend: float = MAX_SPEND_USD) -> Callable[[list[str]], dict[str, str]]:
+    """The learner on an OpenRouter model (TRANSLIT_MODEL such as openai/gpt-6-luna). Stops at max_spend."""
+    examples = "\n".join(f"{w} -> {table[w]}" for w in EXAMPLE_WORDS if w in table)
+    system = LEARN_SYSTEM.format(examples=examples) + CLOUD_NOTE
+    spent = 0.0
+
+    def learn(words: list[str]) -> dict[str, str]:
+        nonlocal spent
+        if spent >= max_spend:
+            raise RuntimeError(f"the spelling budget of ${max_spend} is used up until the next restart")
+        body = {"model": model, "max_tokens": 3000, "response_format": {"type": "json_object"},
+                "reasoning": {"effort": "low"}, "usage": {"include": True},
+                "messages": [{"role": "system", "content": system},
+                             {"role": "user", "content": json.dumps({"words": words}, ensure_ascii=False)}]}
+        req = urllib.request.Request(OPENROUTER_CHAT, json.dumps(body).encode("utf-8"),
+                                     {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            answer = json.loads(r.read())
+        cost = float((answer.get("usage") or {}).get("cost") or 0.001)   # no price given: count it high
+        spent += cost
+        data = json.loads(answer["choices"][0]["message"]["content"])
+        if isinstance(data.get("words"), dict):
+            data = data["words"]
+        got = {str(k).lower(): v for k, v in data.items()}
+        log.info("translit: %s spelled %d words for $%.6f: %s", model, len(words), cost, got)
+        return got
+
+    return learn
+
+
+def _learner(s, table: dict[str, str]) -> Callable[[list[str]], dict[str, str]]:
+    """TRANSLIT_MODEL with a "/" is an OpenRouter model (needs OPENROUTER_API_KEY), else an Ollama one."""
+    key = getattr(s, "openrouter_api_key", "")
+    if "/" in s.translit_model and key:
+        return openrouter_learner(key, s.translit_model, table)
+    return ollama_learner(s.ollama_url, s.translit_model, table)
+
+
 def from_settings(s) -> Transliterator | None:
     """The session's converter (None with TRANSLIT=false)."""
     if not getattr(s, "translit", True):
         return None
     table = load_table(TABLE)
-    learner = ollama_learner(s.ollama_url, s.translit_model, table) if s.translit_learn != "off" else None
+    learner = _learner(s, table) if s.translit_learn != "off" else None
     return Transliterator(table, learned_path=s.translit_learned, misses_path=s.translit_misses,
                           learner=learner, live=s.translit_learn == "live")
 
 
 def main(argv: list[str] | None = None) -> int:
-    """python -m voicebot.bn.latin learn   -- convert the logged misses with the Ollama model
+    """python -m voicebot.bn.latin learn   -- convert the logged misses with the LLM (TRANSLIT_MODEL)
        python -m voicebot.bn.latin say TEXT -- show what the TTS would get"""
     import argparse
 
@@ -338,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
     s = Settings.load()
     table = load_table(TABLE)
     tr = Transliterator(table, learned_path=s.translit_learned, misses_path=None,
-                        learner=ollama_learner(s.ollama_url, s.translit_model, table))
+                        learner=_learner(s, table))
     if a.cmd == "say":
         print(tr.convert(a.text))
         return 0

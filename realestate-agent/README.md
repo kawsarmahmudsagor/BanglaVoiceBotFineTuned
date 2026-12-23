@@ -169,6 +169,17 @@ The compose file holds local infrastructure only (Postgres and Chroma). `backend
 `docker-entrypoint.sh` (`api`, `scheduler`, `seed`) build the backend image; the voice service is not
 containerised (it needs the GPU and the voice-agent code).
 
+## English words in the voice
+
+The voice reads Bangla script only, so English words (Horizon Realty, Road) are respelled first. The spellings are in
+`voice-agent/server/voicebot/bn/latin_bn.tsv`. A word that isn't there is spelled once by `openai/gpt-6-luna` (OpenRouter, about
+$0.00001 a word, at most $0.05 per run of the service) and kept in `voice-agent/data/translit_learned.tsv`. This happens in the background when the voice
+service starts, when a listing, an offer or the settings are saved, and when an unknown word comes up in a call (that
+one time it is guessed). Customers' names in a call can be among those words.
+
+To correct a spelling, edit or add its line (`word<TAB>বাংলা`) in `translit_learned.tsv`: the last line for a word wins, and the model
+is never asked about it again. It is read at the next save in the dashboard or restart. `TRANSLIT_LEARN=off` in `.env` stops the learning.
+
 ## Logs
 
 Everything is saved under `logs/` (`VOICE_LOGS_DIR`), the dashboard shows only the conversations, from the database:

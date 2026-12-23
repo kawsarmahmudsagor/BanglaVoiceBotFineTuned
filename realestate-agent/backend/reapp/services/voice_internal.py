@@ -1,10 +1,13 @@
 """Client for the voice service's /internal/* API (127.0.0.1 only, shared token)."""
 
+import logging
 from functools import lru_cache
 
 import httpx
 
 from reapp.config import get_settings
+
+log = logging.getLogger(__name__)
 
 _TIMEOUT_S = 10.0
 # A preview synthesises speech, which can take a while on a cold worker.
@@ -79,6 +82,14 @@ class VoiceInternal:
 
     def status(self) -> dict:
         return self._request("GET", "/internal/status").json()
+
+    def learn_words(self) -> None:
+        """New listing, offer or agency text is saved: the voice learns to say its English words. Never raises (the
+        voice service also looks when it starts)."""
+        try:
+            self._request("POST", "/internal/learn-words")
+        except Exception as exc:
+            log.warning("could not tell the voice service about new words: %s", exc)
 
     def preview(self, text: str | None, draft: dict) -> bytes:
         """WAV bytes of a Bangla sample (text None = the voice service's default
