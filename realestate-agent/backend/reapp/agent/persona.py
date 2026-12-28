@@ -1,7 +1,11 @@
 from datetime import datetime
 
 from reapp.agent import client_history
-from reapp.agent.prompt_defaults import KNOWLEDGE_SCOPE_DEFAULT, KNOWLEDGE_SCOPE_RAG
+from reapp.agent.prompt_defaults import (
+    CONDUCT_RULES,
+    KNOWLEDGE_SCOPE_DEFAULT,
+    KNOWLEDGE_SCOPE_RAG,
+)
 from reapp.agent.tools._datetime import agency_tz, spoken_local, viewing_hours_text
 from reapp.agent.userdata import Channel, SessionUserdata
 from reapp.models.client import RentOrBuy
@@ -227,6 +231,8 @@ def build_system_prompt(
     if knowledge_scope not in identity:
         # A custom prompt without {knowledge_scope} still gets the scope rules.
         identity = f"{identity.rstrip()}\n\n{knowledge_scope}\n"
+
+    identity = f"{identity.rstrip()}\n\n{CONDUCT_RULES.format(agency_name=config.agency_name)}"
 
     booking_steps = _BOOKING_STEPS.format(
         viewing_hours=viewing_hours_text(),

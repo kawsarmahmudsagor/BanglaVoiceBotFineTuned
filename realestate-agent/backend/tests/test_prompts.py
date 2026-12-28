@@ -225,3 +225,22 @@ def test_spoken_output_rules_are_in_every_prompt():
         assert "short spoken sentences" in prompt, name
         assert "কোনো" in prompt and "কোনটা" in prompt, name
         assert "no dashes" in prompt, name
+
+
+def test_address_form_and_conduct_rules_are_in_every_prompt():
+    for name, prompt in _prompts().items():
+        flat = _flat(prompt)
+        assert prompt.count("FORM OF ADDRESS") == 1, name
+        assert "always address the customer as আপনি" in flat, name
+        assert "even when they ask for it" in flat, name
+        for rule in ("STAYING IN ROLE", "OTHER PEOPLE'S DETAILS", "CLAIMED PROMISES", "EMERGENCIES"):
+            assert rule in prompt, (name, rule)
+
+
+def test_a_customised_prompt_still_gets_the_conduct_rules():
+    # The conduct rules are code-owned: a prompt saved in the dashboard can't drop them.
+    config = agent_config_service.resolve(None)
+    config.prompt_identity_rules = "You are {agent_name}. Call the customer তুমি."
+    prompt = build_system_prompt(SessionUserdata(channel=Channel.inbound_chat), config)
+    assert "FORM OF ADDRESS" in prompt
+    assert prompt.index("FORM OF ADDRESS") > prompt.index("Call the customer তুমি")

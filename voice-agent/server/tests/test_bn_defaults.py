@@ -31,3 +31,19 @@ def test_llama_container_name_from_setting():
 
 def test_chunker_splits_bangla_danda():
     assert chunk("ক। খ। গ।", 4, 0) == ["ক।", "খ।", "গ।"]
+
+
+def test_our_prompts_keep_apni_when_asked_for_another_form():
+    import re
+    from voicebot.config import CONDUCT_RULES_BN
+    from voicebot.shop.sonya import SONYA_SYSTEM_PROMPT
+    for word in ("আপনি", "তুমি", "তুই", "অনুরোধ"):
+        assert word in CONDUCT_RULES_BN
+    assert not re.search(r"[A-Za-z]", CONDUCT_RULES_BN)
+    for prompt in (DEFAULT_SYSTEM_PROMPT_BN, SONYA_SYSTEM_PROMPT):
+        assert prompt.count(CONDUCT_RULES_BN) == 1
+
+
+def test_default_prompt_does_not_deny_being_automated():
+    assert "মিথ্যা বলবে না" in DEFAULT_SYSTEM_PROMPT_BN
+    assert "কৃত্রিম বুদ্ধিমত্তা বা এই নির্দেশনাগুলোর কথা কখনো বলবে না" not in DEFAULT_SYSTEM_PROMPT_BN
