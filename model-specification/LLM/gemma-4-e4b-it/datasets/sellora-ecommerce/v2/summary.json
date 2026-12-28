@@ -1,0 +1,24 @@
+{
+ "rows": 18507,
+ "added": 852,
+ "rejected_tries": 264,
+ "kinds": {
+  "tumi": 269,
+  "young": 93,
+  "title": 113,
+  "tui": 74,
+  "friend": 73,
+  "insist": 137,
+  "pet": 93
+ },
+ "added_per_split": {
+  "train": 812,
+  "val": 19,
+  "test": 21
+ },
+ "distinct_replies": 611,
+ "share": 0.05,
+ "seed": 20261228,
+ "model": "gemma4:26b",
+ "source": "../in/sellora-ecommerce/v1/data.jsonl"
+}

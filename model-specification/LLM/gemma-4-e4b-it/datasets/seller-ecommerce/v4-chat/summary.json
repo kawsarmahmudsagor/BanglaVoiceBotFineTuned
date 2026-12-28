@@ -1,0 +1,24 @@
+{
+ "rows": 1406,
+ "added": 124,
+ "rejected_tries": 36,
+ "kinds": {
+  "insist": 18,
+  "title": 17,
+  "friend": 8,
+  "tumi": 41,
+  "young": 14,
+  "pet": 16,
+  "tui": 10
+ },
+ "added_per_split": {
+  "val": 2,
+  "train": 118,
+  "test": 4
+ },
+ "distinct_replies": 120,
+ "share": 0.1,
+ "seed": 20261228,
+ "model": "gemma4:26b",
+ "source": "../in/seller-ecommerce/v3-chat/data.jsonl"
+}

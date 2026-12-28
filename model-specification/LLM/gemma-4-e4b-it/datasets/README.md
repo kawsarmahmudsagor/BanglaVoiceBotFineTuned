@@ -23,3 +23,6 @@ Rules:
 | `toolfmt-synthetic` | v1 | 20 | tool-call format test | `r-9ee46006` |
 | `seller-ecommerce` | v1 | 1,282 | Sales Assistant style + tool calls; superseded (G11) | none |
 | `seller-ecommerce` | v2 | 1,282 | v1 with dependent calls in later steps (experiments A-D) | `r-28af04b6`, `r-48218d8d` |
+| `seller-ecommerce` | v4 | 1,406 | v2 + 124 rows where the customer asks for তুমি and the assistant keeps আপনি | none |
+| `seller-ecommerce` | v4-chat | 1,406 | the same without tool calls (v3-chat + 124 rows) | none |
+| `sellora-ecommerce` | v2 | 18,507 | v1 + 852 rows of the same kind | none |

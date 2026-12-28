@@ -1,0 +1,315 @@
+[
+ {
+  "type": "function",
+  "function": {
+   "name": "search_products",
+   "description": "Search the shop catalog by text, with optional category and price range.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     },
+     "category": {
+      "type": "string"
+     },
+     "min_price": {
+      "type": "integer"
+     },
+     "max_price": {
+      "type": "integer"
+     },
+     "in_stock_only": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_product_details",
+   "description": "Full details of one product: specs, variants with stock and price, warranty, box contents.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "product_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "product_id"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "check_availability",
+   "description": "Whether a product (and variant) is in stock for a quantity; alternatives if not.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "product_id": {
+      "type": "string"
+     },
+     "variant": {
+      "type": "string"
+     },
+     "quantity": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "product_id",
+     "quantity"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "send_product_media",
+   "description": "Send the shop's photos or video of a product to the customer.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "product_id": {
+      "type": "string"
+     },
+     "variant": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "product_id"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_delivery_quote",
+   "description": "Delivery charge, estimated days and cash-on-delivery availability for an area.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "area": {
+      "type": "string"
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "area"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_offers",
+   "description": "Active discounts, coupons and bundle offers, optionally for one product.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "product_id": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_shop_policy",
+   "description": "The shop's policy text for a topic.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "topic": {
+      "type": "string",
+      "enum": [
+       "payment",
+       "return",
+       "exchange",
+       "warranty",
+       "delivery_days",
+       "hours"
+      ]
+     }
+    },
+    "required": [
+     "topic"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "create_order",
+   "description": "Place an order. Returns the order number and totals.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "product_id": {
+         "type": "string"
+        },
+        "variant": {
+         "type": "string"
+        },
+        "qty": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "product_id",
+        "qty"
+       ]
+      }
+     },
+     "customer_name": {
+      "type": "string"
+     },
+     "phone": {
+      "type": "string"
+     },
+     "address": {
+      "type": "string"
+     },
+     "area": {
+      "type": "string"
+     },
+     "payment_method": {
+      "type": "string",
+      "enum": [
+       "cod",
+       "bkash",
+       "nagad",
+       "card"
+      ]
+     },
+     "coupon": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "customer_name",
+     "phone",
+     "address",
+     "area",
+     "payment_method"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_order_status",
+   "description": "Status and expected delivery of an order, by order number or phone.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "order_id": {
+      "type": "string"
+     },
+     "phone": {
+      "type": "string"
+     }
+    },
+    "required": []
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "cancel_order",
+   "description": "Cancel an order.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "order_id": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "order_id",
+     "reason"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "request_return_or_exchange",
+   "description": "Open a return or exchange request for an item of an order.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "order_id": {
+      "type": "string"
+     },
+     "item": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "order_id",
+     "item",
+     "reason"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "handoff_to_human",
+   "description": "Pass the conversation to a human staff member.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "reason"
+    ]
+   }
+  }
+ }
+]
