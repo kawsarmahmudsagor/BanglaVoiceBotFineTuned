@@ -135,7 +135,7 @@ _SEARCH_OFFERS = _schema(
     "search_offers",
     """Find the current offers on sale listings: price discounts and payment or fee perks
     (installment plans, reduced booking money, fee waivers, free parking). Call it whenever the
-    customer asks about offers, discounts, deals or whether a price is negotiable. Offers apply
+    customer asks about offers, discounts or deals. Offers apply
     to listings for sale only, never to rentals.""",
     {
         "listing_number": {

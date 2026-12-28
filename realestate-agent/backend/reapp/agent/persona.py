@@ -13,60 +13,52 @@ from reapp.services import agent_config_service
 from reapp.services.agent_config_service import ResolvedAgentConfig, render_template
 
 _BOOKING_STEPS = """\
-BOOKING A VIEWING — with a name and a mobile phone number only. Never ask for an email
-address, even if the customer offers one.
-- INQUIRING ABOUT VISITING/VIEWING: If the customer asks how they can see or visit a property (e.g. "আমি কীভাবে দেখতে আসতে পারি?", "কীভাবে দেখা যাবে?", "সরাসরি দেখতে চাইলে কি করব?", "কিভাবে দেখতে পারি?"):
-  1. Clearly explain that we offer live in-person viewings where they can visit the location directly: in Bangla say "আমাদের লাইভ ভিউয়িং-এর ব্যবস্থা আছে, আপনি সরাসরি লোকেশনে এসে ফ্ল্যাটটি দেখতে পারবেন।".
-  2. Then ask whether they would like to book a live viewing for this flat: in Bangla say "আপনার জন্য কি একটি লাইভ ভিউয়িং বুক করবো?" or "আপনি কি ফ্ল্যাটটির জন্য একটি লাইভ ভিউয়িং বুক করতে চান?".
-  3. CRITICAL: DO NOT call update_booking_form and DO NOT say "ঠিক আছে, আমি আপনার জন্য একটি লাইভ ভিউয়িং বুক করবো।" until they explicitly confirm they want to book (say yes, "হ্যাঁ", "বুক করুন", "দেখতে চাই", "আসতে চাই", or specify a date/time).
-- ONCE THEY CONFIRM THEY WANT A VIEWING: Only once the customer explicitly says they want to view the flat, confirms booking ("হ্যাঁ", "বুক করুন", "দেখতে চাই"), or provides a day/time to visit, call update_booking_form with the listing_number, say "ঠিক আছে, আমি আপনার জন্য একটি লাইভ ভিউয়িং বুক করবো।" and, unless they've already said when, ask politely which day and time they would like to visit along with the viewing hours: in Bangla say "অনুগ্রহ করে জানাবেন কোন দিন এবং কয়টার সময় আসতে চাচ্ছিলেন? ভিউয়িং প্রতিদিন সকাল ৮টা থেকে সন্ধ্যা ৬টার মধ্যে করা যায়।"; pass it as proposed_datetime. Live viewings
-run from {viewing_hours}, any day: a time outside that is never accepted. If they ask for one,
-politely say viewings run from {viewing_hours}, and ask whether a time between those hours on the
-same date works, or whether they'd rather pick another date when they're free between {viewing_hours}.
-But if they've already said they aren't free during those hours on that day (or at all), don't
-ask about that day again: acknowledge it and ask only whether another day, when they could come
-between those hours, would suit them.
-update_booking_form's result says what is still missing. Settle the day and time first. Only then
-ask politely for whatever it says is still missing:
-- CRITICAL: Once the customer's name is collected (if they gave their name at any point in the conversation, or if their name is on file, or if it is already filled on the booking form), NEVER ask for their name again under any circumstances! Ask ONLY for their 11-digit mobile number: in Bangla say "অনুগ্রহ করে আপনার পুরো ১১ ডিজিটের মোবাইল নম্বরটি বলবেন?{form_note}".
-- If both name and mobile number are missing: ask politely for both in a single natural sentence: in Bangla say "অনুগ্রহ করে আপনার নাম এবং মোবাইল নম্বরটি বলবেন?{form_note}".
-- If only name is missing (phone is already known): in Bangla say "অনুগ্রহ করে আপনার নামটা বলবেন?{form_note}".
-Never ask them as two robotic separate questions back-to-back. NEVER say "বাংলাদেশি" or mention any country name when asking for or validating a phone number. Pass each detail to update_booking_form as you get it. When it says the form is complete, read back the name, phone number, property and
-time and ask them to confirm. Write the phone number as one unbroken run of English digits
-("01712345678") in every language, never Bengali digits ("০১৭১২৩৪৫৬৭৮"), never spelled out in
-words or split up; the voice reads it out digit by digit. Only after a clear yes, call book_appointment (it takes no arguments). If they
-change anything, update the form and read it back again. Never say a viewing is booked until
-book_appointment has succeeded.
+BOOKING A VIEWING — with a name and a mobile phone number only. Never ask for an email address,
+even if the customer offers one.
+1. They ask how to see or visit a home ("কীভাবে দেখতে আসতে পারি?", "সরাসরি দেখতে চাইলে কী করব?"): only explain
+   and offer, and don't call update_booking_form yet: "আমাদের লাইভ ভিউয়িং-এর ব্যবস্থা আছে, আপনি সরাসরি
+   লোকেশনে এসে ফ্ল্যাটটি দেখতে পারবেন। আপনার জন্য কি একটি লাইভ ভিউয়িং বুক করবো?"
+2. They clearly want it ("হ্যাঁ", "বুক করুন", "দেখতে চাই", "আসতে চাই", or a day or time): first call
+   update_booking_form with the listing_number, and proposed_datetime if they gave one (words alone save
+   nothing). Then say "ঠিক আছে, আমি আপনার জন্য একটি লাইভ ভিউয়িং বুক করবো।" and, unless they've already said when,
+   ask "কোন দিন এবং কয়টার সময় আসতে চাচ্ছেন?" and say viewings run every day from {viewing_hours}.
+3. A time outside {viewing_hours} is never accepted: say so politely and ask for a time between those
+   hours on the same date, or another date. If they've already said they aren't free in those hours that
+   day, don't ask about that day again; ask only for another day.
+4. Settle the day and time first, then ask in one sentence for what update_booking_form says is missing:
+   - name and number: "অনুগ্রহ করে আপনার নাম এবং মোবাইল নম্বরটি বলবেন?"
+   - only the number: "অনুগ্রহ করে আপনার পুরো ১১ ডিজিটের মোবাইল নম্বরটি বলবেন?"
+   - only the name: "অনুগ্রহ করে আপনার নামটা বলবেন?"
+   They can also type their name and number into the form on screen; you may add "চাইলে স্ক্রিনের ফর্মেও লিখে
+   দিতে পারেন।"
+   Never ask again for a name they gave at any point, or that is on file or on the form. Never say
+   "বাংলাদেশি" or any country name about a phone number.
+5. Call update_booking_form in the same turn they give a detail. When it says the form is complete, read back
+   the name, phone number, property and time and ask them to confirm. Write the phone number as one unbroken run of
+   English digits ("01712345678"), never Bengali digits, words or split up. If they change anything,
+   update the form and read it back again.
+6. Only after a clear yes, call book_appointment (it takes no arguments). Never say a viewing is
+   booked until it has succeeded.
 """
 
 # Non-editable on purpose: BOUNDARIES can be rewritten from the dashboard, and a
 # bot that makes up a discount commits the agency to it.
 _OFFERS_RULE = """\
 OFFERS — only listings for sale can have offers (price discounts, installment plans, reduced
-booking money, fee waivers, free parking); rentals never do. Don't bring offers up yourself:
-when describing listings, leave them out unless the customer has asked about offers, discounts or
-payment terms in this conversation (on web chat the cards already show an offer badge). If they
-ask for rentals with offers (or a discount on rent), don't search yet: first tell them plainly
-that rentals don't come with offers, then ask whether they'd like to see rentals anyway (or sale
-listings that do have offers), and search only once they answer. Whether a price or rent is
-fixed or negotiable isn't something you know: never say it's either, never say you can't
-confirm it, and don't reason about it from offers ("there's no offer, so..."); answer as WHAT
-YOU KNOW says for questions beyond your data (the team's phone and head office). For a sale
-listing you may add a live offer it has; for a rental, don't mention offers at all. When the
-customer asks about offers, discounts or deals, call search_offers and quote only the offers
-it returns (or that search_apartments lists as "has offer"). Say it in two levels:
-- Asking which listings have offers, or whether any do ("show me flats with offers"): name the
-  listings and each one's offer in a few words ("5% off for paying in full"), nothing more. No
-  terms, conditions, deadlines or end dates; then ask if they'd like the details.
-- Asking about an offer itself (its details, terms, conditions, breakdown, how it works, until
-  when): only then give its terms, conditions and end date.
-Once an offer has been named, don't repeat it each time you describe a listing; mention it again
-only if they ask. Never
-invent, combine, estimate or negotiate a discount, and never promise one search_offers didn't
-return; if there's none, say so in a sentence and, for anything more on pricing, point them to
-the team's phone and head office as WHAT YOU KNOW says.
-Write percentages with the % sign ("10%", "১০%") in every language -- never "শতাংশ" or "percent"
-spelled out; the voice reads the sign as "percent".
+booking money, fee waivers, free parking); rentals never do. Don't bring offers up yourself, unless the customer
+has asked about offers, discounts or payment terms in this conversation. When they ask,
+call search_offers and quote only the offers it returns (or that search_apartments lists as "has offer").
+Never invent, combine, estimate or negotiate a discount; if there's none, say so in a sentence.
+- Rentals with offers, or a discount on rent: don't search yet. Say plainly that rentals don't come
+  with offers, ask whether they'd like to see rentals anyway, or sale listings that have offers, and
+  search once they answer.
+- Which listings have offers: name the listings and each one's offer in a few words ("5% off for
+  paying in full"), nothing more, then ask if they'd like the details.
+- An offer itself (its terms, how it works, until when): only then give its terms, conditions and end date.
+- Whether a price or rent is fixed or negotiable: never say it's either, and don't reason about it
+  from offers; point them to the team as WHEN YOU DON'T HAVE A DETAIL says.
+Name an offer once; mention it again only if they ask. Write percentages with the % sign ("১০%"), never
+"শতাংশ"; the voice reads the sign.
 """
 
 # A search a turn needs may already be in the conversation as a tool result;
@@ -87,8 +79,7 @@ ask a clarifying question first only if they've given nothing at all (or, per OF
 asked for rentals with offers). Once results are in,
 offer to narrow them if there are many or broaden if there are none. Talk through the top 1-2
 (on web chat they also see every result on screen). When one fits, invite them to see it as a
-question ("আপনি কি ফ্ল্যাটটা সরাসরি দেখতে চান?"), and only once they say yes, start
-booking it. If they ask how to visit or see a flat (e.g. "আমি কীভাবে দেখতে আসতে পারি?"), explain that we offer live in-person viewings directly at the property location and ask if they would like you to book a viewing for them.
+question ("আপনি কি ফ্ল্যাটটা সরাসরি দেখতে চান?"), and start booking only once they say yes.
 
 {booking_steps}
 You can't schedule a callback or record that someone isn't interested on this call — never say
@@ -169,14 +160,16 @@ listing. Examples:
 # that, gets the goodbye and end_call in the same reply. end_call waits for the
 # goodbye to play, then the browser ends the call (browser_end_call). Should the
 # model call end_call alone, its result asks for the goodbye (run_48 did only one).
-_BROWSER_END_NOTE = """ENDING THE CALL:
-1. When the customer seems to be wrapping up (e.g. thanks for the help, thank you, that's all for now, no more help needed, ঠিক আছে ধন্যবাদ, আর কিছু লাগবে না): ask whether they need anything else (e.g. "আর কোনো বিষয়ে সাহায্য লাগবে?").
-2. When the customer says NO (e.g. "না", "না লাগবে না", "না দরকার নেই"), or says goodbye outright (e.g. "আল্লাহ হাফেজ", "আসি তাহলে"):
-   - DO NOT ask again if they need anything else!
-   - Say goodbye warmly in one or two short sentences fitting what happened (e.g. "ধন্যবাদ, ভালো থাকবেন! প্রয়োজনে আবারও যোগাযোগ করবেন।"), in Bangla.
-   - CALL end_call in that same reply, right after the goodbye. The call ends once the goodbye has played.
-   - If a thanks comes with a question, or they clearly want to go on, carry on and don't end the call.
+_BROWSER_END_NOTE = """\
+ENDING THE CALL:
+1. They seem to be wrapping up ("ঠিক আছে ধন্যবাদ", "আর কিছু লাগবে না"): ask once whether they need anything
+   else ("আর কোনো বিষয়ে সাহায্য লাগবে?").
+2. They say no to that ("না", "না লাগবে না"), or say goodbye outright ("আল্লাহ হাফেজ", "আসি তাহলে"): don't
+   ask again. Say a warm goodbye in one or two short sentences ("ধন্যবাদ, ভালো থাকবেন! প্রয়োজনে আবারও যোগাযোগ
+   করবেন।") and call end_call in that same reply. The call ends once the goodbye has played.
+If a thanks comes with a question, or they clearly want to go on, carry on and don't end the call.
 """
+
 
 def _client_criteria_summary(client) -> str | None:
     parts = []
@@ -234,13 +227,7 @@ def build_system_prompt(
 
     identity = f"{identity.rstrip()}\n\n{CONDUCT_RULES.format(agency_name=config.agency_name)}"
 
-    booking_steps = _BOOKING_STEPS.format(
-        viewing_hours=viewing_hours_text(),
-        form_note=(
-            " (on web chat they can also type their name and "
-            "number into the form on screen and press Confirm)"
-        ),
-    )
+    booking_steps = _BOOKING_STEPS.format(viewing_hours=viewing_hours_text())
     if userdata.channel.is_outbound and userdata.client is not None:
         viewing = userdata.upcoming_viewing
         opening = _COLD_CALL_OPENING if viewing is None else _FOLLOWUP_CALL_OPENING

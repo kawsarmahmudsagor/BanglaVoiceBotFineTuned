@@ -2,6 +2,7 @@
 audio. Measures correctness (scenario checks + reply lints) and LLM latency.
 
     set -a; . ./.env; set +a; export DATABASE_URL=...realestate_opt   # a test database: calls write bookings
+    voice/.venv/bin/python -m bench.text_bench --ollama gemma4:26b --out /tmp/run1.json     # local model, no credits
     voice/.venv/bin/python -m bench.text_bench --llm gpt-6-luna --out /tmp/run1.json [--only a,b] [--repeat 3]
 """
 from __future__ import annotations
@@ -45,6 +46,7 @@ from voicebot.speech_filter import filter_stream
 from voicebot.tool_loop import ToolTurn
 from voicebot.web import CATALOG
 
+from bench.ollama_backend import OllamaBackend
 from bench.scenarios import BOOKED_CLAIM, SCENARIOS, Scenario
 
 BN = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
@@ -187,7 +189,7 @@ class Budget:
         return self.max_usd is not None and self.spent >= self.max_usd
 
 
-def run_scenario(s: Scenario, settings: Settings, entry, greeting: str, jev: SmallModels | None, budget: Budget) -> dict:
+def run_scenario(s: Scenario, settings: Settings, make_backend, greeting: str, jev: SmallModels | None, budget: Budget) -> dict:
     started = datetime.now(timezone.utc) - timedelta(seconds=5)
     schedule_id = setup_call(s)
     userdata = resolve_call(s.channel, uuid.uuid4() if s.channel == "inbound" else None, schedule_id)
@@ -200,7 +202,7 @@ def run_scenario(s: Scenario, settings: Settings, entry, greeting: str, jev: Sma
     tools = RealEstateTools(userdata, specs, Recorder())
     conv = Conversation(prompt, settings.history_turns)
     conv.set_greeting(greeting if s.channel == "inbound" else greeting_text(userdata, config))
-    backend = LlamaCppBackend(settings, entry)
+    backend = make_backend()
     backend.start()
     params = GenerationParams(settings.llm_temperature, settings.llm_top_p, settings.llm_max_tokens)
     evidence = [prompt, json.dumps(specs[0].schema)]
@@ -298,7 +300,9 @@ def summary(results: list[dict]) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--llm", required=True)
+    ap.add_argument("--llm", help="a catalog slug or run id (cloud models cost OpenRouter credits)")
+    ap.add_argument("--ollama", help="a local Ollama model instead of --llm, e.g. gemma4:26b: no credits used")
+    ap.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", default="")
     ap.add_argument("--repeat", type=int, default=1)
@@ -308,18 +312,31 @@ def main() -> None:
     ap.add_argument("--max-usd", type=float, help="stop before the next turn once this much is spent")
     ap.add_argument("--greeting", default="আসসালামু আলাইকুম! আমি সোনিয়া, হরাইজন রিয়েলটি থেকে বলছি। আপনি কেমন ফ্ল্যাট বা বাড়ি খুঁজছেন?")
     args = ap.parse_args()
+    if bool(args.llm) == bool(args.ollama):
+        ap.error("give either --llm or --ollama")
+    if args.ollama and args.jev:
+        ap.error("--jev uses cloud models: not with --ollama")
     from sqlalchemy import text
     with SessionLocal() as db:
         name = db.execute(text("select current_database()")).scalar()
         assert name != "realestate", "refusing to run on the live database: set DATABASE_URL to a test copy"
     env = service_settings(Settings.load())   # as the service runs: its history length too
-    overrides = {**slot_overrides(from_config(agent_config_service.load(), env)), "llm_model": args.llm}
+    overrides = slot_overrides(from_config(agent_config_service.load(), env))
+    if args.llm:
+        overrides["llm_model"] = args.llm
     for item in args.set:
         k, v = item.split("=", 1)
         kind = type(getattr(env, k))
         overrides[k] = v.lower() in ("1", "true", "on") if kind is bool else kind(v)
     settings = dataclasses.replace(env, **overrides)
-    entry = next(e for e in load_entries(CATALOG, settings.voice_runs_root) if e.slug == args.llm)
+    if args.ollama:
+        def make_backend():
+            return OllamaBackend(settings, args.ollama, args.ollama_url)
+    else:
+        entry = next(e for e in load_entries(CATALOG, settings.voice_runs_root) if e.slug == args.llm)
+
+        def make_backend():
+            return LlamaCppBackend(settings, entry)
     only = {x for x in args.only.split(",") if x}
     todo = [s for s in SCENARIOS if not only or s.name in only]
     config = agent_config_service.load()
@@ -327,9 +344,9 @@ def main() -> None:
     results = []
     with cf.ThreadPoolExecutor(args.workers) as pool:
         for _ in range(args.repeat):   # one round after the other: a scenario's repeats book under the same phone number
-            results += pool.map(lambda s: run_scenario(s, settings, entry, args.greeting, jev, budget), todo)
+            results += pool.map(lambda s: run_scenario(s, settings, make_backend, args.greeting, jev, budget), todo)
             time.sleep(6)              # outcome() counts bookings from 5 s before a conversation's start
-    out = {"llm": args.llm, "overrides": args.set, "jev": args.jev, "usd": round(budget.spent, 5), "summary": summary(results), "results": results}
+    out = {"llm": args.llm or args.ollama, "overrides": args.set, "jev": args.jev, "usd": round(budget.spent, 5), "summary": summary(results), "results": results}
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1, default=str)
     print(json.dumps({**out["summary"], "usd": out["usd"]}))

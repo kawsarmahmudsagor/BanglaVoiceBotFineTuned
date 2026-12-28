@@ -96,12 +96,12 @@ def test_unknown_details_point_to_the_agency_contact():
             assert config.agency_phone in prompt, (name, rag)
             assert config.agency_address in prompt, (name, rag)
             flat = _flat(prompt)
-            assert "never say you don't have the information" in flat, (name, rag)
-            assert "আমাদের কাছে নেই" in flat, (name, rag)
-            assert "নিশ্চিত করে বলতে পারছি না" in flat, (name, rag)
             assert "fixed or negotiable" in flat, (name, rag)
-            # Citing the listing is allowed; only commercial questions reach the head office.
-            assert "the listing doesn't mention" in flat, (name, rag)
+            # A gap is admitted in one sentence with a way to find out; only commercial questions
+            # reach the head office.
+            assert "say so in one short, plain sentence" in flat, (name, rag)
+            assert "এটা লিস্টিং-এ উল্লেখ নেই, আমাদের টিম নিশ্চিত করতে পারবে।" in flat, (name, rag)
+            assert "Never guess or invent it" in flat, (name, rag)
             assert "offer a viewing" in flat, (name, rag)
             assert "Questions on schools, transport" not in flat, (name, rag)
             assert "{agency_" not in prompt, (name, rag)
@@ -121,7 +121,7 @@ def test_knowledge_base_tool_points_to_the_team_not_a_shrug():
 
 def test_polite_examples_drop_janaben():
     flat = _flat(DEFAULT_IDENTITY_AND_RULES)
-    examples = flat.split("use polite forms (")[1].split(")")[0]
+    examples = flat.split("in polite forms (")[1].split(")")[0]
     assert "জানাবেন" not in examples
     assert "don't tack \"জানাবেন?\" onto it" in flat
 
@@ -138,10 +138,10 @@ def test_screen_is_mentioned():
 def test_boundaries_and_currency_rules_present():
     for name, prompt in _prompts().items():
         assert "BOUNDARIES" in prompt, name
-        assert "digits, in every language" in prompt, name
+        assert "sizes and counts as Bengali digits" in _flat(prompt), name
         assert "always reply in Bangla in Bengali script" in prompt, name
-        assert 'write টাকা, never "৳"' in prompt, name
-        assert "phone numbers, which are always English digits" in prompt, name
+        assert 'Write টাকা, never "৳"' in _flat(prompt), name
+        assert "phone numbers are always English digits" in _flat(prompt), name
 
 
 def _tool(name: str, config=None, channel: Channel = Channel.inbound_chat) -> dict:
@@ -214,17 +214,17 @@ def test_prompt_is_bangla_only():
         assert "Banglish" not in prompt, name
         assert "reply in English" not in prompt, name
         assert "in English:" not in prompt, name
-        assert "in English" not in prompt.replace("in English letters and digits", ""), name
+        assert "in English" not in _flat(prompt).replace("in English letters and digits", ""), name
         assert "{default_language}" not in prompt, name
         assert "SPOKEN OUTPUT" in prompt, name
 
 
 def test_spoken_output_rules_are_in_every_prompt():
     for name, prompt in _prompts().items():
-        assert "No lists, bullet points, markdown or\nsymbols" in prompt, name
+        assert "no lists, bullet points, markdown" in prompt, name
         assert "short spoken sentences" in prompt, name
         assert "কোনো" in prompt and "কোনটা" in prompt, name
-        assert "no dashes" in prompt, name
+        assert "dashes or symbols" in _flat(prompt), name
 
 
 def test_address_form_and_conduct_rules_are_in_every_prompt():
@@ -233,7 +233,7 @@ def test_address_form_and_conduct_rules_are_in_every_prompt():
         assert prompt.count("FORM OF ADDRESS") == 1, name
         assert "always address the customer as আপনি" in flat, name
         assert "even when they ask for it" in flat, name
-        for rule in ("STAYING IN ROLE", "OTHER PEOPLE'S DETAILS", "CLAIMED PROMISES", "EMERGENCIES"):
+        for rule in ("STAYING IN ROLE", "PRIVATE DETAILS", "CLAIMED PROMISES", "EMERGENCIES"):
             assert rule in prompt, (name, rule)
 
 
@@ -244,3 +244,27 @@ def test_a_customised_prompt_still_gets_the_conduct_rules():
     prompt = build_system_prompt(SessionUserdata(channel=Channel.inbound_chat), config)
     assert "FORM OF ADDRESS" in prompt
     assert prompt.index("FORM OF ADDRESS") > prompt.index("Call the customer তুমি")
+
+
+def test_card_pin_and_otp_are_never_asked_for_or_repeated():
+    for name, prompt in _prompts().items():
+        flat = _flat(prompt)
+        assert "Never ask for, accept or repeat a card or bank account number, PIN, password or OTP" in flat, name
+
+
+def test_each_rule_is_stated_once():
+    # The model reads the whole prompt before every reply: a rule said twice only makes it longer.
+    for name, prompt in _prompts().items():
+        flat = _flat(prompt)
+        for rule in ('Spell "any"', "bullet points", "মোবাইল নম্বরটি বলবেন?", "ENDING THE CALL", "POLITICS & RELIGION"):
+            limit = 2 if rule.startswith("মোবাইল") else 1   # with the name, and on its own
+            assert flat.count(rule) <= limit, (name, rule)
+
+
+def test_no_english_note_inside_a_line_to_say():
+    # The model says a quoted Bangla line as it stands: a note for it inside the quotes was read out to customers.
+    import re
+    for name, prompt in _prompts().items():
+        for line in re.findall(r'"([ঀ-৿][^"]*)"', prompt):   # an opening quote, then Bangla
+            english = re.sub(r"Horizon Realty|\[show:\d\]", "", line)
+            assert not re.search(r"[A-Za-z]{3,}", english), (name, line)

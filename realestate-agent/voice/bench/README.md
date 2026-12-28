@@ -3,8 +3,10 @@
 Run on the VM from `realestate-agent/` with `.env` loaded, `PYTHONPATH=voice` and `DATABASE_URL` pointing at a **test copy**
 of the database: scripted calls write bookings (`text_bench` refuses the live name). LLM calls cost OpenRouter credits.
 
-- `text_bench`: 15 scripted conversations through the real prompt, tools and LLM, no audio. `rescore` corrects runs saved
+- `text_bench`: 18 scripted conversations through the real prompt, tools and LLM, no audio. `rescore` corrects runs saved
   before 2026-12-22's harness fixes.
+- `text_bench --ollama gemma4:26b`: the same on a local Ollama model, no credits. Gemma skips more tool calls than Luna, so compare
+  one prompt with another, not with the Luna numbers below.
 - `customer_audio` then `voice_bench`: synthesized customer speech over the call WebSocket (latency = last speech sample
   sent to first reply audio), `--special` for interruptions, noise and pauses, `--snr` for background noise.
 - `text_bench --jev --max-usd X`: the same with the Jev pipeline on; `intent_bench`: Jev, the lookup arguments and the quick line alone

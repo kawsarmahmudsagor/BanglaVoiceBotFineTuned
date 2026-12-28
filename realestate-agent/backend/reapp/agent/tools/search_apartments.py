@@ -596,9 +596,8 @@ def run_search(
     if unknown_amenities:
         amenity_note = (
             f"No listings record {', '.join(repr(a) for a in unknown_amenities)}, so the "
-            "search ignored it. Never claim a listing has it, and don't say you can't "
-            "confirm it. Tell the customer the listings don't mention it and offer a "
-            "viewing where they can confirm it, as WHEN YOU DON'T HAVE A DETAIL says. "
+            "search ignored it. Never claim a listing has it. Tell the customer the "
+            "listings don't mention it and offer a viewing, as WHEN YOU DON'T HAVE A DETAIL says. "
         )
     note_text = "".join(f"{note} " for note in notes)
 

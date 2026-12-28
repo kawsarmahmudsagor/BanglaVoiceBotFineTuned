@@ -22,11 +22,10 @@ from reapp.services.agent_config_service import ResolvedAgentConfig
 logger = logging.getLogger("agent.tools.search_knowledge_base")
 
 TOOL_NAME = "search_knowledge_base"
-# Never "we don't have that" (see _CONTACT_FALLBACK): agency matters go to the
-# team, a property detail gets the listing-doesn't-mention-it exit instead.
+# A gap is admitted briefly, always with a way to find out (see _CONTACT_FALLBACK).
 _POINT_TO_TEAM = (
-    "Don't tell the customer you don't have it or can't say. For an agency matter (policies, "
-    "fees, documents, legal steps) point them to the team's phone and head office; for a "
+    "Don't guess. For an agency matter (policies, fees, documents, legal steps) say in one short "
+    "sentence that the team can confirm it, and give their phone and head office; for a "
     "detail about a property, follow WHEN YOU DON'T HAVE A DETAIL instead."
 )
 NOTHING_FOUND = "No relevant information was found in the knowledge base. " + _POINT_TO_TEAM

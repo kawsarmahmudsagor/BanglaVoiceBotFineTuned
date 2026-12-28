@@ -97,11 +97,12 @@ A too-small value truncates the prompt on long calls.
 ## Tests
 
 ```bash
-docker compose up -d postgres chroma   # the backend suite needs them
-scripts/test.sh                         # backend, voice, frontend
+scripts/test.sh            # backend, voice, frontend
+scripts/test-backend.sh    # the backend alone; extra arguments go to pytest
 ```
 
-By hand: backend `cd backend && env -u VIRTUAL_ENV uv run --extra dev pytest -q`; voice
+The backend suite needs docker only: it starts a throwaway Postgres with the demo data on port 55433 (`TEST_PG_PORT`)
+and removes it afterwards. By hand: voice
 `cd voice && .venv/bin/python -m pytest -q` (PC: `.venv/Scripts/python -m pytest -q` after
 `voice/scripts/setup_venv_pc.sh`); frontend `pnpm test`, `pnpm exec tsc --noEmit`, `pnpm lint`,
 `pnpm build`. On Windows `pnpm build` fails in the standalone trace step (symlink EPERM); build on
