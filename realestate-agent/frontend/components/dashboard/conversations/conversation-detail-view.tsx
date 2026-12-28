@@ -3,7 +3,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeftIcon, ChevronRightIcon, Trash2Icon, WrenchIcon } from 'lucide-react';
+import {
+  ArrowLeftIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  Trash2Icon,
+  WrenchIcon,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/dashboard/confirm-dialog';
 import { PageHeader } from '@/components/dashboard/page-header';
@@ -124,41 +130,69 @@ export function ConversationDetailView({ id }: { id: string }) {
 
       <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
         <MetaCard c={c} className="lg:order-2 lg:self-start" />
-        <SectionCard
-          title="Transcript"
-          className="lg:order-1 lg:col-span-2"
-          action={
-            c.status === 'active' ? (
-              <StatusPill tone="success" pulse>
-                Live, updating
-              </StatusPill>
-            ) : undefined
-          }
-        >
-          {c.messages.length === 0 ? (
-            <p className="text-muted-foreground py-8 text-center text-sm">
-              Nothing was said in this conversation.
-            </p>
-          ) : (
-            <ol className="grid gap-3" aria-label="Messages, oldest first">
-              {c.messages.map((m) => (
-                <Message key={m.id} m={m} agentLabel="Agent" customerLabel={name} />
-              ))}
-            </ol>
-          )}
-        </SectionCard>
+        <div className="grid gap-4 sm:gap-6 lg:order-1 lg:col-span-2 lg:self-start">
+          {c.has_audio && <Recording id={c.id} />}
+          <SectionCard
+            title="Transcript"
+            action={
+              c.status === 'active' ? (
+                <StatusPill tone="success" pulse>
+                  Live, updating
+                </StatusPill>
+              ) : undefined
+            }
+          >
+            {c.messages.length === 0 ? (
+              <p className="text-muted-foreground py-8 text-center text-sm">
+                Nothing was said in this conversation.
+              </p>
+            ) : (
+              <ol className="grid gap-3" aria-label="Messages, oldest first">
+                {c.messages.map((m) => (
+                  <Message key={m.id} m={m} agentLabel="Agent" customerLabel={name} />
+                ))}
+              </ol>
+            )}
+          </SectionCard>
+        </div>
       </div>
 
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
         title="Delete this conversation?"
-        description="The transcript is removed for good. The lead and any booking stay."
+        description="The transcript and the recording are removed for good. The lead and any booking stay."
         confirmLabel="Delete conversation"
         onConfirm={remove}
         busy={deleting}
       />
     </>
+  );
+}
+
+/** The call's sound, saved when it ended. */
+function Recording({ id }: { id: string }) {
+  return (
+    <SectionCard
+      title="Recording"
+      description="The customer is on the left channel, the agent on the right."
+      action={
+        <Button asChild size="sm" variant="outline">
+          <a href={api.conversations.audioUrl(id, true)} download>
+            <DownloadIcon aria-hidden="true" />
+            Download
+          </a>
+        </Button>
+      }
+    >
+      <audio
+        controls
+        preload="metadata"
+        src={api.conversations.audioUrl(id)}
+        aria-label="Recording of the conversation"
+        className="w-full"
+      />
+    </SectionCard>
   );
 }
 

@@ -48,6 +48,8 @@ class ConversationDetail(ConversationOut):
     client_name: str | None = None
     client_email: str | None = None
     client_phone: str | None = None
+    # Its sound was saved (GET /api/conversations/{id}/audio).
+    has_audio: bool = False
     messages: list[ConversationMessageOut]
 
 

@@ -747,3 +747,23 @@ def test_a_call_leaves_its_log(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert str(c.controller.userdata.conversation_id) in path.name
     assert "greeting:" in text and 'Customer: "হ্যালো"' in text and "=== Call summary" in text
+
+
+def test_the_call_is_recorded_beside_its_transcript(tmp_path):
+    call = Call(conversations_dir=tmp_path)
+    call.controller.start()
+    recording = call.session.audio.recording
+    recording.mic(bytes(3200))
+    call.metrics({"transcript": "হ্যালো", "reply": "জি বলুন"})
+    recording.bot(bytes(6400), 32000)
+    call.controller.end("disconnect")
+    (text,), (sound,) = tmp_path.glob("*.txt"), tmp_path.glob("*.flac")
+    assert sound.stem == text.stem and str(call.controller.userdata.conversation_id) in sound.stem
+    assert call.session.audio.recording is None   # the slot's next call has its own
+    assert len(list(tmp_path.iterdir())) == 2
+
+
+def test_no_recording_when_switched_off(tmp_path):
+    call = Call(conversations_dir=tmp_path, save_audio=False)
+    call.controller.start()
+    assert getattr(call.session.audio, "recording", None) is None

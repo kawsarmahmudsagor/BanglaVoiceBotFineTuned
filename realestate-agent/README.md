@@ -192,6 +192,7 @@ Everything is saved under `logs/` (`VOICE_LOGS_DIR`), the dashboard shows only t
 |---|---|
 | `logs/turns/<channel>_<date>_<time>_<conversation id>.log` | One readable file per call: every step of every reply with its timing, tokens and USD cost, running averages, a call summary. The file opens with how to read it. |
 | `logs/conversations/<channel>_<date>_<time>_<conversation id>.txt` | One plain transcript per conversation, the same as on the dashboard's Conversations page. Not masked, never cleaned up; deleting the conversation in the dashboard deletes it. `python -m revoice.export_conversations` adds missing ones from the database. |
+| `logs/conversations/<the same name>.flac` | The call's sound, saved when it ends: the customer on the left channel, the agent on the right, with the real pauses. Play or download it on the conversation's page. About 1-2 MB per minute, never cleaned up; deleting the conversation deletes it. Off with `VOICE_SAVE_AUDIO=off`. It holds real voices: tell callers they are recorded. |
 | `logs/latency-<YYYY-MM-DD>.jsonl` | The same steps for scripts, one JSON object each, by UTC date; nothing that was said |
 | `logs/services/{voice,backend,scheduler}.log` | What each service prints (the last 5 files of 10 MB) |
 | `logs/slot-<n>/` | Raw debugging data per call slot: full turn records, the prompt, recordings of what the customer said |

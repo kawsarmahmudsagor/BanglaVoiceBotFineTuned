@@ -38,6 +38,7 @@ from revoice.phone_reader import PhoneReader
 from revoice.reply_filter import ListingFocusFilter
 from revoice.slots import Slot
 from revoice.tools import RealEstateTools
+from voicebot.call_audio import CallRecorder
 
 log = logging.getLogger(__name__)
 
@@ -127,7 +128,8 @@ class CallController:
     def __init__(self, slot: Slot, ticket: Ticket, emit: Callable[[object], None], *,
                  metrics: MetricsDispatcher | None = None, end_call_wait_s: float = END_CALL_WAIT_S,
                  phone_reader: PhoneReader | None = None, call_log: CallLog | None = None,
-                 conversations_dir: Path | None = None, assistant: Assistant | None = None) -> None:
+                 conversations_dir: Path | None = None, save_audio: bool = True,
+                 assistant: Assistant | None = None) -> None:
         self.slot = slot
         self.ticket = ticket
         self._emit = emit
@@ -136,6 +138,8 @@ class CallController:
         self._phone_reader = phone_reader
         self._assistant = assistant   # gives the call its Jev pipeline while that is switched on
         self._conversations_dir = conversations_dir   # readable copies of the transcripts; None: only the database
+        self._save_audio = save_audio and conversations_dir is not None   # the call's sound beside its copy
+        self._recorder: CallRecorder | None = None
         self._log = call_log or CallLog(Path("logs"))   # writes nothing until its start()
         self._asked_phone = False                  # the agent's last reply asked for the caller's number
         self._endpoint_s: float | None = None      # the recorder's own turn-end silence, while PHONE_SILENCE_S is set
@@ -238,6 +242,9 @@ class CallController:
         # The browser plays raw PCM: tell it the TTS output format before the greeting's audio (the playground sends
         # the whole config here; only the format is for a visitor's eyes, the config also carries the prompts).
         self._emit({"type": "config", "output_format": getattr(session.audio, "output_format", None)})
+        if self._save_audio:
+            rate = (getattr(session.audio, "output_format", None) or {}).get("sample_rate", 24000)
+            self._recorder = session.audio.recording = CallRecorder(self._conversations_dir, rate)
         # Inbound: the voice's greeting clip, the rendered template if it has none (D7); outbound: the personal line.
         mode = "text" if userdata.channel.is_outbound or not _clip_greets(session) else "clip"
         session.handle({"type": "start_call", "greeting_mode": mode, "greeting_text": greeting})
@@ -516,6 +523,9 @@ class CallController:
                 session.handle(command)
             except Exception:
                 log.exception("session %s failed", command["type"])
+        if self._recorder is not None:
+            session.audio.recording = None   # the slot's next call has its own
+            self._recorder.stop()
         # The last turn's record (the caller's goodbye and the reply to it) is written just after the reply ends: let it
         # reach the transcript before the records are cut off.
         try:
@@ -555,7 +565,7 @@ class CallController:
         try:
             if persister is not None:
                 persister.flush()
-            transcript.finish()
+            transcript.finish(self._recorder)
             # Earlier failed writes first: a lost answered_at retried after the row is completed would be refused.
             self._buffer.retry()
             if userdata.call_schedule_id is not None:

@@ -138,6 +138,7 @@ def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, 
     from voicebot.stt import make_recorder, timing_callbacks
     from voicebot.timing import TurnTimer, append_jsonl, append_turn_text
     from voicebot.tts import list_voices, make_tts, output_format, warm_up
+    from voicebot.call_audio import ConversationAudio
     from voicebot.conversation_files import ConversationLog
     from voicebot.turn_files import TurnFileLog
     from voicebot.web import (FALLBACK, _build_diarizer_factory, _build_rag, _build_word_aligner, _conversation,
@@ -203,6 +204,8 @@ def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, 
     turns_jsonl, turns_text = logs_dir / TURNS_JSONL, logs_dir / TURNS_TEXT
     turn_log = TurnFileLog(logs_dir) if turn_files else None
     conversation_log = ConversationLog(logs_dir) if turn_files else None
+    if conversation_log is not None and browser and s.save_conversation_audio:
+        audio.recording = conversation_log.audio = ConversationAudio(conversation_log.folder, conversation_log.current)
 
     def sink(record: dict) -> None:
         try:

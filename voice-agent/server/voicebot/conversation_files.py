@@ -75,9 +75,26 @@ class ConversationLog:
         self._folder, self._channel = Path(logs_dir) / CONVERSATIONS_SUBDIR, channel
         self._lock = threading.Lock()
         self._file: ConversationFile | None = None
+        self.audio = None   # voicebot.call_audio.ConversationAudio, or None: ends with the conversation
+
+    @property
+    def folder(self) -> Path:
+        return self._folder
+
+    def current(self) -> ConversationFile:
+        """The running conversation's file; its path is None until the customer says something."""
+        with self._lock:
+            return self._open()
+
+    def _open(self) -> ConversationFile:
+        if self._file is None:
+            self._file = ConversationFile(self._folder, self._channel, str(uuid.uuid4()), you="You", bot="Bot")
+        return self._file
 
     def __call__(self, record: dict) -> None:
         try:
+            if record.get("event") == "conversation_cleared" and self.audio is not None:
+                self.audio.end()
             with self._lock:
                 self._write(record)
         except Exception:
@@ -89,8 +106,7 @@ class ConversationLog:
             self._file = None
         if event is not None and event != "greeting":
             return
-        if self._file is None:
-            self._file = ConversationFile(self._folder, self._channel, str(uuid.uuid4()), you="You", bot="Bot")
+        self._open()
         at, note = _when(record.get("ts")), "interrupted" if record.get("interrupted") else ""
         if event == "greeting":
             self._file.add("assistant", record.get("text"), at, note=note)

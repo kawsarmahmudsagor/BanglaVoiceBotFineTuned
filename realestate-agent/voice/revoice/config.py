@@ -30,6 +30,7 @@ class VoiceConfig:
     slots: int = 3
     logs_dir: Path = Path("logs")
     log_customer_text: bool = True   # VOICE_LOG_CUSTOMER_TEXT: off keeps what was said out of every log and saves no audio
+    save_audio: bool = True         # VOICE_SAVE_AUDIO: each call's sound beside its transcript in logs/conversations/
     log_retention_days: int = 14     # VOICE_LOG_RETENTION_DAYS: older call logs are removed; 0 = keep all
     heartbeat_s: float = 30
     drain_timeout_s: float = 300
@@ -56,6 +57,7 @@ class VoiceConfig:
             slots=int(env.get("VOICE_SLOTS", cls.slots)),
             logs_dir=settings.logs_path,
             log_customer_text=_on(env.get("VOICE_LOG_CUSTOMER_TEXT")),
+            save_audio=_on(env.get("VOICE_SAVE_AUDIO")),
             log_retention_days=int(env.get("VOICE_LOG_RETENTION_DAYS") or cls.log_retention_days),
             heartbeat_s=float(env.get("VOICE_HEARTBEAT_S", cls.heartbeat_s)),
             drain_timeout_s=float(env.get("VOICE_DRAIN_TIMEOUT_S", cls.drain_timeout_s)),

@@ -47,6 +47,8 @@ export interface ConversationDetail extends Conversation {
   client_name: string | null;
   client_email: string | null;
   client_phone: string | null;
+  /** The call's sound was saved: play it from api.conversations.audioUrl(id). */
+  has_audio: boolean;
   messages: ConversationMessage[];
 }
 

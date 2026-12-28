@@ -255,6 +255,9 @@ const conversations = {
   list: (params?: ConversationListParams) =>
     get<ConversationPage>(`/api/conversations${qs(params)}`),
   get: (id: UUID) => get<ConversationDetail>(`/api/conversations/${id}`),
+  /** The recording's address, for <audio> or a download link (the session cookie goes along). */
+  audioUrl: (id: UUID, download = false) =>
+    `${FASTAPI_URL}/api/conversations/${id}/audio${download ? '?download=true' : ''}`,
   delete: (id: UUID) => del(`/api/conversations/${id}`),
   bulkDelete: (ids: UUID[]) => post<BulkDeleteResult>('/api/conversations/bulk-delete', { ids }),
 };

@@ -111,9 +111,30 @@ def test_delete_removes_the_local_copies(api, monkeypatch, tmp_path):
     ids = [_conversation() for _ in range(3)]
     for i in ids:
         (tmp_path / f"inbound_chat_2026-12-23_10-00-00_{i}.txt").write_text("x")
+        (tmp_path / f"inbound_chat_2026-12-23_10-00-00_{i}.flac").write_bytes(b"x")
     assert api.delete(f"/api/conversations/{ids[0]}").status_code == 204
     api.post("/api/conversations/bulk-delete", json={"ids": [str(ids[1])]})
-    assert [p.name.split("_")[-1] for p in tmp_path.iterdir()] == [f"{ids[2]}.txt"]
+    assert sorted(p.name.split("_")[-1] for p in tmp_path.iterdir()) == [f"{ids[2]}.flac", f"{ids[2]}.txt"]
+
+
+def test_the_recording_is_played_and_downloaded(api, monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        routes_conversations, "get_settings", lambda: SimpleNamespace(conversations_path=tmp_path)
+    )
+    with_audio, without = _conversation(), _conversation()
+    name = f"inbound_chat_2026-12-28_10-00-00_{with_audio}.flac"
+    (tmp_path / name).write_bytes(b"fLaC0123456789")
+    assert api.get(f"/api/conversations/{with_audio}").json()["has_audio"] is True
+    assert api.get(f"/api/conversations/{without}").json()["has_audio"] is False
+    url = f"/api/conversations/{with_audio}/audio"
+    whole = api.get(url)
+    assert whole.content == b"fLaC0123456789" and whole.headers["content-type"] == "audio/flac"
+    assert whole.headers["content-disposition"].startswith("inline")
+    part = api.get(url, headers={"Range": "bytes=4-6"})   # the player's seeking
+    assert part.status_code == 206 and part.content == b"012"
+    saved = api.get(url, params={"download": True}).headers["content-disposition"]
+    assert saved.startswith("attachment") and name in saved
+    assert api.get(f"/api/conversations/{without}/audio").status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -121,6 +142,7 @@ def test_delete_removes_the_local_copies(api, monkeypatch, tmp_path):
     [
         ("get", "/api/conversations"),
         ("get", f"/api/conversations/{uuid.uuid4()}"),
+        ("get", f"/api/conversations/{uuid.uuid4()}/audio"),
         ("delete", f"/api/conversations/{uuid.uuid4()}"),
         ("post", "/api/conversations/bulk-delete"),
     ],

@@ -19,10 +19,12 @@ from reapp.db.session import SessionLocal
 from reapp.models.call_schedule import CallStatus
 from reapp.models.conversation import MessageRole
 from reapp.repositories import call_schedule_repo, conversation_repo
+from voicebot.call_audio import CallRecorder
 from voicebot.conversation_files import ConversationFile, tool_line
 
 log = logging.getLogger(__name__)
 
+AUDIO_WAIT_S = 5.0   # the file is written during the call; at its end only the last seconds are left
 _LIVE_CALL_STATUSES = {CallStatus.dispatched, CallStatus.in_progress}
 _ROLES = {role.value for role in MessageRole}
 
@@ -151,14 +153,17 @@ class CallTranscript:
         self._file.add(row["role"], tool_line(row["tool_name"], row["tool_args"]) if tool else row["text"],
                        row["created_at"])
 
-    def finish(self) -> None:
-        """Waits for the queued messages, then marks the conversation ended and links the lead found in the call.
+    def finish(self, audio: CallRecorder | None = None) -> None:
+        """Waits for the queued messages, saves the call's audio beside the readable copy (first, so the dashboard has it
+        once the conversation reads ended), then marks the conversation ended and links the lead found in the call.
         Safe to call twice. A write that fails is left in the buffer for the caller's retry()."""
         with self._lock:
             if self._closed:
                 return
             self._closed = True
         self._writer.shutdown(wait=True)
+        if audio is not None and not audio.save(lambda: self._file and self._file.path).wait(AUDIO_WAIT_S):
+            log.warning("the audio of conversation %s is still being saved", self.conversation_id)
 
         def end() -> None:
             self._create()

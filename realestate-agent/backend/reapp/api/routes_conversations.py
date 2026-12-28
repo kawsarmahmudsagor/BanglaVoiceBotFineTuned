@@ -1,8 +1,10 @@
 import logging
 import uuid
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from reapp.api.deps import get_current_admin, get_db
@@ -69,6 +71,11 @@ def list_conversations(
     return ConversationPage(items=list_items(rows), total=total, limit=limit, offset=offset)
 
 
+def _audio_file(conversation_id: uuid.UUID) -> Path | None:
+    """The call's recording, saved by the voice service when the call ends."""
+    return next(iter(get_settings().conversations_path.glob(f"*_{conversation_id}.flac")), None)
+
+
 @router.get("/{conversation_id}", response_model=ConversationDetail)
 def get_conversation(conversation_id: uuid.UUID, db: Session = Depends(get_db)) -> ConversationDetail:
     conversation = conversation_repo.get(db, conversation_id)
@@ -81,15 +88,31 @@ def get_conversation(conversation_id: uuid.UUID, db: Session = Depends(get_db)) 
         client_name=client.full_name if client else None,
         client_email=client.email if client else None,
         client_phone=client.phone if client else None,
+        has_audio=_audio_file(conversation_id) is not None,
         messages=[ConversationMessageOut.model_validate(message) for message in messages],
     )
 
 
+@router.get("/{conversation_id}/audio")
+def get_conversation_audio(conversation_id: uuid.UUID, download: bool = False) -> FileResponse:
+    """The call's sound (FLAC, the customer left and the agent right), to play or to save."""
+    path = _audio_file(conversation_id)
+    if path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This conversation has no recording")
+    return FileResponse(
+        path,
+        media_type="audio/flac",
+        filename=path.name,
+        content_disposition_type="attachment" if download else "inline",
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
 def _delete_copies(ids: list[uuid.UUID]) -> None:
-    """The readable copies in logs/conversations/ go with the conversations."""
+    """The readable copies and recordings in logs/conversations/ go with the conversations."""
     folder = get_settings().conversations_path
     for conversation_id in ids:
-        for path in folder.glob(f"*_{conversation_id}.txt"):
+        for path in [*folder.glob(f"*_{conversation_id}.txt"), *folder.glob(f"*_{conversation_id}.flac")]:
             try:
                 path.unlink(missing_ok=True)
             except OSError as exc:

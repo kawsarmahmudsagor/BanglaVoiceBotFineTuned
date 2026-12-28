@@ -153,6 +153,7 @@ class Settings:
     web_ssl_certfile: Path | None = None
     web_ssl_keyfile: Path | None = None
     clip_record_dir: Path | None = None
+    save_conversation_audio: bool = True   # SAVE_CONVERSATION_AUDIO: a FLAC beside each logs/conversations/ transcript
     stt_final: str = "r-5af3e11f"
     stt_realtime: str = "off"
     tts_model: str = "r-238b721e"
@@ -278,6 +279,7 @@ class Settings:
             web_ssl_certfile=certfile,
             web_ssl_keyfile=keyfile,
             clip_record_dir=path_or_none("CLIP_RECORD_DIR"),
+            save_conversation_audio=get("SAVE_CONVERSATION_AUDIO", "true", _bool),
             stt_final=get("STT_FINAL", "r-5af3e11f"),
             stt_realtime=get("STT_REALTIME", "off"),
             tts_model=get("TTS_MODEL", "r-238b721e"),

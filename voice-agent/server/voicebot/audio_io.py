@@ -155,8 +155,13 @@ class BrowserAudio:
         # voicebot.diarizer.Diarizer or None: gets every unmuted mic frame (v4 spec).
         self.diarizer = None
         self._lead: tuple[float, float] | None = None   # play_lead: (when it was sent, its seconds)
+        # voicebot.call_audio's CallRecorder or ConversationAudio, or None: gets both sides' audio, only to save it.
+        self.recording = None
 
     def on_client_audio(self, data: bytes) -> None:
+        recording = self.recording
+        if recording is not None:   # muted: what the bot hears, silence
+            recording.mic(bytes(len(data)) if self._muted else data)
         d = self.diarizer
         if not self._muted:
             gate = getattr(d, "gate", None)   # a level-based isolator silences what is far quieter than the customer
@@ -177,10 +182,22 @@ class BrowserAudio:
     def set_sink(self, send_binary: Callable[[bytes], None] | None) -> None:
         with self._lock:
             self._sink = send_binary
+        recording = self.recording
+        if send_binary is None and recording is not None:
+            recording.disconnected()
+
+    def _send(self, sink: Callable[[bytes], None], chunk: bytes) -> None:
+        sink(chunk)
+        recording = self.recording
+        if recording is not None and self.output_format.get("channels", 1) == 1:
+            recording.bot(chunk, self.output_format.get("sample_rate", 24000))
 
     def cut(self) -> None:
         with self._lock:
             self._generation += 1
+        recording = self.recording
+        if recording is not None:
+            recording.cut()
 
     def play_pcm(self, pcm: bytes, on_first_audio: Callable[[], None]) -> float:
         """Send ready s16le audio in output_format (the call greeting, voicebot.greeting) in 100 ms chunks. A cut()
@@ -200,7 +217,7 @@ class BrowserAudio:
             if not sent:
                 on_first_audio()
             chunk = pcm[i:i + step]
-            sink(chunk)
+            self._send(sink, chunk)
             sent += len(chunk)
         return sent / bytes_per_s
 
@@ -253,7 +270,7 @@ class BrowserAudio:
             if not sent and self._lead is not None:
                 lead_s = max(self._lead[1], time.monotonic() - self._lead[0])
             first()
-            sink(chunk)
+            self._send(sink, chunk)
             sent += len(chunk)
 
         def is_current() -> bool:
