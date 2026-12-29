@@ -84,9 +84,12 @@ _ENGLISH_IN_BENGALI = {
 }  # fmt: skip
 
 # Word as written -> how the voice should get it. কোন ("which") is said "kono" without the hasanta; num2words
-# and the LLM write some teens the old way (ষোল), which the voice says without the last "o". A respelt word must
-# stand alone, so "যেকোন" or "কোনটা" are left as they are.
-_RESPELLINGS = {"কোন": "কোন্", "এগার": "এগারো", "পনের": "পনেরো", "ষোল": "ষোলো", "সতের": "সতেরো", "আঠার": "আঠারো"}
+# and the LLM write some teens the old way (ষোল), which the voice says without the last "o", and num2words has rare
+# forms of a few others (৫২ as বাহান্ন). A respelt word must stand alone, so "যেকোন" or "কোনটা" are left as they are;
+# _bn_words respells numbers itself, for the ones with an ending (৫২টি).
+_RESPELLINGS = {"কোন": "কোন্", "এগার": "এগারো", "পনের": "পনেরো", "ষোল": "ষোলো", "সতের": "সতেরো", "আঠার": "আঠারো",
+                "পঁইত্রিশ": "পঁয়ত্রিশ", "সাতত্রিশ": "সাঁইত্রিশ", "চৌচল্লিশ": "চুয়াল্লিশ", "বাহান্ন": "বায়ান্ন",
+                "ছিষট্টি": "ছেষট্টি"}
 _RESPELL_RE = re.compile(
     rf"(?<![{_BN_CHAR}])({'|'.join(map(re.escape, _RESPELLINGS))})(?![{_BN_CHAR}])"
 )
@@ -95,6 +98,10 @@ _RESPELL_RE = re.compile(
 _DEKHE_RE = re.compile(rf"(?<![{_BN_CHAR}])দেখে(?![{_BN_CHAR}])")
 # "option" with an ending (অপশনগুলো, অপশনের) is said "oposhon" unless the প is marked as having no vowel.
 _OPTION_RE = re.compile(rf"(?<![{_BN_CHAR}])অপশন")
+# বর্গফুট is said "borgfut"; written as two words with the "o" spelt out it comes closer to "borgo fut".
+_SQFT_RE = re.compile(rf"(?<![{_BN_CHAR}])বর্গ\s?ফুট")
+# The LLM sometimes leaves out the space after a comma, and the voice then runs over it. Not inside a number.
+_TIGHT_COMMA_RE = re.compile(r",(?=[^\s\d,\"'”’)\]])")
 
 
 def _digit_runs(digits: str) -> str:
@@ -132,7 +139,8 @@ def _english_in_bengali(words: str) -> str:
 
 def _bn_words(value: int | float) -> str:
     # num2words writes hundreds the bookish way ("পাঁচশত"); people say "পাঁচশো".
-    return num2words(value, lang="bn").replace(",", "").replace("শত", "শো")
+    words = num2words(value, lang="bn").replace(",", "").replace("শত", "শো")
+    return " ".join(_RESPELLINGS.get(w, w) for w in words.split(" "))
 
 
 def _replace_token(match: re.Match[str]) -> str:
@@ -181,6 +189,8 @@ def to_speech(text: str) -> str:
     text = _LAKH_RE.sub(_lakh_as_crore, text)
     text = _PERCENT_RE.sub(" পার্সেন্ট", text)
     text = _TOKEN_RE.sub(_replace_token, text)
+    text = _TIGHT_COMMA_RE.sub(", ", text)
+    text = _SQFT_RE.sub("বর্গো ফুট", text)
     text = _OPTION_RE.sub("অপ্শন", text)
     text = _DEKHE_RE.sub("দে\u200cখে", text)
     return _RESPELL_RE.sub(lambda m: _RESPELLINGS[m.group(1)], text)

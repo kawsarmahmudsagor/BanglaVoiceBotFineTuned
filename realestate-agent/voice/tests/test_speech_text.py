@@ -44,8 +44,8 @@ def test_plain_text_unchanged():
         ("দাম ২৫ লাখ টাকা", "দাম পঁচিশ লাখ টাকা"),
         ("৳২৫ লাখ", "পঁচিশ লাখ টাকা"),
         ("ভাড়া ৳25,000", "ভাড়া পঁচিশ হাজার টাকা"),
-        ("ভাড়া ২২,০০০ টাকা, ১২০০ বর্গফুট", "ভাড়া বাইশ হাজার টাকা, এক হাজার দুইশো বর্গফুট"),
-        ("৫০০ বর্গফুট", "পাঁচশো বর্গফুট"),
+        ("ভাড়া ২২,০০০ টাকা, ১২০০ বর্গফুট", "ভাড়া বাইশ হাজার টাকা, এক হাজার দুইশো বর্গো ফুট"),
+        ("৫০০ বর্গফুট", "পাঁচশো বর্গো ফুট"),
         ("১০০ টাকা", "একশো টাকা"),
         ("৯০০", "নয়শো"),
         ("৫ম তলা", "পঞ্চম তলা"),
@@ -124,4 +124,32 @@ def test_respellings(text, expected):
     ("দেখেন, আমি দেখেছি, দেখেই বুঝবেন, না দেখে নয়", "দেখেন, আমি দেখেছি, দেখেই বুঝবেন, না দে\u200cখে নয়"),
 ])
 def test_words_the_voice_says_without_or_with_a_wrong_vowel(text, expected):
+    assert to_speech(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("৫২ লাখ টাকা", "বায়ান্ন লাখ টাকা"),
+    ("৫২টি", "বায়ান্নটি"),
+    ("বাহান্ন লাখ", "বায়ান্ন লাখ"),
+    ("১৫২ টাকা", "একশো বায়ান্ন টাকা"),
+    ("১৫টি", "পনেরোটি"),
+    ("৩৫, ৩৭, ৪৪, ৬৬", "পঁয়ত্রিশ, সাঁইত্রিশ, চুয়াল্লিশ, ছেষট্টি"),
+])
+def test_numbers_num2words_spells_oddly(text, expected):
+    assert to_speech(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("১,২০০ বর্গফুটের ফ্ল্যাট", "এক হাজার দুইশো বর্গো ফুটের ফ্ল্যাট"),
+    ("কত বর্গ ফুট?", "কত বর্গো ফুট?"),
+])
+def test_square_feet_keeps_its_o(text, expected):
+    assert to_speech(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("ভিউয়িং,সব ঠিক আছে তো?", "ভিউয়িং, সব ঠিক আছে তো?"),
+    ("২৫,০০০ টাকা, লিফট", "পঁচিশ হাজার টাকা, লিফট"),
+])
+def test_a_comma_gets_its_space(text, expected):
     assert to_speech(text) == expected

@@ -7,6 +7,9 @@ _CLOSE = "\"'”’)\\]}»"
 _SENTENCE = re.compile(
     rf"(?:[^।?!.]|\.(?![{_CLOSE}]*(?:\s|\Z)))*(?:[।?!]+|\.+)?[{_CLOSE}]*")
 
+# A closing check ("…সকাল দশটায়, সব ঠিক আছে তো?") is spoken on its own, so the comma before it is always a real pause.
+_CHECK = re.compile(r"(?<=,)\s*(?=(?:সব(?:কিছু)?\s*)?ঠিক আছে\s*(?:তো|কি)[^,]*\Z)")
+
 
 def split(text: str) -> list[str]:
     out: list[str] = []
@@ -14,5 +17,9 @@ def split(text: str) -> list[str]:
         for m in _SENTENCE.finditer(line):
             sentence = m.group().strip()
             if sentence:
-                out.append(sentence)
+                m = _CHECK.search(sentence)
+                if m and m.start() >= 20:   # F5 says a very short piece ("জি,") badly
+                    out += [sentence[:m.start()], sentence[m.end():]]
+                else:
+                    out.append(sentence)
     return out

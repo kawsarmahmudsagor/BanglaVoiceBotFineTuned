@@ -34,3 +34,10 @@ def test_split_never_punctuation_only():
 
 def test_split_blank():
     assert split("  \n ") == []
+
+
+def test_split_closing_check_is_its_own_piece():
+    assert split("ফ্ল্যাটটি দেখতে কাল সকাল দশটার ভিউয়িং, সব ঠিক আছে তো?") == [
+        "ফ্ল্যাটটি দেখতে কাল সকাল দশটার ভিউয়িং,", "সব ঠিক আছে তো?"]
+    assert split("জি, ঠিক আছে তো?") == ["জি, ঠিক আছে তো?"]
+    assert split("আপনার জন্য সব ঠিক করা আছে, আসবেন তো?") == ["আপনার জন্য সব ঠিক করা আছে, আসবেন তো?"]
