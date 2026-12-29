@@ -83,6 +83,8 @@ exports it into the voice process). `.env.example` documents every key. The voic
 - **Jev pipeline** is a switch in the same place, off by default (`voicebot/jev`, `voice/revoice/jev_profile.py`). On: Jev, a small decision
   model, starts clear searches before the main LLM asks for them, and the chosen lightweight model writes the short line said meanwhile;
   code drops a line that states a result, price or promise. Off: the main LLM alone with the fixed "one moment" clips (`VOICE_FILLERS`).
+- **Quick replies** is the switch above it, on by default: the short line said while a tool runs, Jev's written one or the fixed clip. Off, the
+  agent is silent until its answer is ready; Jev's early searches still run.
 - `LLAMA_CTX` (see below). The voice service runs the llama-server itself with `--parallel` = `VOICE_SLOTS`
   (one llama.cpp slot per call slot), port 8092, container `realestate-llama`; port and container are not env
   settings.

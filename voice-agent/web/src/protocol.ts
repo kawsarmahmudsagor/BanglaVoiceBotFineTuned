@@ -17,6 +17,8 @@ export interface Defaults { system_prompt: string; temperature: number; top_p: n
   tools?: boolean;
   /** The Jev pipeline: early lookups and written quick lines (absent: an older server). */
   jev?: boolean;
+  /** The short spoken lines of the Jev pipeline (absent: an older server). */
+  quick_replies?: boolean;
   /** Reasoning effort of a cloud LLM (used only when ServerConfig.llm_reasoning is true). */
   reasoning?: Reasoning }
 export type Reasoning = "off" | "low" | "medium" | "high";

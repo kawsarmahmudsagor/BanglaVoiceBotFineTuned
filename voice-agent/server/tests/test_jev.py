@@ -83,6 +83,17 @@ def test_only_a_sure_search_is_planned(models):
     assert plans == [None]
 
 
+def test_without_quick_replies_the_search_is_still_planned_and_no_line_is_written():
+    models, plans = FakeModels(), []
+    turn = CallAssist(models, PROFILE, SCHEMAS)(MESSAGES, None)
+    turn.plan(plans.append)
+    wait_for(lambda: plans)
+    turn.tools(tool(location="Uttara"))
+    time.sleep(0.05)
+    assert plans[0]["name"] == "search_apartments" and models.asked == []
+    assert "lines" not in turn.record() and "failed" not in turn.record()
+
+
 def test_small_talk_gets_no_line():
     turn, said, plans = start(FakeModels("small_talk"))
     wait_for(lambda: plans and "line_ms" in turn.record())

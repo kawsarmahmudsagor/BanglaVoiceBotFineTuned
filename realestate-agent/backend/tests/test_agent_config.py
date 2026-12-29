@@ -22,7 +22,7 @@ _COLUMNS = [
     "tts_nfe_step", "tts_sh_voices", "rag_enabled", "rag_top_k", "rag_similarity_threshold",
     "embedding_model", "chunk_size", "chunk_overlap", "embedding_migration_status",
     "embedding_migration_target", "embedding_migration_error", "greeting_followup",
-    "barge_in_enabled", "speaker_filter", "jev_enabled", "quick_line_model",
+    "barge_in_enabled", "speaker_filter", "jev_enabled", "quick_replies_enabled", "quick_line_model",
 ]  # fmt: skip
 
 
@@ -392,6 +392,17 @@ def test_call_switches_round_trip_and_ignore_null(api):
     assert api.patch("/api/agent-config", json={"speaker_filter": None}).json()["speaker_filter"] == "off"
     assert api.patch("/api/agent-config", json={"speaker_filter": "both"}).status_code == 422
     assert agent_config_service.resolve(None).speaker_filter == "diarization"
+
+
+def test_quick_replies_are_on_until_switched_off(api):
+    assert agent_config_service.resolve(None).quick_replies_enabled is True
+    assert api.get("/api/agent-config").json()["quick_replies_enabled"] is True
+    body = api.patch("/api/agent-config", json={"quick_replies_enabled": False}).json()
+    assert body["quick_replies_enabled"] is False
+    assert agent_config_service.load().quick_replies_enabled is False
+    # null leaves it alone, and the Jev switch does not touch it
+    body = api.patch("/api/agent-config", json={"quick_replies_enabled": None, "jev_enabled": True}).json()
+    assert (body["quick_replies_enabled"], body["jev_enabled"]) == (False, True)
 
 
 def test_the_jev_pipeline_is_off_until_switched_on(api):

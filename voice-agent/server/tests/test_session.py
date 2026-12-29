@@ -1714,6 +1714,21 @@ def test_the_jev_pipeline_is_a_setting_off_by_default(make, events):
     s.handle({"type": "update_settings", "jev": False})
     assert s.turn_assist is None
 
+def test_quick_replies_switched_off_say_nothing(make, conv, audio, sink, events):
+    s = make(shop=MockShop.load(), tools_enabled=True); leads, given = [], []
+    audio.play_lead = lambda pcm, on_first: leads.append(pcm)
+    s.stream.engine = object(); s.tool_filler = lambda names: b"pcm"
+    s.turn_assist = lambda messages, say: given.append(say) or Helper(say, at_once=False)
+    assert s.config()["defaults"]["quick_replies"] is True
+    s.handle({"type": "update_settings", "quick_replies": "no"})
+    assert events[-1]["code"] == "bad_settings" and s.quick_replies is True
+    s.handle({"type": "update_settings", "quick_replies": False})
+    assert s.config()["defaults"]["quick_replies"] is False and s.turn_assist is not None
+    s.backend = ToolBackend([[OFFERS], ["অফার আছে।"]])
+    s.handle({"type": "send_text", "text": "অফার?"}); wait_for(lambda: sink)
+    assert given == [None] and leads == [] and sink[0]["filler"] is False
+    assert conv.turns[-1][1] == "অফার আছে।"
+
 def test_a_helper_that_cannot_start_leaves_the_reply_alone(make, conv, audio, sink):
     s, leads, _ = _helped(make, audio, [["জি।"]])
     s.turn_assist = lambda messages, say: 1 / 0

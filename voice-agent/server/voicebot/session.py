@@ -174,6 +174,9 @@ class VoiceSession:
         # tool_filler(tool names) -> s16le PCM in output_format or None: a ready clip played while a reply's tools run,
         # when turn_assist is not there to say something better.
         self.tool_filler: Callable[[list[str]], bytes | None] | None = None
+        # Whether a reply may say a short line first: turn_assist's written one or tool_filler's clip. Off, turn_assist
+        # gets say=None and only helps with the tools. update_settings {"quick_replies": bool} switches it.
+        self.quick_replies = True
         # An utterance whose reply was interrupted before any of it was heard (the caller went on after a pause) is put
         # in front of the next one, so the LLM sees the whole sentence.
         self.join_unanswered = False
@@ -456,7 +459,7 @@ class VoiceSession:
                             "diar_wait_ms": diar_wait, "tts_ref": getattr(self.stream, "tts_ref", None),
                             "nfe_step": getattr(self.stream, "nfe_step", None),
                             "f5_fast": getattr(self.stream, "f5_fast", None), "tools": self.tools_enabled,
-                            "jev": self.turn_assist is not None,
+                            "jev": self.turn_assist is not None, "quick_replies": self.quick_replies,
                             "reasoning": getattr(self.backend, "reasoning", "off")},
                "jev_available": self.jev_factory is not None,
                "tools_available": self.shop is not None, "seller_prompt": SELLER_SYSTEM_PROMPT,
@@ -872,6 +875,8 @@ class VoiceSession:
                 bad.append("jev must be true or false")
             elif cmd["jev"] and self.jev_factory is None:
                 bad.append("the Jev pipeline needs an OpenRouter key and the mock shop")
+        if "quick_replies" in cmd and not isinstance(cmd["quick_replies"], bool):
+            bad.append("quick_replies must be true or false")
         if "reasoning" in cmd:
             if cmd["reasoning"] not in ("off", "low", "medium", "high"):
                 bad.append("reasoning must be off, low, medium or high")
@@ -1006,6 +1011,8 @@ class VoiceSession:
             self._set_diar_mode(cmd["diar_mode"])
         if "diarization" in cmd:
             self._set_diarization(cmd["diarization"])
+        if "quick_replies" in cmd:   # from the next turn on
+            self.quick_replies = cmd["quick_replies"]
         if "jev" in cmd and not self._set_jev(cmd["jev"]):
             self._error("bad_settings", "the Jev pipeline could not be started; see the server log")
         stale = False
@@ -2017,7 +2024,7 @@ class VoiceSession:
 
         def play_filler(names: list[str]) -> None:
             """A short ready clip ("one moment") while the reply's tools run, if nothing was said yet."""
-            if self.tool_filler is None or not browser or parts or filled or stop_event.is_set():
+            if not self.quick_replies or self.tool_filler is None or not browser or parts or filled or stop_event.is_set():
                 return
             try:
                 pcm = self.tool_filler(names)
@@ -2042,7 +2049,7 @@ class VoiceSession:
                 return
             try:
                 assist_at.append(self.timer.since_origin_ms())
-                assist.append(self.turn_assist(messages, say_line))
+                assist.append(self.turn_assist(messages, say_line if self.quick_replies else None))
             except Exception:
                 log.exception("turn %d: the turn helper could not start", turn_id)
 

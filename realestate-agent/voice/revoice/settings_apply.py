@@ -83,6 +83,7 @@ class AppliedSettings:
     barge_in: bool = True      # the caller may interrupt the agent
     jev_enabled: bool = False                     # the Jev pipeline (voicebot.jev); off: the main LLM and the fixed clips
     quick_line_model: str = DEFAULT_QUICK_MODEL   # its lightweight model
+    quick_replies: bool = True                    # a short line before the answer: Jev's, or a fixed clip
     speaker_filter: str = "diarization"   # how other voices in the room are ignored: off, diarization or isolation
 
 
@@ -108,6 +109,7 @@ def from_config(cfg: ResolvedAgentConfig, env: Settings) -> AppliedSettings:
         speaker_filter=cfg.speaker_filter,
         jev_enabled=cfg.jev_enabled,
         quick_line_model=cfg.quick_line_model or DEFAULT_QUICK_MODEL,
+        quick_replies=cfg.quick_replies_enabled,
     )
 
 
@@ -675,7 +677,8 @@ class SlotBuilder:
             elif settings.speaker_filter == "isolation":   # NearVoice itself decides when somebody else takes over
                 session.diarizer_factory = NearVoice
             session.resume_instruction = RESUME_INSTRUCTION
-            if self._fillers:
+            session.quick_replies = settings.quick_replies
+            if self._fillers and settings.quick_replies:
                 session.tool_filler = Fillers.synthesize(lambda text: self._synthesize(session.stream, to_speech(text)))
             try:
                 wav = self._synthesize(session.stream, to_speech(APOLOGY_TEXT))

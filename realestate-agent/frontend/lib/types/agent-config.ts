@@ -58,6 +58,8 @@ export interface AgentConfig {
   speaker_filter: SpeakerFilter;
   /** The Jev pipeline: early searches and model-written quick replies. Off = the main LLM alone. */
   jev_enabled: boolean;
+  /** A short line before the answer while a search or booking step runs. Off = silence until the answer. */
+  quick_replies_enabled: boolean;
   /** Writes those lines; null = the service default. */
   quick_line_model: QuickLineModel | null;
 
@@ -83,7 +85,7 @@ export interface AgentConfig {
 /**
  * Only the fields sent are changed; null (or a blank string) resets a field to its default.
  * `api_key` is write-only: omitted/null keeps the saved key, "" clears it.
- * Null is ignored for barge_in_enabled, speaker_filter, jev_enabled, rag_enabled, rag_top_k, rag_similarity_threshold, chunk_size, chunk_overlap.
+ * Null is ignored for barge_in_enabled, speaker_filter, jev_enabled, quick_replies_enabled, rag_enabled, rag_top_k, rag_similarity_threshold, chunk_size, chunk_overlap.
  */
 export interface AgentConfigUpdate {
   assistant_name?: string | null;
@@ -115,6 +117,7 @@ export interface AgentConfigUpdate {
   barge_in_enabled?: boolean | null;
   speaker_filter?: SpeakerFilter | null;
   jev_enabled?: boolean | null;
+  quick_replies_enabled?: boolean | null;
   quick_line_model?: QuickLineModel | null;
 
   rag_enabled?: boolean | null;

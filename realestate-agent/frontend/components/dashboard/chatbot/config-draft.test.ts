@@ -31,6 +31,7 @@ const config: AgentConfig = {
   barge_in_enabled: true,
   speaker_filter: 'diarization',
   jev_enabled: false,
+  quick_replies_enabled: true,
   quick_line_model: null,
   rag_enabled: true,
   rag_top_k: 4,

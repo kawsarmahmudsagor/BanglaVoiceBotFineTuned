@@ -109,6 +109,7 @@ class ResolvedAgentConfig:
     speaker_filter: str = "diarization"
     # The Jev pipeline and the lightweight model it uses; None = the voice service's.
     jev_enabled: bool = False
+    quick_replies_enabled: bool = True
     quick_line_model: str | None = None
 
 
@@ -160,6 +161,7 @@ def resolve(row: AgentConfig | None, settings: Settings | None = None) -> Resolv
         barge_in_enabled=row.barge_in_enabled is not False,
         speaker_filter=row.speaker_filter or "diarization",
         jev_enabled=bool(row.jev_enabled),
+        quick_replies_enabled=row.quick_replies_enabled is not False,
         quick_line_model=row.quick_line_model,
     )
 

@@ -76,8 +76,14 @@ export function CallSection({ form }: { form: ConfigDraftApi }) {
           )}
         </div>
         <SwitchRow
+          label="Quick replies"
+          description="A short line such as “জি, একটু দেখছি” while the agent searches or books. Off: it stays silent until the answer is ready."
+          checked={draft.quick_replies_enabled}
+          onCheckedChange={(checked) => set('quick_replies_enabled', checked)}
+        />
+        <SwitchRow
           label="Jev pipeline (faster lookups, written quick replies)"
-          description="On: a small model (Jev) starts clear searches early, and a lightweight model writes a short line that fits what the customer said. Uses OpenRouter for each message. Off: the main model alone, with a fixed “one moment” phrase."
+          description="On: a small model (Jev) starts clear searches early, and a lightweight model writes quick replies that fit what the customer said. Uses OpenRouter for each message. Off: the main model alone; quick replies are fixed phrases."
           checked={draft.jev_enabled}
           onCheckedChange={(checked) => set('jev_enabled', checked)}
         />

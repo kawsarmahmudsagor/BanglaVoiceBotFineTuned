@@ -251,6 +251,7 @@ def _build_slot(shared: SharedParts, *, logs_dir: Path, overrides: dict | None, 
             raise
     holder.append(session)
     if owns_shared:   # a service that brings its own tools gives each call its own turn_assist
+        session.quick_replies = s.quick_replies
         session.jev_factory = _jev_factory(s, shop)
         if s.jev_enabled and (session.jev_factory is None or not session._set_jev(True)):
             log.warning("JEV_ENABLED needs OPENROUTER_API_KEY and the mock shop; the Jev pipeline stays off")

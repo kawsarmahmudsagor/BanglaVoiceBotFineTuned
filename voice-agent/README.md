@@ -136,6 +136,8 @@ spoken. The calls and results stay in the chat history, as in training, and each
   LLM asks for it, and Gemini 3.5 Flash Lite writes one short line ("শাড়ির কালেকশন দেখছি।") heard meanwhile. The line may not
   state a result, price or promise; code drops one that does. Needs tool calling, an OpenRouter key and, for the
   line, a TTS that runs in a worker. Off, replies are the LLM alone, as before.
+  The **Quick replies** switch below it (`QUICK_REPLIES`, on by default) turns off only the spoken line; the early
+  lookups stay.
 
 ## Tests (no GPU, network or models)
 

@@ -266,11 +266,25 @@ export function SettingsPanel({ config, settings, onChange, catalog, switching, 
             <input id="jev" type="checkbox" checked={!!settings?.jev}
               disabled={disabled || !config.jev_available}
               onChange={e => onChange({ jev: e.target.checked })} />
-            <span>Jev pipeline (early lookups, quick replies)</span>
+            <span>Jev pipeline (early lookups)</span>
           </label>
           <p className="hint">{!config.jev_available
             ? "Needs OPENROUTER_API_KEY and the mock shop on the server."
             : settings?.tools ? "Uses OpenRouter for each message." : "Works while tool calling is on. Uses OpenRouter for each message."}</p>
+        </div>
+      )}
+
+      {config?.defaults.quick_replies !== undefined && (
+        <div className="field">
+          <label className="check" title="A short line such as “একটু দেখছি” before the answer, while a lookup runs">
+            <input id="quick-replies" type="checkbox" checked={settings?.quick_replies ?? config.defaults.quick_replies}
+              disabled={disabled || !config.jev_available}
+              onChange={e => onChange({ quick_replies: e.target.checked })} />
+            <span>Quick replies</span>
+          </label>
+          <p className="hint">{settings?.jev
+            ? "Off: the bot stays silent until its answer is ready; early lookups stay on."
+            : "Spoken only while the Jev pipeline is on."}</p>
         </div>
       )}
 

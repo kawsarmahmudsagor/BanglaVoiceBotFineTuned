@@ -261,6 +261,7 @@ class CallController:
                 "Text-to-speech": models.get("tts"), "Voice": Path(ref).stem if ref else None,
                 "Jev pipeline": (f"on, quick lines by {assist.model}"
                                  if (assist := getattr(session, "turn_assist", None)) is not None else "off"),
+                "Quick replies": "on" if getattr(session, "quick_replies", True) else "off",
                 "Interruptions": {"onset": "on"}.get(mode := getattr(session, "barge_in_mode", None), mode),
                 "Other voices": self._speaker_filter(),
                 "Tools": ", ".join(spec.name for spec in specs), "Call slot": self.slot.id}

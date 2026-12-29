@@ -66,6 +66,7 @@ class AgentConfigOut(BaseModel):
     barge_in_enabled: bool
     speaker_filter: SpeakerFilterLiteral
     jev_enabled: bool
+    quick_replies_enabled: bool
     # null = the voice service's default.
     quick_line_model: QuickLineModelLiteral | None
 
@@ -104,6 +105,7 @@ class AgentConfigUpdate(BaseModel):
     barge_in_enabled: bool | None = None
     speaker_filter: SpeakerFilterLiteral | None = None
     jev_enabled: bool | None = None
+    quick_replies_enabled: bool | None = None
     quick_line_model: QuickLineModelLiteral | None = None
 
     rag_enabled: bool | None = None

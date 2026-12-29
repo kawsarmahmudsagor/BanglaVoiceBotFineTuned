@@ -694,6 +694,8 @@ def test_slots_let_the_caller_interrupt_unless_switched_off(tmp_path):
     on, off = build({}, barge_in_ms=350), build({"barge_in_enabled": False}, fillers=False)
     assert (on.barge_in_mode, on.barge_in_min_ms, on.join_unanswered) == ("onset", 350, True) and on.tool_filler
     assert off.barge_in_mode == "off" and off.tool_filler is None
+    silent = build({"quick_replies_enabled": False})
+    assert on.quick_replies is True and silent.quick_replies is False and silent.tool_filler is None
 
 
 def test_the_dashboard_picks_the_speaker_filter(tmp_path):

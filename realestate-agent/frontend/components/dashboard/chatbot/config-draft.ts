@@ -45,6 +45,7 @@ export interface ConfigDraft {
   barge_in_enabled: boolean;
   speaker_filter: SpeakerFilter;
   jev_enabled: boolean;
+  quick_replies_enabled: boolean;
   /** '' = the service default. */
   quick_line_model: QuickLineModel | '';
 
@@ -82,6 +83,7 @@ export const FIELD_TAB: Record<DraftKey, ChatbotTab> = {
   barge_in_enabled: 'model',
   speaker_filter: 'model',
   jev_enabled: 'model',
+  quick_replies_enabled: 'model',
   quick_line_model: 'model',
   rag_enabled: 'knowledge',
   rag_top_k: 'knowledge',
@@ -118,6 +120,7 @@ export function draftFrom(config: AgentConfig): ConfigDraft {
     barge_in_enabled: config.barge_in_enabled,
     speaker_filter: config.speaker_filter,
     jev_enabled: config.jev_enabled,
+    quick_replies_enabled: config.quick_replies_enabled,
     quick_line_model: config.quick_line_model ?? '',
     rag_enabled: config.rag_enabled,
     rag_top_k: config.rag_top_k,

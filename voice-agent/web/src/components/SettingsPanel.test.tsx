@@ -284,6 +284,14 @@ describe("SettingsPanel Jev pipeline", () => {
   });
 });
 
+describe("SettingsPanel quick replies", () => {
+  it("is its own switch, on unless the server says off", () => {
+    expect(render({ jev_available: true }, { jev: true, quick_replies: true })).toMatch(/<input id="quick-replies" type="checkbox" checked=""/);
+    expect(render({ jev_available: true }, { jev: true, quick_replies: false })).toMatch(/<input id="quick-replies" type="checkbox"\/>/);
+    expect(render({}, {})).not.toContain("Quick replies");
+  });
+});
+
 describe("SettingsPanel LLM reasoning", () => {
   const isReasoning = (p: Record<string, unknown>) => p.id === "llm-reasoning";
   it("shows the reasoning choice only for an LLM that takes it, and sends reasoning", () => {

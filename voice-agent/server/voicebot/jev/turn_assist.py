@@ -4,6 +4,7 @@ together with the main LLM, and whatever is ready and sure first is used.
 - A lookup Jev is sure of, with valid arguments, runs before the main LLM has asked for it (plan).
 - The quick line is spoken when Jev expects a step that takes time, or when the main LLM runs one (tools), unless the
   answer has begun.
+- say None (the quick replies are switched off): only the lookup; no line is written.
 Every failure leaves the reply as it would be without this module."""
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ REMEMBERED = 3      # lines the next one must not repeat
 
 
 class TurnAssist:
-    def __init__(self, call: "CallAssist", messages: list[dict], say: Callable[[str], bool]) -> None:
+    def __init__(self, call: "CallAssist", messages: list[dict], say: Callable[[str], bool] | None) -> None:
         self._call, self._say = call, say
         self._state = intent.turn_state(messages, call.profile.mask)
         self._began = time.monotonic()
@@ -50,7 +51,8 @@ class TurnAssist:
             self._run(self._write_arguments)
         else:
             self._args_done = True
-        self._run(self._write_line, 0, None)
+        if say is not None:
+            self._run(self._write_line, 0, None)
 
     # ---------- what the session asks ----------
 
@@ -62,6 +64,8 @@ class TurnAssist:
 
     def tools(self, calls: list[dict]) -> None:
         """The reply is about to run these tools ({"name", "arguments"})."""
+        if self._say is None:
+            return
         kinds = [k for k in (self._call.profile.step(c["name"]) for c in calls) if k]
         with self._lock:
             if not kinds:
@@ -187,5 +191,5 @@ class CallAssist:
         self.said: deque[str] = deque(maxlen=REMEMBERED)
         threading.Thread(target=models.warm, name="turn-assist-warm", daemon=True).start()
 
-    def __call__(self, messages: list[dict], say: Callable[[str], bool]) -> TurnAssist:
+    def __call__(self, messages: list[dict], say: Callable[[str], bool] | None) -> TurnAssist:
         return TurnAssist(self, messages, say)

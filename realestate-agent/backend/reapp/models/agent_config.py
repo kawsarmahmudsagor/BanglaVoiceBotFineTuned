@@ -81,6 +81,11 @@ class AgentConfig(TimestampedBase):
     # model (NULL = the voice service's default) writes the short line said meanwhile. Off = the
     # main LLM alone, with fixed "one moment" clips.
     jev_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # A short line before the answer while a tool runs: Jev's written one or the fixed clip.
+    # Off = silence until the answer; Jev's early searches stay.
+    quick_replies_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true"
+    )
     quick_line_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
     # Knowledge base (RAG)
