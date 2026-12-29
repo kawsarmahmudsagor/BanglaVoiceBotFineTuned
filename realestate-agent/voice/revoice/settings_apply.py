@@ -31,7 +31,7 @@ from revoice.fillers import Fillers
 from revoice.isolation import NearVoice
 from revoice.persist import MetricsDispatcher
 from revoice.slots import Slot, SlotPool
-from revoice.speech_text import to_speech
+from voicebot.bn.speech_text import to_speech
 
 log = logging.getLogger(__name__)
 

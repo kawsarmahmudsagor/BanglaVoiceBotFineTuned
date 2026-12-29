@@ -18,7 +18,7 @@ from revoice.settings_apply import (APOLOGY_TEXT, DIARIZER_MB, DRAIN_END_TEXT, A
                                     from_config, service_settings, slot_limit, slot_mb, slot_overrides,
                                     slots_budget_mb)
 from revoice.slots import SlotPool
-from revoice.speech_text import to_speech
+from voicebot.bn.speech_text import to_speech
 
 STT = Entry(slug="r-stt", kind="stt", role="final", engine="faster_whisper", model="m", device="cuda",
             family="faster-whisper", vram_mb=1500)

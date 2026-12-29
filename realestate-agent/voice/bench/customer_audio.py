@@ -41,7 +41,7 @@ def main() -> None:
     from bench.scenarios import SCENARIOS
     from reapp.services import agent_config_service
     from revoice.settings_apply import configure_stream, from_config, slot_overrides, synthesize_wav
-    from revoice.speech_text import to_speech
+    from voicebot.bn.speech_text import to_speech
     from voicebot.bn.runs import load_entries
     from voicebot.bn.tts_worker import list_refs
     from voicebot.config import Settings

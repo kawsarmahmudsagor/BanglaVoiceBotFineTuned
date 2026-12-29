@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from revoice.speech_text import to_speech
+from voicebot.bn.speech_text import to_speech
 
 _SPOKEN_017 = "zero one seven one two three four five six seven eight"
 _IN_BENGALI = {
@@ -162,3 +162,8 @@ def test_a_comma_gets_its_space(text, expected):
 ])
 def test_saho_after_n_is_not_choho(text, expected):
     assert to_speech(text) == expected
+
+
+def test_a_zero_after_the_decimal_point_is_said():
+    assert to_speech("১২.০৫ লাখ") == "বারো দশমিক শূন্য পাঁচ লাখ"
+    assert to_speech("২.৫০ লাখ") == "দুই দশমিক পাঁচ লাখ"

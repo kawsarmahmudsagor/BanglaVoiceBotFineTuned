@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -82,12 +83,13 @@ def session_callbacks(holder: list) -> dict[str, Callable]:
 def build_session(settings: Settings):
     """The real wiring (the playground): one slot (voicebot.slot_parts) over shared parts that start no llama-server, so
     the slot's backend owns it and an LLM switch restarts it. The session's close() also closes the shared parts."""
+    from voicebot.bn.speech_text import to_speech
     from voicebot.slot_parts import _build_slot, build_shared
 
     shared = build_shared(settings, start_llm_server=False)
     try:
-        return _build_slot(shared, logs_dir=LOGS_DIR, overrides=None, shop=_load_shop(settings), tts_text_hook=None,
-                           rag=True, metrics_sink=None, server_factory=None, owns_shared=True)
+        return _build_slot(shared, logs_dir=LOGS_DIR, overrides=None, shop=_load_shop(settings),
+                           tts_text_hook=to_speech, rag=True, metrics_sink=None, server_factory=None, owns_shared=True)
     except BaseException:
         shared.close()
         raise
@@ -415,6 +417,9 @@ def main() -> None:
     import uvicorn
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # Read by the TTS worker and its client, as in the real-estate agent: real comma pauses and the seed picked by ear.
+    os.environ.setdefault("F5_COMMA_PIECES", "1")
+    os.environ.setdefault("TTS_SEED", "1")
     settings = Settings.load()
     ssl = {}
     if settings.web_ssl_certfile and settings.web_ssl_keyfile:

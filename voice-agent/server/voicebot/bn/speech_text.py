@@ -1,4 +1,4 @@
-"""Bangla text rewriting for TTS (VoiceSession tts_text_hook).
+"""Bangla text rewriting for TTS (VoiceSession tts_text_hook), used by the voice agent and the real-estate agent.
 
 Ported from the old LiveKit agent's speech_numbers / speech_words, Bangla only and synchronous: the hook
 receives whole sentence or clause units, so no streaming hold-back is needed. Numbers become Bangla words
@@ -10,7 +10,7 @@ transcript keeps the original text.
 import itertools
 import re
 
-from num2words import num2words
+from app.core.text import number_to_bangla_words
 
 # Bengali vowel signs and marks aren't \w, so \b can't end a word after them.
 _WORD_END = r"(?![\wঀ-৿])"
@@ -59,13 +59,15 @@ _LABELLED_NUMBER_RE = re.compile(
 # "10%" -> "10 পার্সেন্ট" (ASCII, full-width and Arabic percent signs).
 _PERCENT_RE = re.compile(r"\s*[%％٪]")
 
-# num2words has no Bangla ordinals.
 _BN_ORDINALS = {
     1: "প্রথম", 2: "দ্বিতীয়", 3: "তৃতীয়", 4: "চতুর্থ", 5: "পঞ্চম",
     6: "ষষ্ঠ", 7: "সপ্তম", 8: "অষ্টম", 9: "নবম", 10: "দশম",
 }  # fmt: skip
 
 _DIGIT_WORDS = "zero one two three four five six seven eight nine".split()
+_EN_BELOW_20 = _DIGIT_WORDS + ("ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen "
+                               "nineteen").split()
+_EN_TENS = ["", "", *"twenty thirty forty fifty sixty seventy eighty ninety".split()]
 _TO_ASCII_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 _RUN_WORDS = {1: "{}", 2: "double {}", 3: "triple {}"}
 
@@ -83,13 +85,15 @@ _ENGLISH_IN_BENGALI = {
     "double": "ডাবল", "triple": "ট্রিপল", "plus": "প্লাস",
 }  # fmt: skip
 
-# Word as written -> how the voice should get it. কোন ("which") is said "kono" without the hasanta; num2words
-# and the LLM write some teens the old way (ষোল), which the voice says without the last "o", and num2words has rare
-# forms of a few others (৫২ as বাহান্ন). A respelt word must stand alone, so "যেকোন" or "কোনটা" are left as they are;
-# _bn_words respells numbers itself, for the ones with an ending (৫২টি).
+# Word as written -> how the voice should get it. কোন ("which") is said "kono" without the hasanta; the LLM
+# writes some teens the old way (ষোল), which the voice says without the last "o", and rare forms of a few others
+# (৫২ as বাহান্ন). A respelt word must stand alone, so "যেকোন" or "কোনটা" are left as they are.
 _RESPELLINGS = {"কোন": "কোন্", "এগার": "এগারো", "পনের": "পনেরো", "ষোল": "ষোলো", "সতের": "সতেরো", "আঠার": "আঠারো",
                 "পঁইত্রিশ": "পঁয়ত্রিশ", "সাতত্রিশ": "সাঁইত্রিশ", "চৌচল্লিশ": "চুয়াল্লিশ", "বাহান্ন": "বায়ান্ন",
                 "ছিষট্টি": "ছেষট্টি"}
+# Numbers spelt here as the voice has been getting them (number_to_bangla_words writes ঊনত্রিশ and আঠাশ).
+_NUMBER_FORMS = {"আঠাশ": "আটাশ", "ঊনত্রিশ": "উনত্রিশ", "ঊনচল্লিশ": "উনচল্লিশ", "ঊনপঞ্চাশ": "উনপঞ্চাশ", "ঊনষাট": "উনষাট",
+                 "ঊনসত্তর": "উনসত্তর", "ঊনআশি": "উনআশি", "ঊননব্বই": "উননব্বই"}
 _RESPELL_RE = re.compile(
     rf"(?<![{_BN_CHAR}])({'|'.join(map(re.escape, _RESPELLINGS))})(?![{_BN_CHAR}])"
 )
@@ -140,10 +144,22 @@ def _english_in_bengali(words: str) -> str:
     return " ".join(_ENGLISH_IN_BENGALI.get(w, w) for w in re.split(r"[\s-]+", words))
 
 
-def _bn_words(value: int | float) -> str:
-    # num2words writes hundreds the bookish way ("পাঁচশত"); people say "পাঁচশো".
-    words = num2words(value, lang="bn").replace(",", "").replace("শত", "শো")
-    return " ".join(_RESPELLINGS.get(w, w) for w in words.split(" "))
+def _bn_words(number: int | str) -> str:
+    """A number in Bangla words; decimals digit by digit, without closing zeros ("12.05", "2.50" as 2.5)."""
+    whole, _, decimals = str(number).translate(_TO_ASCII_DIGITS).partition(".")
+    words = " ".join(_NUMBER_FORMS.get(w, w) for w in number_to_bangla_words(int(whole)).split(" "))
+    if decimals := decimals.rstrip("0"):
+        words += " দশমিক " + " ".join(number_to_bangla_words(int(d)) for d in decimals)
+    return words
+
+
+def _en_words(n: int) -> str:
+    """1 to 999 in English words."""
+    if n < 20:
+        return _EN_BELOW_20[n]
+    if n < 100:
+        return _EN_TENS[n // 10] + (f" {_EN_BELOW_20[n % 10]}" if n % 10 else "")
+    return f"{_EN_BELOW_20[n // 100]} hundred" + (f" and {_en_words(n % 100)}" if n % 100 else "")
 
 
 def _replace_token(match: re.Match[str]) -> str:
@@ -156,13 +172,12 @@ def _replace_token(match: re.Match[str]) -> str:
         return hour if minute == 0 else f"{hour} {_bn_words(minute)}"
 
     raw = match.group("num").replace(",", "")
-    value: int | float = float(raw) if "." in raw else int(raw)
     if bn_ord := match.group("bn_ord"):
-        if isinstance(value, int) and value in _BN_ORDINALS:
-            return _BN_ORDINALS[value]
-        return _bn_words(value) + bn_ord
+        if "." not in raw and int(raw) in _BN_ORDINALS:
+            return _BN_ORDINALS[int(raw)]
+        return _bn_words(raw) + bn_ord
     # Bangla has no "2nd": say the plain number.
-    return _bn_words(value)
+    return _bn_words(raw)
 
 
 def _lakh_as_crore(match: re.Match[str]) -> str:
@@ -181,7 +196,7 @@ def _labelled_number_in_english(match: re.Match[str]) -> str:
     if len(digits) == 4:
         words = " ".join(_DIGIT_WORDS[int(d)] for d in digits)
     else:
-        words = num2words(int(digits), lang="en_IN").replace(",", "")
+        words = _en_words(int(digits))
     return match.group("label") + _english_in_bengali(words)
 
 
