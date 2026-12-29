@@ -17,6 +17,8 @@ def main() -> None:
     # slots' TTS servers (fish-speech runs in its own process group) would outlive it and hold their VRAM and port.
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda *_: os.kill(os.getpid(), signal.SIGTERM))
+    os.environ.setdefault("F5_COMMA_PIECES", "1")   # read by the F5 workers (tts-playground/worker_f5.py): real comma pauses
+    os.environ.setdefault("TTS_SEED", "1")          # voicebot.bn.tts_worker: the seed picked by ear for Sonya
     config = VoiceConfig.load()
 
     def startup():

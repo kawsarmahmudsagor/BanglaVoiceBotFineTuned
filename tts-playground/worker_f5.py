@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import gc
 import os
+import re
 from pathlib import Path
 from typing import Callable
 
@@ -34,6 +35,34 @@ EDGE_KEEP_S = 0.05
 FAST_ENV = "F5_FAST"
 WARM_TEXTS = ("জি।", "কালো গর্ত মহাকাশের এমন একটি অংশ, যেখানে মাধ্যাকর্ষণ এত বেশি যে আলোও বের হতে পারে না। "
               "বৃহস্পতি আমাদের সৌরজগতের সবচেয়ে বড় গ্রহ, যা পৃথিবীর চেয়ে এগারো গুণেরও বেশি চওড়া।")
+
+
+# F5_COMMA_PIECES=1 speaks a sentence piece by piece, cut at its commas, each followed by its pause (pacing). In one call
+# F5 often runs over a comma in a list ("বর্গফুট, লিফট": 0.12-0.30 s). The real-estate agent turns it on (chosen by
+# ear on r-eb369cff, 2026-12-29); it is off elsewhere, where a 2026-12-07 listening test preferred whole sentences.
+PIECES_ENV = "F5_COMMA_PIECES"
+MIN_PIECE_CHARS = 5   # a shorter piece ("জি,") stays with the next one: F5 says it badly alone
+_PIECE_END = re.compile(r"(?<=[,;])\s+")
+
+
+def pieces_enabled(env=os.environ) -> bool:
+    return env.get(PIECES_ENV, "0").strip().lower() in ("1", "true", "on", "yes")
+
+
+def comma_pieces(text: str) -> list[str]:
+    """`text` cut after each comma or semicolon. A semicolon ends its piece like a sentence (।)."""
+    out: list[str] = []
+    held = ""
+    for part in _PIECE_END.split(text.strip()):
+        part = f"{held} {part}".strip()
+        held = ""
+        if len(part) < MIN_PIECE_CHARS:
+            held = part
+        else:
+            out.append(part[:-1] + "।" if part.endswith(";") else part)
+    if held:
+        out.append(held)
+    return out
 
 
 def fast_enabled(device: str, env=os.environ) -> bool:
@@ -130,12 +159,14 @@ def pace_speed(ref_audio: str, ref_text: str, target_bps: float | None) -> float
 
 
 def speak_sentence(text: str, synth_one: Callable[[str], np.ndarray], sample_rate: int,
-                   emit: Callable[[np.ndarray], None]) -> None:
-    """Synthesize `text` in one call (F5 places its own comma pauses) and emit it followed by pacing.pause_after."""
+                   emit: Callable[[np.ndarray], None], pieces: bool = False) -> None:
+    """Synthesize `text` in one call (F5 places its own comma pauses), or with `pieces` one call per comma_pieces, and
+    emit each followed by pacing.pause_after."""
     if not text.strip():
         return
-    audio = trim_head(synth_one(text.strip()), sample_rate)
-    emit(np.concatenate([audio, np.zeros(int(pause_after(text) * sample_rate), dtype=np.float32)]))
+    for part in comma_pieces(text) if pieces else [text.strip()]:
+        audio = trim_head(synth_one(part), sample_rate)
+        emit(np.concatenate([audio, np.zeros(int(pause_after(part) * sample_rate), dtype=np.float32)]))
 
 
 def resolve_f5(ckpt: str) -> tuple[str, str] | None:
@@ -236,13 +267,13 @@ class F5Handler:
             self._refs[key] = (audio_path, processed, pace_speed(audio_path, processed, read_pace(ref_wav)))
         ref_audio, ref_processed, speed = self._refs[key]
         self._use_fast(fast)
-        torch.manual_seed(seed)
 
         # Extra length and trimmed tail as in the training eval (mlops_backend.tts.synth_sentence), slowed to the
         # speaker's rate, with the pause after the sentence added here. RealtimeTTS sends one sentence per call and joins
         # them with no pause (sentence_silence_duration 0), so the sentence-end pause rides on the last clause.
         def synth_one(sentence: str) -> np.ndarray:
+            torch.manual_seed(seed)   # per piece, so each sounds as it does alone
             return synth_sentence(self._model, self._vocoder, ref_audio, ref_processed, sentence, self._device,
                                   speed=speed, keep_s=EDGE_KEEP_S, nfe_step=nfe_step, show_info=quiet)
 
-        speak_sentence(text, synth_one, SAMPLE_RATE, emit)
+        speak_sentence(text, synth_one, SAMPLE_RATE, emit, pieces=pieces_enabled())

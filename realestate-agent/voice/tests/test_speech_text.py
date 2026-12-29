@@ -153,3 +153,12 @@ def test_square_feet_keeps_its_o(text, expected):
 ])
 def test_a_comma_gets_its_space(text, expected):
     assert to_speech(text) == expected
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("পার্কিং ও গ্যাস লাইনসহ; আরও", "পার্কিং ও গ্যাস লাইনশহ; আরও"),
+    ("ব্যাকআপ ও পার্কিংসহ।", "ব্যাকআপ ও পার্কিংসহ।"),
+    ("লাইন সহজে পাবেন, সহায়তা", "লাইন সহজে পাবেন, সহায়তা"),
+])
+def test_saho_after_n_is_not_choho(text, expected):
+    assert to_speech(text) == expected

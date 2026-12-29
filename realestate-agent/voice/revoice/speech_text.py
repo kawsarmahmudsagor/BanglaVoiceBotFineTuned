@@ -100,6 +100,9 @@ _DEKHE_RE = re.compile(rf"(?<![{_BN_CHAR}])দেখে(?![{_BN_CHAR}])")
 _OPTION_RE = re.compile(rf"(?<![{_BN_CHAR}])অপশন")
 # বর্গফুট is said "borgfut"; written as two words with the "o" spelt out it comes closer to "borgo fut".
 _SQFT_RE = re.compile(rf"(?<![{_BN_CHAR}])বর্গ\s?ফুট")
+# সহ ("with") joined to a word ending in ন (গ্যাস লাইনসহ) is said "choho" in some takes; with শ it is "shoho" in all.
+# After other sounds (পার্কিংসহ) it is right as it is.
+_N_SAHO_RE = re.compile(rf"(?<=ন)সহ(?![{_BN_CHAR}])")
 # The LLM sometimes leaves out the space after a comma, and the voice then runs over it. Not inside a number.
 _TIGHT_COMMA_RE = re.compile(r",(?=[^\s\d,\"'”’)\]])")
 
@@ -191,6 +194,7 @@ def to_speech(text: str) -> str:
     text = _TOKEN_RE.sub(_replace_token, text)
     text = _TIGHT_COMMA_RE.sub(", ", text)
     text = _SQFT_RE.sub("বর্গো ফুট", text)
+    text = _N_SAHO_RE.sub("শহ", text)
     text = _OPTION_RE.sub("অপ্শন", text)
     text = _DEKHE_RE.sub("দে\u200cখে", text)
     return _RESPELL_RE.sub(lambda m: _RESPELLINGS[m.group(1)], text)

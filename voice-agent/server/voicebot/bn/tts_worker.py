@@ -5,6 +5,7 @@ text path (bn_normalize mode="tts"), worker crash handling, the reference voices
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from pathlib import Path
@@ -22,11 +23,22 @@ log = logging.getLogger(__name__)
 
 LOGS = REPO_ROOT / "logs"  # voice-agent/logs/tts-worker-<family>.log
 DEFAULT_SEED = 0
+SEED_ENV = "TTS_SEED"  # another fixed seed for every sentence; the real-estate agent sets 1 (picked by ear, 2026-12-29)
 # 16 steps with F5's bf16 + torch.compile path: ~3x faster first audio than 32 steps fp32 at the same Whisper CER and
 # no audible difference (2026-12-17, r-30a9e238). The settings panel can go back to 32 steps / fast off for an A/B.
 DEFAULT_NFE_STEP = 16
 NFE_STEP_MIN, NFE_STEP_MAX = 8, 64  # the playground's F5 steps slider
 DEFAULT_F5_FAST = True
+
+
+def default_seed() -> int:
+    """TTS_SEED, read when a model loads; DEFAULT_SEED when unset or not a whole number."""
+    raw = os.environ.get(SEED_ENV, "").strip()
+    try:
+        return int(raw) if raw else DEFAULT_SEED
+    except ValueError:
+        log.warning("%s=%r is not a whole number; using %d", SEED_ENV, raw, DEFAULT_SEED)
+        return DEFAULT_SEED
 
 
 class BanglaWorkerEngine(WorkerEngine):
@@ -134,7 +146,7 @@ class WorkerStream(TextToAudioStream):
         super().__init__(engine, **kwargs)
         self.entry = entry
         self.tts_ref: str | None = None
-        self.seed, self.nfe_step = DEFAULT_SEED, DEFAULT_NFE_STEP
+        self.seed, self.nfe_step = default_seed(), DEFAULT_NFE_STEP
         self.f5_fast = DEFAULT_F5_FAST
         self._ref: Ref | None = None
         # ref_lock guards _ref, tts_ref, nfe_step, f5_fast, ref_seq and engine.configure: tts_ref selections run on their own

@@ -181,3 +181,37 @@ def test_fast_transformer_is_a_half_copy_and_keeps_the_cfm_in_fp32():
     torch.testing.assert_close(out, slow(torch.ones(2, 4)), atol=0.05, rtol=0.05)
     model.transformer.clear_cache()
     assert fast.module.cleared == 1 and slow.cleared == 0
+
+
+def test_comma_pieces():
+    from worker_f5 import comma_pieces
+
+    assert comma_pieces("এক হাজার বর্গো ফুট, লিফট, পার্কিং ও গ্যাস লাইনসহ; আরও বড় আছে।") == [
+        "এক হাজার বর্গো ফুট,", "লিফট,", "পার্কিং ও গ্যাস লাইনসহ।", "আরও বড় আছে।"]
+    assert comma_pieces("জি, একটু দেখছি।") == ["জি, একটু দেখছি।"]
+    assert comma_pieces("আচ্ছা, না") == ["আচ্ছা,", "না"]
+    assert comma_pieces("দাম ২৫,০০০ টাকা।") == ["দাম ২৫,০০০ টাকা।"]
+
+
+def test_speak_sentence_in_pieces_pauses_after_each():
+    import numpy as np
+
+    from pacing import COMMA_PAUSE_S, END_PAUSE_S
+    from worker_f5 import speak_sentence
+
+    said, chunks = [], []
+
+    def synth_one(text):
+        said.append(text)
+        return np.ones(100, dtype=np.float32)
+
+    speak_sentence("লিফট আছে, পার্কিং আছে।", synth_one, 1000, chunks.append, pieces=True)
+    assert said == ["লিফট আছে,", "পার্কিং আছে।"]
+    assert [len(c) for c in chunks] == [100 + int(COMMA_PAUSE_S * 1000), 100 + int(END_PAUSE_S * 1000)]
+
+
+def test_pieces_are_off_unless_asked_for():
+    from worker_f5 import pieces_enabled
+
+    assert not pieces_enabled({}) and not pieces_enabled({"F5_COMMA_PIECES": "0"})
+    assert pieces_enabled({"F5_COMMA_PIECES": "1"})

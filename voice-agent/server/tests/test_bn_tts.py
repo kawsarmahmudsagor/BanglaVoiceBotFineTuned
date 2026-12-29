@@ -662,3 +662,13 @@ def test_queued_f5_fast_after_a_switch_to_a_non_worker_tts(tmp_path, monkeypatch
     assert [e["code"] for e in errors] == ["bad_settings"] and "f5_fast was not applied" in errors[0]["message"]
     assert stream.f5_fast is True
     s.close()
+
+
+def test_tts_seed_comes_from_the_environment(monkeypatch):
+    from voicebot.bn.tts_worker import default_seed
+    monkeypatch.delenv("TTS_SEED", raising=False)
+    assert default_seed() == 0
+    monkeypatch.setenv("TTS_SEED", "1")
+    assert default_seed() == 1
+    monkeypatch.setenv("TTS_SEED", "abc")
+    assert default_seed() == 0
