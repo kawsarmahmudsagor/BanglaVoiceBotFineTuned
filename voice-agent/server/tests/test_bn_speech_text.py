@@ -167,3 +167,9 @@ def test_saho_after_n_is_not_choho(text, expected):
 def test_a_zero_after_the_decimal_point_is_said():
     assert to_speech("১২.০৫ লাখ") == "বারো দশমিক শূন্য পাঁচ লাখ"
     assert to_speech("২.৫০ লাখ") == "দুই দশমিক পাঁচ লাখ"
+
+
+def test_nishchit_ends_without_an_o():
+    assert to_speech("আমাদের টিম নিশ্চিত করতে পারবে।") == "আমাদের টিম নিশ্চিত্ করতে পারবে।"
+    assert to_speech("নিশ্চিত?") == "নিশ্চিত্?"
+    assert to_speech("নিশ্চিতভাবে") == "নিশ্চিতভাবে"      # said with the "o"

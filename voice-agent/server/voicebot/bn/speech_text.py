@@ -85,10 +85,11 @@ _ENGLISH_IN_BENGALI = {
     "double": "ডাবল", "triple": "ট্রিপল", "plus": "প্লাস",
 }  # fmt: skip
 
-# Word as written -> how the voice should get it. কোন ("which") is said "kono" without the hasanta; the LLM
-# writes some teens the old way (ষোল), which the voice says without the last "o", and rare forms of a few others
+# Word as written -> how the voice should get it. Without the hasanta কোন ("which") is said "kono" and নিশ্চিত
+# "nishchito"; the LLM writes some teens the old way (ষোল), which the voice says without the last "o", and rare forms of a few others
 # (৫২ as বাহান্ন). A respelt word must stand alone, so "যেকোন" or "কোনটা" are left as they are.
-_RESPELLINGS = {"কোন": "কোন্", "এগার": "এগারো", "পনের": "পনেরো", "ষোল": "ষোলো", "সতের": "সতেরো", "আঠার": "আঠারো",
+_RESPELLINGS = {"কোন": "কোন্", "নিশ্চিত": "নিশ্চিত্",
+                "এগার": "এগারো", "পনের": "পনেরো", "ষোল": "ষোলো", "সতের": "সতেরো", "আঠার": "আঠারো",
                 "পঁইত্রিশ": "পঁয়ত্রিশ", "সাতত্রিশ": "সাঁইত্রিশ", "চৌচল্লিশ": "চুয়াল্লিশ", "বাহান্ন": "বায়ান্ন",
                 "ছিষট্টি": "ছেষট্টি"}
 # Numbers spelt here as the voice has been getting them (number_to_bangla_words writes ঊনত্রিশ and আঠাশ).
