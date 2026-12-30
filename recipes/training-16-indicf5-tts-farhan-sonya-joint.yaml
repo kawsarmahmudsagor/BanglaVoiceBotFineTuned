@@ -1,0 +1,49 @@
+# One IndicF5 model for two voices, Farhan (male) and Sonya (female), from the BASE model ai4bharat/IndicF5, on
+# farhan-sonya@v1 (ingest 11, VM folder /srv/mlops/import/farhan_sonya, 2026-12-07): khalid-farhan@v1 + kobra-sonya@v1
+# merged unchanged, each keeping its own split. 1516 clips / 7.07 h:
+#   Farhan(premium) 617 clips / 2.96 h: train 553 / 2.66 h, val 33, test 31
+#   Sonya           899 clips / 4.11 h: train 805 / 3.70 h, val 46, test 48
+# No rebalancing (42/58 split of the audio, user choice). Paste into Recipes > New (YAML).
+#
+# F5 has no speaker id: the voice is the reference clip. The export picks one reference per speaker
+# (refs/Farhan(premium).wav and refs/Sonya.wav), so in the voice agent the voice switches instantly with the
+# "Reference voice" dropdown, without loading another model.
+#
+# Budget: the same per-clip exposure as training-15 (r-86c911af, 100 epochs from base on Sonya alone), which is the
+# Sonya run in use. LR as every good F5 run.
+name: training-16-indicf5-tts-farhan-sonya-joint
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: farhan-sonya@v1
+  eval: null                 # evaluation uses the dataset's own val split (both speakers, each with its own reference)
+  split:
+    use_dataset_splits: true # keep each source's split: train 1358 / val 79 / test 79
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05     # as training-7/11/14/15
+  epochs: 100                # 6.36 h of train audio at ~39 updates per hour of audio (training-15 measured 145
+                             # updates/epoch on 3.70 h) -> ~249 updates/epoch -> ~24900 updates, ~70 min on the 5090
+                             # (training-15: 14500 updates in 41 min)
+  batch_size_frames: 9600    # as every F5 run (fits the 32 GB RTX 5090); batches mix both speakers
+  grad_accum: 1
+  warmup_steps: 1000         # as training-11/15: fresh model + fresh optimizer
+  save_steps: 4000           # update-4000 ... -24000 + final; F5 logs no val loss, so pick the best by ear
+  keep_checkpoints: 4        # the last 4 (update-12000 ... -24000) at 5.1 GB each, ~20 GB. The VM had only 48 GB free
+                             # on 2026-12-07: free space first if you want more
+  seed: 48                   # new data order
+  eval:
+    baseline: true           # baseline = untouched IndicF5 on the same sentences
+    max_samples: 79          # the whole val split (33 Farhan + 46 Sonya)
+export:
+  - f5-ckpt
+init_from: null              # start from the base model, so neither voice is favoured

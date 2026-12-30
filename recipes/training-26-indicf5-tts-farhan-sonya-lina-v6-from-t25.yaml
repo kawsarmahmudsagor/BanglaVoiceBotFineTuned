@@ -1,0 +1,47 @@
+# IndicF5: top-up of training-25 on farhan-sonya-lina@v6 (adds ~1.8 h of new, checked Farhan speech).
+# Start: r-8c7493bc = training-25 (farhan-sonya-lina@v5 from Sonya r-91d9b33e, 12,900 updates). Chosen by ear on
+#   2026-12-11: better Lina and Sonya than r-39dd9895; Farhan still says সাহায্য wrong in both.
+# Dataset: farhan-sonya-lina@v6 = v5 + Khalid Farhan FB-marketing course clips (YouTube AeY15GBpjqE, 15-25 s,
+#   auto-captions LLM-corrected; clips whose Whisper check disagreed with the transcript were dropped).
+#   330 of 354 clips kept (chunked Whisper check, CER <= 0.35). Ingest 31, hash 260009eb8cd48805.
+#   Train hours per voice 4.33 h: Farhan once (2.66 h + 1.67 h new), Sonya x1.17, Lina x2.03.
+#   train 2980 / val 136 / test 132 rows, ~13 h of train audio.
+# Short and gentle: the voices are already learned, this adds Farhan material. ~520 updates per epoch ->
+#   ~6k updates for 12 epochs, ~25 min.
+# After the run: copy refs Lina / Lina(take2) / Sonya(support) / Farhan from r-8c7493bc, then compare by ear.
+# Paste into Recipes > New (YAML).
+name: training-26-indicf5-tts-farhan-sonya-lina-v6-from-t25
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: farhan-sonya-lina@v6
+  eval: null                 # the dataset's own val split
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 5.0e-06     # half the from-scratch LR: top-up of a model that already has all three voices
+  epochs: 12
+  batch_size_frames: 9600
+  grad_accum: 1
+  warmup_steps: 300
+  save_steps: 1000           # update-1000 ... + final; pick by ear
+  keep_checkpoints: 7        # 5.1 GB each
+  seed: 61
+  eval:
+    baseline: true           # baseline = r-8c7493bc (training-25)
+    max_samples: 150
+export:
+  - f5-ckpt
+init_from:
+  run: r-8c7493bc
+  checkpoint: final

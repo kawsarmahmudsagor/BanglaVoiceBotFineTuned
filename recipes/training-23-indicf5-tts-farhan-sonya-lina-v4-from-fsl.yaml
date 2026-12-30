@@ -1,0 +1,49 @@
+# IndicF5: continue the Farhan + Lina + Sonya model (training-20) on the newest merged set, farhan-sonya-lina@v4.
+# Start: r-cda250f8 "Farhan + Lina + Sonya · IndicF5 · from base · Dec 9" (training-20: base IndicF5 on
+#   farhan-sonya-lina@v3, 100 epochs, final = update-34100). It already speaks all three voices; v4 adds the
+#   balance and the extra Lina clips, so this is a short continuation, not a new voice.
+# Dataset: farhan-sonya-lina@v4 (ingest 27, 2026-12-10, hash 97da507ed67fcec8, VM folder /srv/mlops/import/farhan_sonya_lina_v4).
+#   Equal train hours per voice (~3.7 h each): Sonya 805 clips once, Farhan(premium) x1.39, Lina (lina-v4-merged@v1,
+#   eleven_v4 clips from both ElevenLabs accounts) 1.68 h x2.2. train 2600 / val 109 / test 108 rows, ~11.1 h.
+#   Standalone কোন respelled by context in every transcript (any -> কোনো, which stays কোন).
+# Settings are training-22's (same data, LR, epochs, warmup, saves, seed), only the start differs (training-22 starts
+#   from the Sonya-only r-91d9b33e), so the two runs are a clean A/B of the starting checkpoint.
+# ~470 updates per epoch -> ~14k updates for 30 epochs, ~50 min at ~4.7 updates/s.
+# After the run: prepare writes refs/<speaker>.pace.json (main 37143ef), so the playground/agent speak at each speaker's
+#   real pace with any reference; compare by ear against r-cda250f8 and the training-22 run.
+# Paste into Recipes > New (YAML).
+name: training-23-indicf5-tts-farhan-sonya-lina-v4-from-fsl
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: farhan-sonya-lina@v4
+  eval: null                 # the dataset's own val split (109 clips)
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05     # the LR that has worked on every F5 run
+  epochs: 30                 # ~14k updates on top of training-20's 34.1k
+  batch_size_frames: 9600
+  grad_accum: 1
+  warmup_steps: 500          # fresh optimizer state on a warm start
+  save_steps: 2000           # update-2000 ... + final; pick by ear (an earlier one may sound best)
+  keep_checkpoints: 7        # 5.1 GB each
+  seed: 54
+  eval:
+    baseline: true           # baseline = r-cda250f8 on the same val clips
+    max_samples: 109         # the whole val split
+export:
+  - f5-ckpt
+init_from:
+  run: r-cda250f8
+  checkpoint: final

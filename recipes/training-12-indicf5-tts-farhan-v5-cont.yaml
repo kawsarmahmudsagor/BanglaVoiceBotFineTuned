@@ -1,0 +1,47 @@
+# Continue IndicF5 on Farhan's voice from run r-75b415a9 (training-11: full fine-tune from base on
+# tts-farhan-dataset@v3, 9840 updates; train loss flat at ~0.64 from update ~3000 on) with new material from one more
+# video: tts-farhan-dataset@v5 (hash da68449854834abb, Khalid Farhan "Advanced SEO Full Course", 8IP47aRU2BA).
+# v5 is the 1.17 h YTDS export cleaned with v3's rules: 99 clips / 0.51 h (train 89 / 0.46 h, val 8, test 2),
+# sentence ends only, no voiced ends, no Latin-script text, short tails padded to 0.25 s
+# (/srv/mlops/import/tts-farhan-v5/curation.json). Paste into Recipes > New (YAML).
+#
+# Method: full fine-tune. The F5 backend supports only `full` (no LoRA). Full is also the right choice: the model
+# already speaks in this voice, so this pass is a small refinement at a low LR, as training-8 was for training-7.
+name: training-12-indicf5-tts-farhan-v5-cont
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: tts-farhan-dataset@v5
+  eval: null                 # evaluation uses the dataset's own val split
+  split:
+    use_dataset_splits: true # keep v5's split: train 89 / val 8 / test 2
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 5.0e-06     # half of training-11's 1e-5, as training-8 did for its continuation: refine the voice
+                             # without wiping out what v3 taught (endings); 0.46 h of data over-fits fast at higher LR
+  epochs: 80                 # 0.46 h at 9600 frames (~100 s of audio per batch) -> ~16 updates/epoch -> ~1300 updates.
+                             # Each clip is seen 80 times (training-11 saw each v3 clip 120 times). Small on purpose:
+                             # the model is already trained, and the checkpoints below let you stop earlier
+  batch_size_frames: 9600    # as training-11 (fits the 32 GB RTX 5090); ~5 clips per batch at v5's ~18 s average
+  grad_accum: 1
+  warmup_steps: 100          # short re-warmup: fresh optimizer state, weights already trained
+  save_steps: 250            # update-250, -500, -750, -1000, -1250 + final: listen and pick, the F5 backend logs no
+  keep_checkpoints: 6        # val loss, so the best checkpoint is chosen by ear (and by the eval samples)
+  seed: 44                   # new data order vs training-11 (42) and training-8 (43)
+  eval:
+    baseline: true           # baseline = the init checkpoint (r-75b415a9 final), so samples compare before/after
+    max_samples: 8           # the whole val split
+export:
+  - f5-ckpt
+init_from:
+  run: r-75b415a9
+  checkpoint: final          # its vocab.txt (= IndicF5's 2545 chars) is the prepare base; v5 adds no new characters

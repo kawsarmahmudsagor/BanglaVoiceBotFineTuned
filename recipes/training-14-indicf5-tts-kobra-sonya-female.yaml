@@ -1,0 +1,53 @@
+# Train IndicF5 on a new FEMALE voice, starting from the latest Farhan (male) run r-1c6e5302. Dataset: YTDS export of
+# the Khadizatul Kobra Sonya playlist (26 videos), one female speaker "Sonya", ingested 2026-12-07 as kobra-sonya@v1
+# (ingest 10, VM folder /srv/mlops/import/kobra_sonya). 899 clips / 4.11 h: train 805 / 3.70 h, val 46, test 48;
+# 2.1-30 s, mean 16.4 s, 24 kHz mono; 36 clips hold Latin-script words. Validated by /api/recipes/validate.
+# Paste into Recipes > New (YAML).
+#
+# Why start from r-1c6e5302 and not from base ai4bharat/IndicF5: that run already learned Bangla text, punctuation,
+# pacing and the ।-ending pauses from our YTDS-style data; those carry over to any voice. Only the voice identity has
+# to move, male -> female. r-1c6e5302 itself is not touched: this is a new run with its own checkpoints, so the
+# Farhan voice stays usable from r-1c6e5302.
+# Fallback: if update-2000/-3000 samples still sound male or mixed, rerun with base_model only (drop init_from).
+#
+# Method: full fine-tune (the F5 backend supports only `full`). Goal is to pull the model hard toward this dataset,
+# so it runs about 2x the updates of training-13 at the same proven LR, rather than raising the LR (a higher LR on
+# F5 tends to blur pronunciation before it improves the voice).
+name: training-14-indicf5-tts-kobra-sonya-female
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: kobra-sonya@v1
+  eval: null                 # evaluation uses the dataset's own val split
+  split:
+    use_dataset_splits: true # keep the YTDS export's train / val / test split
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05     # training-7/11/13's LR: the one that has worked on F5 for us. Not lower (5e-6 is for
+                             # refining a voice the model already has; here the voice changes). Not higher, see above
+  epochs: 60                 # ~3.7 h of train audio at 9600 frames (~100 s per batch) -> ~140 updates/epoch
+                             # -> ~8400 updates. Each clip is seen 60 times: a speaker change needs more steps than
+                             # training-13's same-voice 4000
+  batch_size_frames: 9600    # as training-11/12/13 (fits the 32 GB RTX 5090)
+  grad_accum: 1
+  warmup_steps: 500          # fresh optimizer state + a big shift in target voice: ramp up a bit gentler than 300
+  save_steps: 1000           # update-1000 ... -8000 + final; F5 logs no val loss, so pick the best by ear
+  keep_checkpoints: 9        # keep all of them: early ones may be cleaner, later ones closer to her voice
+  seed: 46                   # new data order (training-13 used 45)
+  eval:
+    baseline: true           # baseline = r-1c6e5302 (Farhan) so samples show the male -> female change
+    max_samples: 40          # val split size is unknown until ingest; samples at most this many val clips
+export:
+  - f5-ckpt
+init_from:
+  run: r-1c6e5302
+  checkpoint: final          # its vocab.txt is the prepare base; new characters in this dataset get added

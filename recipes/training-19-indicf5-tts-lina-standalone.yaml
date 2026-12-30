@@ -1,0 +1,50 @@
+# IndicF5 continued from yesterday's run r-3fc3188f ("Farhan + Lina + Sonya · IndicF5 · from Farhan + Sonya Dec 7 ·
+# Dec 8", final checkpoint) on Lina ONLY: lina@v1 (ingest 22, 2026-12-09, hash 3ca3a3813921f715, VM folder
+# /srv/mlops/import/lina = YTDS export var/import/lina-merged):
+#   elevenlabs-prosody-dataset  eleven_v3  451 clips / 26.0 min (prosody sheets, median 2.9 s)
+#   lina_eveleven_v4_TTS        eleven_v4  262 clips / 54.6 min (Sonya transcript lines, 5.6-19.6 s)
+#   713 clips / 80.7 min, speaker Lina, splits kept: train 638 / val 37 / test 38
+# Goal: Lina as a standalone voice (more natural long-form speech than the prosody-only set).
+# Paste into Recipes > New (YAML).
+#
+# Reference clip: the export auto-picks the clip nearest 9 s, which ignores speaking rate. Yesterday that gave a slow
+# Lina (30 B/s vs Sonya 40). After this run, add refs/LinaLively.{wav,txt} = wavs/text_ff86539d2d7_0059 (9.85 s,
+# 39.9 B/s) to the export, as done for r-3fc3188f, and test with it.
+# Only Lina data: Farhan and Sonya may drift from r-3fc3188f. Keep using r-3fc3188f (or r-75723c83) for them; compare
+# their voices on an early checkpoint if you want one model for all three.
+name: training-19-indicf5-tts-lina-standalone
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: lina@v1
+  eval: null                 # the dataset's own val split (37 clips)
+  split:
+    use_dataset_splits: true # train 638 / val 37 / test 38
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05     # as every good F5 run
+  epochs: 30                 # ~1.2 h of train audio at ~39 updates per hour of audio -> ~47 updates/epoch
+                             # -> ~1400 updates; each line seen 30 times (training-18 showed Lina's 451 lines 15 times)
+  batch_size_frames: 9600    # as every F5 run
+  grad_accum: 1
+  warmup_steps: 100          # warm start: short warmup (fresh optimizer)
+  save_steps: 200            # update-200 ... -1400 + final; F5 logs no val loss, so pick by ear
+  keep_checkpoints: 8        # 5.1 GB each (~41 GB; VM had 151 GB free on 2026-12-09)
+  seed: 51
+  eval:
+    baseline: true           # baseline = untouched IndicF5 on the same sentences
+    max_samples: 37          # the whole val split
+export:
+  - f5-ckpt
+init_from:
+  run: r-3fc3188f            # Farhan + Lina + Sonya · IndicF5 · from Farhan + Sonya Dec 7 · Dec 8
+  checkpoint: final

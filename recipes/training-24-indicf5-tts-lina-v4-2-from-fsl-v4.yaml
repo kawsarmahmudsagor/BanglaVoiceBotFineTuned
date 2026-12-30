@@ -1,0 +1,48 @@
+# IndicF5: short Lina-only continuation of the current Farhan + Lina + Sonya model.
+# Start: r-39dd9895 (training-23-indicf5-tts-farhan-sonya-lina-v4-from-fsl, final = update-12900), the TTS the voice
+#   agent uses now.
+# Dataset: lina-elevenlabs-v4-2@v1 (ingest 29, 2026-12-11, hash fdf7db3042d3e80d, VM /srv/mlops/import/lina_elevenlabs_v4_2).
+#   Export lina_elevenlabs_v4-2 of the new ElevenLabs account (Lina_ATN_News, eleven_v4): 401 clips, 89.5 min,
+#   train 358 / val 22 / test 21 (export's own splits). 265 Sonya-text clips (already in farhan-sonya-lina@v4) +
+#   136 new Farhan-text clips. Speaker renamed lina -> Lina so refs/Lina.pace.json matches the voice agent.
+# Lina only: IndicF5 has no speaker labels, so every update moves the whole model towards Lina's clips. Low LR and a
+#   short run keep Farhan and Sonya from drifting; check them by ear on the saved checkpoints.
+# ~56 updates per epoch -> ~2.2k updates for 40 epochs, ~10 min.
+# After the run: copy the chosen Lina references (support1 takes, refs/Lina.wav + refs/Lina(take2).wav of
+#   r-39dd9895) and Farhan/Sonya refs into the new run's export.
+# Paste into Recipes > New (YAML).
+name: training-24-indicf5-tts-lina-v4-2-from-fsl-v4
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: lina-elevenlabs-v4-2@v1
+  eval: null                 # the dataset's own val split (22 clips)
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 5.0e-06     # half the usual 1e-5: Lina-only data, protect the other two voices
+  epochs: 40                 # ~2.2k updates
+  batch_size_frames: 9600
+  grad_accum: 1
+  warmup_steps: 200          # fresh optimizer state on a warm start
+  save_steps: 500            # update-500 ... + final; pick by ear (Lina better, Farhan/Sonya unchanged)
+  keep_checkpoints: 5        # 5.1 GB each
+  seed: 72
+  eval:
+    baseline: true           # baseline = r-39dd9895 on the same val clips
+    max_samples: 22          # the whole val split
+export:
+  - f5-ckpt
+init_from:
+  run: r-39dd9895
+  checkpoint: final

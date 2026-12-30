@@ -1,0 +1,48 @@
+# Continue IndicF5 on Farhan's voice from run r-8561459d (training-12: r-75b415a9 refined on tts-farhan-dataset@v5,
+# lr 5e-6, 80 epochs; sounds right with an 8.3 s reference) on a larger, hand-reviewed set: khalid-farhan@v1
+# (hash 5093a6741c74604f, ingest 9, VM folder /srv/mlops/import/khalid_farhan) = YTDS export of video 74lOqjtoW2s
+# (Khalid Farhan "SEO Full Course"), ElevenLabs Scribe text, every clip reviewed and trimmed by hand in YTDS.
+# 617 clips / 2.96 h: train 553 / 2.66 h, val 33, test 31; 5.5-30 s each, mean 17.3 s. Speaker label
+# "Farhan(premium)", so the export's reference clip is refs/Farhan(premium).wav. 60 clips (19.6 min) hold Latin-script
+# words (keyword, semrush, google, ...) and were kept on purpose. Paste into Recipes > New (YAML).
+#
+# Method: full fine-tune (the F5 backend supports only `full`). This pass is meant to learn more than training-12
+# did: 5.8x the training audio, so the LR goes back up to training-11's 1e-5 and it runs ~3x as many updates.
+name: training-13-indicf5-tts-khalid-farhan-cont
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: khalid-farhan@v1
+  eval: null                 # evaluation uses the dataset's own val split
+  split:
+    use_dataset_splits: true # keep the YTDS split: train 553 / val 33 / test 31
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05     # training-11's LR, 2x training-12's 5e-6: 2.66 h is enough data to move the model further
+                             # without over-fitting the way 0.46 h would. Drop to 5e-6 if mid checkpoints sound worse
+  epochs: 40                 # 2.66 h at 9600 frames (~100 s of audio per batch) -> ~100 updates/epoch -> ~4000 updates.
+                             # Each clip is seen 40 times. training-11's loss flattened by ~3000 updates
+  batch_size_frames: 9600    # as training-11/12 (fits the 32 GB RTX 5090); ~5-6 clips per batch at 17 s average
+  grad_accum: 1
+  warmup_steps: 300          # fresh optimizer state, weights already trained; longer than training-12's 100 as LR is higher
+  save_steps: 500            # update-500 ... -4000 + final: the F5 backend logs no val loss, so pick by ear
+  keep_checkpoints: 9        # keep all of them, to roll back if later ones over-fit
+  seed: 45                   # new data order vs training-12 (44)
+  eval:
+    baseline: true           # baseline = the init checkpoint (r-8561459d final), so samples compare before/after
+    max_samples: 33          # the whole val split
+export:
+  - f5-ckpt
+init_from:
+  run: r-8561459d
+  checkpoint: final          # its vocab.txt (IndicF5's 2545 chars) is the prepare base; it already holds a-z and A-Z,
+                             # so the Latin-script clips add no new, untrained rows

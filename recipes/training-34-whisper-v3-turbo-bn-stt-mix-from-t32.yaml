@@ -1,0 +1,46 @@
+# Whisper large-v3-turbo Bangla: more ordinary speech for r-6b0f5120 (best model so far) without losing its numbers.
+# Dataset: bangla-stt-mix@v1, all numbers written as words.
+#   train 276,201: 224,038 clips from bengaliai-asr-clean-2 (new sentences, cleaned on CPU only, ~3.5% bad labels estimated),
+#     27,163 number clips (10,117 of bangla-spoken-numbers + two speed copies of each unsped one), 25,000 ordinary rehearsal clips.
+#   val 870 / test 2,654 = exactly those of bangla-spoken-numbers@v1, so results compare directly with training-32.
+#     Watch wer/channel=numbers_openslr, gen_year, gen_phone (must not get worse) and plain_* (should improve).
+#     base/ = r-6b0f5120 on the same clips.
+# 276,201 / 32 = ~8,631 steps for 1 epoch, ~5.2 h at training-32's ~0.46 steps/s, plus prepare, eval and export.
+# Paste into Recipes > New (YAML).
+name: training-34-whisper-v3-turbo-bn-stt-mix-from-t32
+task: asr
+backend: hf
+base_model: mozilla-ai/whisper-large-v3-turbo-bn
+base_model_meta:
+  license: apache-2.0
+  commercial_ok: true
+datasets:
+  train: bangla-stt-mix@v1
+  eval: bangla-stt-mix@v1
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 3.0e-06     # as training-32: the start model is already good
+  epochs: 1
+  batch_size: 16
+  grad_accum: 2              # effective batch 32
+  warmup_steps: 300
+  gradient_checkpointing: true
+  keep_checkpoints: 2        # ~9 GB each
+  seed: 42
+  eval:
+    baseline: true
+    max_samples: 2654        # the whole test split
+    max_val_samples: 870     # the whole val split
+export:
+- ct2
+init_from:
+  run: r-6b0f5120
+  checkpoint: final
+  model_version: null

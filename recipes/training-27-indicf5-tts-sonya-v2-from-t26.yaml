@@ -1,0 +1,47 @@
+# IndicF5: Sonya-only top-up of training-26 with the bigger Sonya set (kobra-sonya@v2).
+# User's choice 2026-12-17: train on Sonya's data only; this becomes a dedicated Sonya model.
+# Start: r-30a9e238 = training-26 final (Sonya judged best on it).
+# Dataset: YTDS export tts-female-datset-Sonya (2026-12-17, 37 videos, 1281 clips, Scribe v3 transcripts):
+#   train 5.17 h / val 0.28 h / test 0.29 h. Ingested 2026-12-17 as kobra-sonya@v2 (ingest 32, hash c6cb55ad3ce6d2bd; train 1147 / val 65 / test 69).
+#   Standalone কোন should be respelled by context first (any -> কোনো, which stays কোন), as in v3-v6.
+# Farhan/Lina in THIS model will drift (training-24 showed one-voice training breaks the others):
+#   keep r-30a9e238 for Farhan/Lina; use this run for Sonya only.
+# ~200 updates per epoch (3.70 h gave 145) -> ~5k updates for 25 epochs, ~25 min.
+# After the run: copy refs Sonya(support) / Sonya(short) (+ .pace.json) from r-30a9e238 into the export,
+#   then compare Sonya by ear vs r-30a9e238 on update-1000 ... final.
+# Paste into Recipes > New (YAML).
+name: training-27-indicf5-tts-sonya-v2-from-t26
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: kobra-sonya@v2
+  eval: null                 # the dataset's own val split (65 clips)
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 5.0e-06     # gentle: the model already speaks as Sonya; this refines, not relearns
+  epochs: 25                 # ~5k updates
+  batch_size_frames: 9600
+  grad_accum: 1
+  warmup_steps: 300
+  save_steps: 1000           # update-1000 ... + final; pick by ear
+  keep_checkpoints: 6        # 5.1 GB each
+  seed: 64
+  eval:
+    baseline: true           # baseline = r-30a9e238 (training-26)
+    max_samples: 65          # the whole val split
+export:
+  - f5-ckpt
+init_from:
+  run: r-30a9e238
+  checkpoint: final

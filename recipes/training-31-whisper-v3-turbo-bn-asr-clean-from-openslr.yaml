@@ -1,0 +1,49 @@
+# Whisper large-v3-turbo Bangla: cleaned Bengali.AI data, continuing from the OpenSLR run (r-5af3e11f).
+# Start: r-5af3e11f final = mozilla-ai turbo-bn -> bengaliai-200h (r-854260e0) -> OpenSLR 53 shards 0-3.
+# Dataset: bengaliai-asr-clean@v1 (hash 50df57fbcd1fad7b), built from the original Kaggle Bengali.AI set (1200 h):
+#   train 245,111 clips / 357 h: 131,970 clips are cleaned ones from the 200 h set, the rest is new to the model,
+#     incl. 8,000 joined clips of 10-25 s (teach it not to stop at a pause, whisper-specs P2).
+#   val 1,200 / test 3,000: from Kaggle's human-checked split, no sentence shared with train.
+# 245,111 / (16 x 2) = ~7,660 steps per epoch -> ~15,320 steps for 2 epochs. r-5af3e11f ran at ~0.47 steps/s, so
+#   about 9 h of training on the VM GPU, plus prepare, baseline, eval and export.
+# Eval: the baseline scores r-5af3e11f itself on the same 3,000 clips. Don't compare with older WERs (other test sets).
+#   Eval decoding stops at 225 tokens, which cuts 151 of the 3,000 clips, for the baseline and the new model alike.
+# After the run: also test on openslr-dataset-4-shards (r-5af3e11f has WER 14.4% there) to check for forgetting.
+# Paste into Recipes > New (YAML).
+name: training-31-whisper-v3-turbo-bn-asr-clean-from-openslr
+task: asr
+backend: hf
+base_model: mozilla-ai/whisper-large-v3-turbo-bn
+base_model_meta:
+  license: apache-2.0
+  commercial_ok: true
+datasets:
+  train: bengaliai-asr-clean@v1
+  eval: bengaliai-asr-clean@v1
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 5.0e-06     # same gentle LR as r-5af3e11f
+  epochs: 2
+  batch_size: 16
+  grad_accum: 2              # effective batch 32
+  warmup_steps: 500
+  gradient_checkpointing: true
+  keep_checkpoints: 2        # ~9 GB each
+  seed: 42
+  eval:
+    baseline: true
+    max_samples: 3000        # the whole test split
+    max_val_samples: 1200    # the whole val split
+export:
+- ct2
+init_from:
+  run: r-5af3e11f
+  checkpoint: final
+  model_version: null

@@ -1,0 +1,62 @@
+# Chatterbox Bangla FULL fine-tune (not LoRA) on the three voices of the last IndicF5 run (training-20):
+# farhan-sonya-lina@v3 (version id 25, hash 6cfa3ddcbd146898, VM folder /srv/mlops/import/farhan_sonya_lina_v3).
+#   Farhan(premium) train 553 clips 2.66 h, Sonya train 805 clips 3.7 h, Lina train 693 rows 2.44 h (231 eleven_v4
+#   clips repeated x3, ~0.81 h unique). Standalone কোন respelled by context (any -> কোনো, which stays কোন).
+#   train 2051 / val 95 / test 94 rows. Used as is: Chatterbox prepare resamples to 16 kHz itself.
+# Checked against the model's vocab and durations on the VM (2026-12-10): 2045 of 2051 train rows are kept; 6 are
+# skipped by design (0.3 %, under the 5 % max_skip_share default):
+#   wavs/ioViHwXxerI_0000.wav             Sonya   2.1 s (<= 3 s prompt: no speech target)
+#   wavs/jXyFVwx1Lng_0014.wav             Sonya   Gujarati letters (લી) from an STT slip
+#   wavs/74lOqjtoW2s_0815.wav             Farhan  two Chinese characters (站 网) from an STT slip
+#   wavs/text_ff86539d2d7_0066{,_rep2,_rep3}.wav  Lina  Gujarati letters (લી), 3 rows of one clip
+# No clip is over 30 s; the longest label is 671 characters.
+#
+# Voices: prepare writes one reference clip per speaker (refs/Farhan(premium).wav, refs/Sonya.wav, refs/Lina.wav, picked
+# at each speaker's normal pace, 6-12 s, ending a sentence), and the export turns each into a built-in voice:
+# voices/Farhan(premium).pt, voices/Sonya.pt, voices/Lina.pt. The voice agent and the playground list them in the
+# Voice dropdown, so switching voice needs no reload and no reference clip.
+#
+# Full fine-tune: all of T3 trains (S3Gen and the voice encoder stay frozen). Upstream suggests LoRA below ~10 h
+# (this set: 8.8 h of train rows, ~7.2 h unique) because full T3 can over-fit, and Lina is seen 3x per epoch. So val
+# loss is logged every 50 updates and every checkpoint is kept: pick the one where val speech_loss is lowest, then
+# listen to all three voices (Lina first: her repeats make her the first to over-fit).
+# Paste into Recipes > New (YAML).
+name: training-21-chatterbox-tts-farhan-sonya-lina-full
+task: tts
+backend: chatterbox
+base_model: BosonLab/chatterbox-bangla
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: farhan-sonya-lina@v3
+  eval: null                 # the dataset's own val split (33 Farhan + 46 Sonya + 16 Lina)
+  split:
+    use_dataset_splits: true # keep each source's split: train 2051 / val 95 / test 94
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05     # full fine-tune rate (kit default; LoRA would be 1e-4). Required, no default
+  epochs: 8                  # 2045 kept rows / effective batch 32 -> ~64 updates/epoch -> ~512 updates. Each
+                             # Farhan/Sonya clip is seen 8 times, each Lina clip 24 times
+  batch_size: 16             # as BosonLab; bf16 + gradient checkpointing. If it runs out of memory: batch_size 8,
+                             # grad_accum 4
+  grad_accum: 2              # effective batch 32
+  warmup_steps: 25           # ~5 % of the updates
+  cond_dropout: 0.2          # kit default: 20 % of items train without speaker embedding / prompt
+  save_steps: 50             # val loss (speech + text CE) at 50, 100 ... 500 and the end (~512)
+  keep_checkpoints: 11       # all of them, to pick the val minimum (VM had 212 GB free on 2026-12-09)
+  seed: 53
+  prepare:
+    max_text_tokens: 1024    # longest label is 671 characters; 1024 leaves room (model limit 2046)
+    max_seconds: 40          # the longest clip is 30 s
+  eval:
+    baseline: true           # also scores the untouched BosonLab model on the same sentences and reference clips
+    max_samples: 20          # the backend's eval cap
+export:
+  - chatterbox-dir           # model files + refs/ + voices/<speaker>.pt for all three speakers
+init_from: null              # from the BosonLab base model

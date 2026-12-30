@@ -1,0 +1,45 @@
+# IndicF5 full fine-tune on the female voice "Sonya" from the BASE model ai4bharat/IndicF5 (no Farhan weights), on
+# kobra-sonya@v1 (ingest 10, VM folder /srv/mlops/import/kobra_sonya): YTDS export of the Khadizatul Kobra Sonya
+# playlist, 26 videos, 899 clips / 4.11 h; train 805 / 3.70 h, val 46, test 48; 2.1-30 s, mean 16.4 s.
+# Compare against training-14 (r-91d9b33e, same data, started from Farhan run r-1c6e5302): this run has no male voice
+# to unlearn. Paste into Recipes > New (YAML).
+#
+# Goal: lean hard toward this dataset. The base model has never heard her voice or our YTDS style (pauses, ।
+# endings), so it gets a longer budget than training-14: ~14500 updates vs 8700, i.e. each clip seen 100 times.
+# The LR stays at 1e-5, the rate behind our best from-base runs (training-7/11): pushing harder is done with more
+# updates, not a higher LR, which on F5 blurs pronunciation first.
+name: training-15-indicf5-tts-kobra-sonya-base
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: kobra-sonya@v1
+  eval: null                 # evaluation uses the dataset's own val split
+  split:
+    use_dataset_splits: true # keep the YTDS split: train 805 / val 46 / test 48
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05     # as training-7/11 (from base) and training-14
+  epochs: 100                # training-14 measured 145 updates/epoch on this data -> ~14500 updates.
+                             # training-11 (from base, 2.19 h) used ~10000; more data and a stronger pull -> more
+  batch_size_frames: 9600    # as every F5 run (fits the 32 GB RTX 5090)
+  grad_accum: 1
+  warmup_steps: 1000         # as training-7/11: fresh model + fresh optimizer, ramp up slowly
+  save_steps: 2000           # update-2000 ... -14000 + final; F5 logs no val loss, so pick the best by ear
+  keep_checkpoints: 6        # the last 6 (update-4000 ... -14000) at 5.1 GB each, ~31 GB. VM disk had 81 GB free
+                             # on 2026-12-07; raise only if there is room
+  seed: 47                   # new data order (training-14 used 46)
+  eval:
+    baseline: true           # baseline = untouched IndicF5 on the same sentences
+    max_samples: 46          # the whole val split
+export:
+  - f5-ckpt
+init_from: null              # start from the base model, not from any Farhan run

@@ -1,0 +1,49 @@
+# IndicF5: Sonya second QUESTIONS top-up, from training-28 (r-80fe299c).
+# Goal (user, 2026-12-18): more question intonation + pronunciation; second ElevenLabs question set added.
+# Start: r-80fe299c = training-28 final (kobra-sonya@v3, 10 epochs, step 2530).
+#   If by ear r-a6da651b still beats r-80fe299c, change init_from.run to r-a6da651b (rest unchanged).
+# Dataset: kobra-sonya@v4 (ingest 34, hash abdfda775f9406bb, VM /srv/mlops/import/kobra_sonya_v4):
+#   YouTube 1281 clips (5.17 h train) + ElevenLabs Sonya_Eleven set 1 (366, sonya_questions_10k.txt)
+#   + set 2 (448, sonya_questions_10k_set2.txt: tag questions, two-question turns, numbers in words, surprise,
+#   statement/question pairs). ElevenLabs TRAIN rows repeated x2 (was x3 in v3): 0.93 h -> 1.86 h = 26 % of train
+#   audio, so the YouTube voice still dominates. train 2633 / val 106 / test 99 rows.
+# ~7.0 h train audio -> ~270 updates per epoch (training-28: 253/epoch on ~6.6 h) -> ~2.2k updates for 8 epochs.
+#   8 (not 10) epochs because set 1 was already seen 30 times in training-28.
+# After the run: copy refs Sonya(salam), Sonya(salam take2), Sonya(short), Sonya(support), Lina(short)
+#   (+ .pace.json) from r-80fe299c, then A/B questions by ear vs r-80fe299c.
+# Paste into Recipes > New (YAML).
+name: training-29-indicf5-tts-sonya-v4-questions2-from-t28
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: kobra-sonya@v4
+  eval: null                 # the dataset's own val split (106 clips: 65 YouTube + 41 ElevenLabs questions)
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 5.0e-06     # same gentle LR as training-27/28
+  epochs: 8                  # ~2.2k updates
+  batch_size_frames: 9600
+  grad_accum: 1
+  warmup_steps: 200
+  save_steps: 500            # update-500 ... + final; pick by ear
+  keep_checkpoints: 6        # 5.1 GB each
+  seed: 66
+  eval:
+    baseline: true           # baseline = r-80fe299c (training-28)
+    max_samples: 106         # the whole val split
+export:
+  - f5-ckpt
+init_from:
+  run: r-80fe299c
+  checkpoint: final

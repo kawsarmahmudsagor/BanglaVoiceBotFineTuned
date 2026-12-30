@@ -1,0 +1,41 @@
+# IndicF5: Sonya + Lina, phone numbers / zero / borgofut / dekhe / questions, from r-aebbf032 (training-30).
+# Dataset: sonya-lina@v2 (VM /srv/mlops/import/sonya_lina_v2) = v1 unchanged + sonya-target-fix (26 ElevenLabs Sonya clips,
+#   1.9 min; the 24 train clips x12 = 0.34 h of 12.76 h). Only 2 clips have দেখে and 24 sentences is little variety: listen for
+#   changes on sentences that are not in the set.
+# After the run: copy refs Sonya(salam), Sonya(salam take2), Lina(salam), Lina(salam take2) (+ .pace.json) from r-aebbf032.
+# Paste into Recipes > New (YAML).
+name: training-33-indicf5-tts-sonya-lina-v2-target-from-t30
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: sonya-lina@v2
+  eval: null                 # the dataset's own val split (170 clips)
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 5.0e-06     # same gentle LR as training-26..30
+  epochs: 4                  # ~2k updates; each new clip is heard 4 x 12 = 48 times
+  batch_size_frames: 9600
+  grad_accum: 1
+  warmup_steps: 200
+  save_steps: 500            # update-500 ... + final; pick by ear
+  keep_checkpoints: 5        # 5.1 GB each
+  seed: 68
+  eval:
+    baseline: true           # baseline = r-aebbf032 (training-30)
+    max_samples: 170         # the whole val split
+export:
+  - f5-ckpt
+init_from:
+  run: r-aebbf032
+  checkpoint: final

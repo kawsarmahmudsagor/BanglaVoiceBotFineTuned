@@ -1,0 +1,44 @@
+# IndicF5 from the BASE model on Farhan + Sonya + Lina: farhan-sonya-lina@v3 (ingest 25, 2026-12-09, hash 6cfa3ddcbd146898,
+# VM folder /srv/mlops/import/farhan_sonya_lina_v3).
+#   farhan-sonya@v1 import (Farhan(premium) train 553 clips 2.66 h, Sonya train 805 clips 3.7 h)
+#   + Lina eleven_v4 transcript clips only (eleven_v3 prosody sheets left out), Lina TRAIN clips repeated x3 (693 rows,
+#     2.44 h); Lina val/test once. train 2051 / val 95 / test 94 rows.
+#   Standalone কোন respelled by context in every transcript: "any" -> কোনো (167), "which" stays কোন (135), so the
+#   model learns কোন = kon, কোনো = kono (the old transcripts used কোন for both; the model said "kono").
+# Settings copied from r-75723c83 ("Farhan + Sonya · IndicF5 · from base · Dec 7", the good from-base run).
+# ~370 updates per epoch -> ~37k updates for 100 epochs; ~2.2 h at the ~4.7 updates/s of the last F5 runs.
+# After the run: the export's auto-picked Lina reference ignores speaking rate; add refs/LinaLively
+# (wavs/text_ff86539d2d7_0059, 39.9 B/s) and refs/SonyaLively as before, then compare by ear.
+# Paste into Recipes > New (YAML).
+name: training-20-indicf5-tts-farhan-sonya-lina-base
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: farhan-sonya-lina@v3
+  eval: null                 # the dataset's own val split (95 clips)
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05
+  epochs: 100
+  batch_size_frames: 9600
+  grad_accum: 1
+  warmup_steps: 1000
+  save_steps: 4000           # update-4000, -8000, ... + final; pick by ear
+  keep_checkpoints: 4        # 5.1 GB each
+  seed: 52
+  eval:
+    baseline: true
+    max_samples: 95          # the whole val split
+export:
+  - f5-ckpt

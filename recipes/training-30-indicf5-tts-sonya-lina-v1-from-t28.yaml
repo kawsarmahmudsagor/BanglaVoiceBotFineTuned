@@ -1,0 +1,50 @@
+# IndicF5: Sonya + Lina joint model, questions + pronunciation, from the latest checkpoint (r-80fe299c).
+# Goal (user, 2026-12-18): one model for Sonya and Lina; better questions and the misspelled/mispronounced words
+#   (lone স said as "ch", কোনো/কোনটা, কী/কি, পলিসি, নির্দিষ্ট, সেটি/সেটির).
+# Start: r-80fe299c = training-28 final (Sonya-only lineage: r-30a9e238 -> r-a6da651b -> r-80fe299c). Lina was last
+#   trained in r-30a9e238 (training-26), so this run re-teaches Lina next to Sonya. training-29 (Sonya-only) is skipped.
+# Dataset: sonya-lina@v1 (ingest 35, hash d5a145d35ba7b836, VM /srv/mlops/import/sonya_lina_v1), train hours after repeats:
+#   Sonya YouTube x1 5.17 h + Sonya ElevenLabs question sets 1+2 x2 1.86 h = 7.03 h
+#   Lina previous (all 658 clips of farhan-sonya-lina@v6 = lina-v4-merged + lina-elevenlabs-v4-2) x2 4.26 h
+#   + Lina questions (lina_questions_8k.txt, 384 clips) x3 1.12 h = 5.39 h
+#   train 4809 / val 169 / test 158 rows. No Farhan: Farhan keeps using r-30a9e238.
+# ~12.4 h train audio -> ~475 updates per epoch (training-28: 253/epoch on ~6.6 h) -> ~3.8k updates for 8 epochs,
+#   ~20 min on the VM GPU.
+# After the run: copy refs Sonya(salam), Sonya(salam take2), Sonya(short), Sonya(support), Lina(salam),
+#   Lina(salam take2), Lina(short) (+ .pace.json) from r-80fe299c, then A/B: Sonya vs r-80fe299c, Lina vs r-30a9e238.
+# Paste into Recipes > New (YAML).
+name: training-30-indicf5-tts-sonya-lina-v1-from-t28
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: sonya-lina@v1
+  eval: null                 # the dataset's own val split (169 clips: Sonya 106, Lina 63)
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 5.0e-06     # same gentle LR as training-26/27/28
+  epochs: 8                  # ~3.8k updates
+  batch_size_frames: 9600
+  grad_accum: 1
+  warmup_steps: 300
+  save_steps: 500            # update-500 ... + final; pick by ear
+  keep_checkpoints: 8        # 5.1 GB each (VM had 116 GB free on 2026-12-18)
+  seed: 67
+  eval:
+    baseline: true           # baseline = r-80fe299c (training-28)
+    max_samples: 169         # the whole val split
+export:
+  - f5-ckpt
+init_from:
+  run: r-80fe299c
+  checkpoint: final

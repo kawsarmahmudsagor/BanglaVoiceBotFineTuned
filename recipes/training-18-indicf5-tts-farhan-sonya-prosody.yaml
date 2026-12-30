@@ -1,0 +1,51 @@
+# IndicF5 continued from the Farhan + Sonya checkpoint r-75723c83 ("Farhan + Sonya · IndicF5 · from base · Dec 7")
+# with a prosody supplement: farhan-sonya-prosody@v1 (ingest 12, 2026-12-08, VM folder
+# /srv/mlops/import/farhan_sonya_prosody) = farhan-sonya@v1 unchanged (hard-linked) + 451 ElevenLabs clips of the
+# cloned voice Lina_ATN_news (YTDS export elevenlabs-prosody-dataset: yes/no and wh questions, confirm-backs,
+# 26 statement/question pairs, choices, emphasis, apologies). 1967 clips / 7.50 h:
+#   Farhan(premium) 617 clips: train 553 / val 33 / test 31
+#   Sonya           899 clips: train 805 / val 46 / test 48
+#   Lina            451 clips / 26 min (median 2.9 s): train 407 / val 21 / test 23
+# Goal: better flow, prosody and intonation (question rise, statement fall) for Farhan and Sonya, plus Lina as a
+# third reference voice (refs/Lina.wav, picked automatically, ~9 s). F5 has no speaker id; the voice is the reference.
+# Paste into Recipes > New (YAML).
+#
+# Listen for: Farhan/Sonya asking questions vs stating the same words (compare with r-75723c83), and any Lina
+# timbre bleeding into Farhan or Sonya (then pick an earlier checkpoint).
+name: training-18-indicf5-tts-farhan-sonya-prosody
+task: tts
+backend: f5
+base_model: ai4bharat/IndicF5
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: farhan-sonya-prosody@v1
+  eval: null                 # the dataset's own val split (33 Farhan + 46 Sonya + 21 Lina)
+  split:
+    use_dataset_splits: true # keep each source's split: train 1765 / val 100 / test 102
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05     # as every good F5 run (training-13/14 continued at this rate too)
+  epochs: 15                 # ~6.75 h of train audio at ~39 updates per hour of audio -> ~264 updates/epoch
+                             # -> ~4000 updates (~12 min on the 5090 at training-16's pace). Each Lina line is seen
+                             # 15 times; Farhan/Sonya data only refreshes what r-75723c83 already knows
+  batch_size_frames: 9600    # as every F5 run; batches mix all three speakers
+  grad_accum: 1
+  warmup_steps: 200          # warm start: short warmup (fresh optimizer)
+  save_steps: 500            # update-500 ... -4000 + final; F5 logs no val loss, so pick by ear
+  keep_checkpoints: 8        # all of them, 5.1 GB each (~41 GB; VM had 271 GB free on 2026-12-08)
+  seed: 50
+  eval:
+    baseline: true           # baseline = untouched IndicF5 on the same sentences
+    max_samples: 100         # the whole val split
+export:
+  - f5-ckpt
+init_from:
+  run: r-75723c83            # Farhan + Sonya · IndicF5 · from base · Dec 7 (only checkpoints/final is kept)
+  checkpoint: final          # its vocab.txt is the prepare base; new characters in this dataset get added

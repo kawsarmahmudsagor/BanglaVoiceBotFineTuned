@@ -1,0 +1,48 @@
+# Whisper large-v3-turbo Bangla: teach r-4ee91386 to write spoken numbers (years, prices, amounts, phone numbers).
+# Why: bengaliai-asr-clean has no digits and almost no spoken years, so r-4ee91386 garbles them (OpenSLR number clips:
+#   WER 10.2% -> 33.3%; ১৯৭১ -> "উনিশ্ব একাত্ম").
+# Dataset: bangla-spoken-numbers@v1, all numbers written as words (উনিশশো একাত্তর, পাঁচশো, ষোলো).
+#   train 35,117: 10,117 number clips (OpenSLR 3,787 incl. speed copies, Bengali.AI amounts 1,849, own F5 voices 4,481,
+#     60% of those with phone band / noise) + 25,000 ordinary clips (half OpenSLR, half Bengali.AI) against forgetting.
+#   val 870 / test 2,654. The test reports WER per group as wer/channel=...:
+#     numbers_openslr 175, amounts_bengaliai 120, gen_money 146, gen_year 51, gen_phone 42, gen_other 120,
+#     plain_openslr 1,000, plain_bengaliai 1,000. base/ = r-4ee91386 on the same clips.
+# 35,117 / 32 = ~1,098 steps per epoch -> ~2,195 steps, ~80 min at 0.46 steps/s, plus prepare, eval and export.
+# Paste into Recipes > New (YAML).
+name: training-32-whisper-v3-turbo-bn-spoken-numbers
+task: asr
+backend: hf
+base_model: mozilla-ai/whisper-large-v3-turbo-bn
+base_model_meta:
+  license: apache-2.0
+  commercial_ok: true
+datasets:
+  train: bangla-spoken-numbers@v1
+  eval: bangla-spoken-numbers@v1
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 3.0e-06     # gentler than the 5e-6 of training-31
+  epochs: 2
+  batch_size: 16
+  grad_accum: 2              # effective batch 32
+  warmup_steps: 100
+  gradient_checkpointing: true
+  keep_checkpoints: 2        # ~9 GB each
+  seed: 42
+  eval:
+    baseline: true
+    max_samples: 2654        # the whole test split
+    max_val_samples: 870     # the whole val split
+export:
+- ct2
+init_from:
+  run: r-4ee91386
+  checkpoint: final
+  model_version: null

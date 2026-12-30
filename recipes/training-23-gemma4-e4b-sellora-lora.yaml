@@ -1,0 +1,49 @@
+# Gemma 4 E4B-it + LoRA on the Sellora Bangla e-commerce support chats (no tool calls).
+# Dataset: sellora-ecommerce@v1 (ingest 28, 2026-12-10, hash d43dda52466ef046), built from the user's four files in
+#   Downloads/dataset (20,000 rows): 2,345 exact duplicate conversations dropped -> 17,655 rows;
+#   train 16,782 / val 429 / test 444 (about 2% per category; rows with the same first user message share a split).
+#   Local copy and notes: model-specification/LLM/gemma-4-e4b-it/datasets/sellora-ecommerce/v1/.
+# Shape of the data: short chats (median 410, max ~700 characters, mostly 1 user turn), only 902 distinct assistant
+#   replies. The settings below aim at learning the tone and the reply patterns without memorising the 902 answers.
+#
+# Steps: 16,782 rows / (8 x 2) = ~1,050 optimizer steps for 1 epoch. The platform saves and evaluates every 10% of
+#   the steps (~105), keeping the last keep_checkpoints; val loss over the whole val split is logged at each one.
+# Paste into Recipes > New (YAML).
+name: g4-sellora-v1-lora
+task: llm-sft
+backend: unsloth
+base_model: google/gemma-4-E4B-it
+base_model_meta:
+  license: apache-2.0
+  commercial_ok: true
+datasets:
+  train: sellora-ecommerce@v1
+  eval: sellora-ecommerce@v1
+  split:
+    use_dataset_splits: true   # keep the dataset's own train / val / test
+    ratios:                    # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: lora                   # 16-bit base + LoRA (the VM's 32 GB RTX 5090 has room; qlora only saves memory)
+  gguf_quant: q4_k_m           # export quant the voice agent serves
+hparams:
+  lora_r: 16                   # rank 16 is enough for style/format adaptation; higher ranks mainly memorise here
+  lora_alpha: 32               # alpha = 2 x r (scale 2), the usual LoRA setting; adapters on all attention + MLP layers
+  learning_rate: 1.0e-04       # half the common 2e-4: the data repeats the same 902 replies, so a gentler LR keeps
+                               # the base model's general Bangla instead of overwriting it
+  epochs: 1                    # one pass: every reply template is already seen ~19 times on average
+  batch_size: 8                # short rows (max_seq_len 1024) fit 8 per device
+  grad_accum: 2                # effective batch 16
+  warmup_steps: 50             # ~5% of ~1,050 steps (the platform default is 5); then linear decay to 0
+  max_seq_len: 1024            # longest conversation ~700 characters, well under 1024 tokens with the chat template
+  keep_checkpoints: 4          # last 4 of the ~10 saves, so an earlier checkpoint is there if the later ones overfit
+  seed: 61
+  eval:
+    baseline: true             # base Gemma on the same samples, for comparison
+    max_samples: 200           # generated replies in the eval phase
+    max_val_samples: 429       # the whole val split for val loss during training
+export:
+  - gguf
+init_from: null                # from base Gemma: this data has no tool calls, so it does not build on r-48218d8d

@@ -1,0 +1,54 @@
+# Chatterbox Bangla FULL fine-tune (not LoRA) on both voices, Farhan (male) and Sonya (female): farhan-sonya@v1
+# (ingest 11, 2026-12-07; the same merged set as training-16 / r-75723c83 on IndicF5). Used as is: the Chatterbox
+# prepare step reads the platform's TTS manifest, resamples to 16 kHz itself, and writes one reference clip per
+# speaker (refs/Farhan(premium).wav, refs/Sonya.wav). Checked against the model's vocab on the VM (2026-12-08):
+# 1513 of 1516 clips are kept; 3 train clips are skipped by design (0.2 %, under the 5 % max_skip_share default):
+#   wavs/ioViHwXxerI_0000.wav  Sonya   2.1 s  (<= 3 s prompt: no speech target)
+#   wavs/jXyFVwx1Lng_0014.wav  Sonya   "নেসেসারিલી": Gujarati letters from an STT slip
+#   wavs/74lOqjtoW2s_0815.wav  Farhan  two Chinese characters (站 网) from an STT slip
+# English words in Latin letters ARE in the Chatterbox vocab, so those clips stay.
+# Paste into Recipes > New (YAML).
+#
+# Full fine-tune: all of T3 trains (S3Gen and the voice encoder stay frozen), so the model leans harder toward this
+# data than training-9/10's LoRA. Upstream recommends LoRA below ~10 h (this set: 7.07 h) because full T3 can
+# over-fit: training-9's LoRA val loss bottomed out near 3.5 epochs on 2.19 h. So val loss is logged every 50
+# updates and every checkpoint is kept: pick the one where val speech_loss is lowest, then listen.
+name: training-17-chatterbox-tts-farhan-sonya-full
+task: tts
+backend: chatterbox
+base_model: BosonLab/chatterbox-bangla
+base_model_meta:
+  license: mit
+  commercial_ok: true
+datasets:
+  train: farhan-sonya@v1
+  eval: null                 # evaluation uses the dataset's own val split (33 Farhan + 46 Sonya)
+  split:
+    use_dataset_splits: true # keep each source's split: train 1358 / val 79 / test 79
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full
+hparams:
+  learning_rate: 1.0e-05     # full fine-tune rate (kit default; LoRA would be 1e-4). Required, no default
+  epochs: 10                 # 1355 train clips / effective batch 32 -> ~43 updates/epoch -> ~424 updates; BosonLab's
+                             # own fine-tune ran ~10.6 epochs at this batch. Each clip is seen 10 times
+  batch_size: 16             # as BosonLab; the backend trains in bf16 with gradient checkpointing (fits the 5090
+                             # with 30 s clips). If it runs out of memory: batch_size 8, grad_accum 4
+  grad_accum: 2              # effective batch 32
+  warmup_steps: 20           # ~5 % of the updates
+  cond_dropout: 0.2          # kit default: 20 % of items train without speaker embedding / prompt
+  save_steps: 50             # val loss (speech + text CE) at 50, 100 ... 400 and the end (~424)
+  keep_checkpoints: 9        # all of them, to pick the val minimum (VM had 334 GB free on 2026-12-08)
+  seed: 49
+  prepare:
+    max_text_tokens: 1024    # longest normalised label is 671 characters; 1024 leaves room (model limit 2046)
+    max_seconds: 40          # the longest clip is 30 s
+  eval:
+    baseline: true           # also scores the untouched BosonLab model on the same sentences and reference clips
+    max_samples: 20          # the backend's eval cap
+export:
+  - chatterbox-dir
+init_from: null              # from the BosonLab base model
