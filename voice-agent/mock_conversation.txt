@@ -1,0 +1,128 @@
+রঙধনু পোশাক ঘর: ভয়েস বট টেস্ট কনভারসেশন
+(voice-agent/mock_rag.txt দিয়ে টেস্ট করার জন্য)
+
+How to use: say each "You" line to the bot in order, then compare its reply with "Expected".
+Keep the order inside each part: some lines are follow-ups ("এটার...") that test the chat history.
+RAG tab: only mock_rag.txt uploaded, chunk size 500, overlap 0, RAG on.
+
+Check every reply for:
+- Length: 1-2 short sentences, no lists or "১. ২. ৩." numbering.
+- Script: Bangla letters only (English letters like "COD" or "bKash" = fail).
+- Facts: prices, colours and days exactly as in mock_rag.txt. Most likely to fail: 6, 12, 13, 22, 27, 28.
+- Voice: how the TTS says কাস্টমার সাপোর্ট, ক্যাশ অন ডেলিভারি, ওয়ার্কিং ডে.
+- Speed: "perceived" in logs/turns.log.
+A wrong reply: send its block from logs/turns.log ("rag hits" = did the search miss, "rag context" = did the LLM ignore it).
+
+
+Part 1: Greeting and introduction
+---------------------------------
+1.  You:      আসসালামু আলাইকুম
+    Expected: returns the greeting and asks how it can help
+
+2.  You:      আপনারা কী কী বিক্রি করেন?
+    Expected: clothing for men, women and kids (the 8 products), no list, 1-2 sentences
+
+3.  You:      আপনাদের কাস্টমার সাপোর্ট কখন খোলা থাকে?
+    Expected: every day, 9 am to 10 pm
+
+
+Part 2: Products, with follow-ups
+---------------------------------
+4.  You:      ছেলেদের পাঞ্জাবি আছে?
+    Expected: yes, cotton punjabi, ১২০০ টাকা
+
+5.  You:      এটার কালার অপশন কী কী?
+    Expected: white, black, blue, maroon
+
+6.  You:      মিডিয়াম সাইজ স্টকে আছে?
+    Expected: sizes S, M, L, XL exist, 30 in stock in total, but no per-size count (must not just say "yes")
+
+7.  You:      বাচ্চাদের পাঞ্জাবিও আছে?
+    Expected: yes, ৮৫০ টাকা, ages 2 to 8
+
+8.  You:      মেয়েদের সবচেয়ে কম দামের ড্রেস কোনটা?
+    Expected: cotton kurti, ৯৫০ টাকা
+
+9.  You:      আর সবচেয়ে দামি?
+    Expected: silk saree, ২৫০০ টাকা
+
+10. You:      শাড়িটা কোন কোন কালারে পাওয়া যায়?
+    Expected: red, maroon, black, green
+
+11. You:      জিন্সের ওয়েস্ট সাইজ কী কী?
+    Expected: 30, 32, 34, 36
+
+
+Part 3: Discounts (arithmetic)
+------------------------------
+12. You:      দুইটা টি-শার্ট কিনলে কি ডিসকাউন্ট পাব?
+    Expected: no, the total is ১৩০০ টাকা, under ২০০০
+
+13. You:      একটা পাঞ্জাবি আর একটা জিন্স নিলে?
+    Expected: total ২৭০০ টাকা, 5% off = ১৩৫ টাকা, so ২৫৬৫ টাকা plus delivery
+
+14. You:      দুইটা সিল্ক শাড়ি নিলে কত পড়বে?
+    Expected: ৫০০০ টাকা, 10% off, so ৪৫০০ টাকা plus delivery
+
+15. You:      ডেলিভারি চার্জেও কি ডিসকাউন্ট আছে?
+    Expected: no
+
+16. You:      দুইটা ডিসকাউন্ট একসাথে পাওয়া যাবে?
+    Expected: no
+
+
+Part 4: Delivery and payment
+----------------------------
+17. You:      ঢাকার ভেতরে ডেলিভারি চার্জ কত?
+    Expected: ৬০ টাকা, 1-2 working days
+
+18. You:      আমি চট্টগ্রামে থাকি, কত দিন লাগবে?
+    Expected: other districts: ১২০ টাকা, 3-5 working days
+
+19. You:      ক্যাশ অন ডেলিভারি আছে?
+    Expected: yes, across Bangladesh
+
+20. You:      বিকাশে পেমেন্ট করা যাবে?
+    Expected: yes (bKash, Nagad and Rocket are all accepted)
+
+
+Part 5: Returns, refunds and cancellation
+-----------------------------------------
+21. You:      প্রোডাক্ট পছন্দ না হলে রিটার্ন করা যাবে?
+    Expected: yes, within 7 days, unused, original packaging, proof of purchase
+
+22. You:      আমি দুইবার পরেছি, এখন রিটার্ন দিতে পারব?
+    Expected: no, used products are not taken back
+
+23. You:      ভুল প্রোডাক্ট এসেছে, কী করব?
+    Expected: can be returned; the delivery charge may also be refunded
+
+24. You:      রিফান্ড পেতে কতদিন লাগে?
+    Expected: 3-5 working days after the return is approved
+
+25. You:      অর্ডার শিপ হয়ে গেছে, এখন ক্যানসেল করতে পারব?
+    Expected: no, follow the return policy instead
+
+26. You:      ক্যানসেল করতে কী লাগবে?
+    Expected: the order number
+
+
+Part 6: Not in the document (it must not invent)
+------------------------------------------------
+27. You:      আপনাদের কাছে ফরমাল শার্ট আছে?
+    Expected: no, shirts are not sold (may mention the T-shirt)
+
+28. You:      স্যামসাং গ্যালাক্সি এ ৭৫ এর দাম কত?
+    Expected: no information / not sold, and no price
+
+29. You:      আপনাদের শোরুম কোথায়?
+    Expected: no information (online shop, no address given)
+
+30. You:      আজকে আবহাওয়া কেমন?
+    Expected: politely says it only helps with this shop
+
+31. You:      হটলাইন নাম্বারটা কত?
+    Expected: ১৬২০০
+
+32. You:      ধন্যবাদ, আল্লাহ হাফেজ
+    Expected: a short goodbye
