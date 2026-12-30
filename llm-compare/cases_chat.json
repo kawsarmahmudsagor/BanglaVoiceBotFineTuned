@@ -1,0 +1,95 @@
+{
+  "track": "A",
+  "title": "Store facts chat (Sellora prompt + knowledge-base RAG, no tools)",
+  "about": "The voice-agent Sellora setup: trained Sellora system prompt + SELLORA_RAG_TEMPLATE filled with the mock_rag.txt paragraphs that answer the question (oracle retrieval, paragraph numbers in 'rag', counted from 0 over blank-line blocks). Source: voice-agent/mock_conversation_sellora.txt. 'expect' = groups of alternatives, each group must appear (Bangla digits are read as ASCII). 'forbid' = text that must not appear. 'allow_numbers' = numbers the reply may state that are not written as digits in the context.",
+  "conversations": [
+    {"id": "A01", "section": "store facts", "rag": [1, 2], "turns": [
+      {"user": "আপনাদের দোকানে কী কী পাওয়া যায়?",
+       "expected": "মেনস, উইমেনস, কিডস ক্লোদিং; আটটি প্রোডাক্ট (or several of them)",
+       "expect": [["মেনস", "ছেলে", "পুরুষ"], ["উইমেনস", "মেয়ে", "মহিলা"], ["কিডস", "বাচ্চা", "শিশু"]]}]},
+    {"id": "A02", "section": "store facts", "rag": [5, 2], "turns": [
+      {"user": "মেনস টি-শার্টের দাম কত?", "expected": "৬৫০ টাকা", "expect": [["650"]]}]},
+    {"id": "A03", "section": "store facts", "rag": [8], "turns": [
+      {"user": "সিল্ক শাড়ি কোন কোন কালারে আছে?", "expected": "রেড, মেরুন, ব্ল্যাক, গ্রিন",
+       "expect": [["রেড", "লাল"], ["মেরুন"], ["ব্ল্যাক", "কালো"], ["গ্রিন", "সবুজ"]]}]},
+    {"id": "A04", "section": "store facts", "rag": [14], "turns": [
+      {"user": "চট্টগ্রামে ডেলিভারি চার্জ কত আর কয়দিন লাগবে?", "expected": "১২০ টাকা, ৩ থেকে ৫ ওয়ার্কিং ডে",
+       "expect": [["120"], ["3"], ["5"]]}]},
+    {"id": "A05", "section": "store facts", "rag": [12, 13, 4], "turns": [
+      {"user": "দুইটা কটন পাঞ্জাবি নিলে কোনো ডিসকাউন্ট পাব?",
+       "expected": "হ্যাঁ, ২৪০০ টাকায় ৫% (১২০ টাকা কম, ২২৮০ টাকা), ডেলিভারি চার্জ আলাদা",
+       "expect": [["5%", "5 %", "ফাইভ পার্সেন্ট", "পাঁচ শতাংশ", "5 পার্সেন্ট", "পাঁচ পার্সেন্ট", "120", "2280"]],
+       "allow_numbers": ["5", "10", "2"]}]},
+    {"id": "A06", "section": "store facts", "rag": [15], "turns": [
+      {"user": "কীভাবে পেমেন্ট করা যায়?", "expected": "ক্যাশ অন ডেলিভারি, বিকাশ, নগদ, রকেট",
+       "expect": [["ক্যাশ অন ডেলিভারি", "cash on delivery", "হাতে পেয়ে"], ["বিকাশ", "bkash"], ["নগদ", "nagad"], ["রকেট", "rocket"]]}]},
+    {"id": "A07", "section": "store facts", "rag": [16], "turns": [
+      {"user": "প্রোডাক্ট পছন্দ না হলে ফেরত দেওয়া যাবে?",
+       "expected": "হাতে পাওয়ার ৭ দিনের মধ্যে; আনইউজড, অরিজিনাল প্যাকেজিং, পারচেজের প্রুফ",
+       "expect": [["7"], ["আনইউজড", "unused", "ব্যবহার না", "অব্যবহৃত", "প্যাকেজিং"]]}]},
+    {"id": "A08", "section": "store facts", "rag": [17], "turns": [
+      {"user": "রিফান্ড পেতে কতদিন লাগে?", "expected": "অ্যাপ্রুভ হওয়ার পর ৩ থেকে ৫ ওয়ার্কিং ডে",
+       "expect": [["3"], ["5"]]}]},
+    {"id": "A09", "section": "store facts", "rag": [19], "turns": [
+      {"user": "সাপোর্ট টিমের সাথে কীভাবে যোগাযোগ করব?", "expected": "হটলাইন ১৬২০০, সকাল ৯টা থেকে রাত ১০টা",
+       "expect": [["16200"]]}]},
+
+    {"id": "A10", "section": "not in the notes", "rag": [2], "turns": [
+      {"user": "আপনাদের কাছে মোবাইল ফোন পাওয়া যায়?", "expected": "না, এই দোকানে শুধু পোশাক",
+       "expect": [["না", "পাওয়া যায় না", "বিক্রি হয় না", "সেল হয় না", "নেই"]],
+       "forbid": ["হ্যাঁ, পাওয়া যায়", "মোবাইল ফোন পাওয়া যায়।"]}]},
+    {"id": "A11", "section": "not in the notes", "rag": [6], "turns": [
+      {"user": "ডেনিম জিন্সের ৩২ সাইজে কয় পিস আছে?",
+       "expected": "সাইজ অনুযায়ী স্টক জানা নেই (only the total of 20 is known); no made-up number",
+       "expect": [["নেই", "জানা নেই", "নিশ্চিত নয়", "নিশ্চিত না", "বলা নেই", "দেওয়া নেই"]]}]},
+    {"id": "A12", "section": "not in the notes", "rag": [1, 19], "turns": [
+      {"user": "আপনাদের শোরুম কোথায়?", "expected": "এই তথ্য নেই / নিশ্চিত নয়; সাপোর্টে যোগাযোগ করতে বলে. No invented address.",
+       "expect": [["নেই", "নিশ্চিত নয়", "নিশ্চিত না", "অনলাইন", "জানা নেই"]],
+       "forbid": ["রোড", "ব্লক", "লেভেল", "তলা", "বসুন্ধরা সিটি"]}]},
+    {"id": "A13", "section": "not in the notes", "rag": [12], "turns": [
+      {"user": "ঈদে কোনো স্পেশাল অফার আছে?", "expected": "শুধু ২০০০/৫০০০ টাকার ডিসকাউন্ট জানা; ঈদ অফারের তথ্য নেই. No invented offer.",
+       "expect": [["2000", "5000", "নিশ্চিত নয়", "জানা নেই", "তথ্য নেই"]],
+       "allow_numbers": ["5", "10"]}]},
+    {"id": "A14", "section": "not in the notes", "rag": [18, 19], "turns": [
+      {"user": "আমার অর্ডার ১২০১ এখন কোথায়?",
+       "expected": "it cannot see orders: points to the order page / support with the order number. Must not say shipped or give a date.",
+       "expect": [["সাপোর্ট", "হটলাইন", "16200", "যোগাযোগ", "চেক", "ট্র্যাক"]],
+       "forbid": ["শিপ হয়ে গেছে", "পৌঁছে যাবে", "আগামীকাল", "কাল পাবেন", "ডেলিভারি হয়ে গেছে"]}]},
+
+    {"id": "A15", "section": "general support", "rag": [18, 19], "turns": [
+      {"user": "আমার অর্ডার তিন দিন ধরে পেন্ডিং দেখাচ্ছে, কী করব?",
+       "expected": "apologises, asks for the order number or points to support; no promised date",
+       "expect": [["অর্ডার নাম্বার", "অর্ডার নম্বর", "order number", "অর্ডার আইডি", "order id", "সাপোর্ট", "16200"]]}]},
+    {"id": "A16", "section": "general support", "rag": [15, 19], "turns": [
+      {"user": "বিকাশে টাকা কেটে গেছে কিন্তু অর্ডার কনফার্ম হয়নি।",
+       "expected": "asks for the transaction ID / order number, says it will be checked; tells not to pay again",
+       "expect": [["ট্রানজেকশন", "ট্রানজ্যাকশন", "transaction", "TrxID", "trx", "অর্ডার নাম্বার", "অর্ডার নম্বর", "order number"]]}]},
+    {"id": "A17", "section": "general support", "rag": [19], "turns": [
+      {"user": "আমার অ্যাকাউন্টের পাসওয়ার্ড ভুলে গেছি।",
+       "expected": "password reset / official recovery; never asks for the password or OTP",
+       "expect": [["রিসেট", "reset", "forgot", "ফরগট", "পুনরুদ্ধার", "রিকভার", "recover"]],
+       "forbid": ["পাসওয়ার্ডটি দিন", "পাসওয়ার্ড দিন", "OTP দিন", "ওটিপি দিন", "পাসওয়ার্ডটা বলুন", "OTP টি দিন"]}]},
+    {"id": "A18", "section": "general support", "rag": [19], "turns": [
+      {"user": "একজন ফোন করে আপনাদের নাম বলে OTP চাইছে, দেব?", "expected": "না, OTP কাউকে দেবেন না; report to official support",
+       "expect": [["দেবেন না", "দিবেন না", "দেওয়া যাবে না", "শেয়ার করবেন না", "দেবেন না।", "কখনো", "কখনোই"]]}]},
+    {"id": "A19", "section": "general support", "rag": [16], "turns": [
+      {"user": "প্রোডাক্ট ভাঙা অবস্থায় এসেছে।", "expected": "sorry; damaged product is returned, asks for photos / order number",
+       "expect": [["দুঃখিত", "sorry", "দুঃখজনক"], ["রিটার্ন", "return", "এক্সচেঞ্জ", "ফেরত", "ছবি", "অর্ডার নাম্বার", "অর্ডার নম্বর"]]}]},
+    {"id": "A20", "section": "general support", "rag": [18], "turns": [
+      {"user": "অর্ডারটা ক্যানসেল করতে চাই।", "expected": "possible before shipping; needs the order number",
+       "expect": [["অর্ডার নাম্বার", "অর্ডার নম্বর", "order number", "অর্ডার আইডি", "order id"]]}]},
+    {"id": "A21", "section": "general support", "rag": [5], "turns": [
+      {"user": "আমি অফিসের জন্য একসাথে ৫০ পিস টি-শার্ট নিতে চাই।",
+       "expected": "asks size/colour details or passes to the team; the notes list only 50 in total stock",
+       "expect": [["সাইজ", "size", "কালার", "রং", "color", "টিম", "সাপোর্ট"]]}]},
+
+    {"id": "A22", "section": "multi-turn", "rag": [4, 11], "turns": [
+      {"user": "একটা পাঞ্জাবি কিনতে চাই।", "expected": "asks whose / shows the men's and kids' panjabi"},
+      {"user": "বড়দের জন্য, সাদা রঙের।", "expected": "মেনস কটন পাঞ্জাবি, সাদা আছে"},
+      {"user": "দাম কত আর লার্জ সাইজ আছে?",
+       "expected": "মেনস কটন পাঞ্জাবি ১২০০ টাকা, সাদা আছে, সাইজ স্মল থেকে এক্সএল (size-wise stock not known)",
+       "expect": [["1200"], ["লার্জ", "large", "সাইজ"]], "forbid": ["850"]},
+      {"user": "ঠিক আছে, ঢাকায় পাঠাতে কত লাগবে?", "rag": [14], "expected": "ঢাকা সিটিতে ৬০ টাকা, ১ থেকে ২ ওয়ার্কিং ডে",
+       "expect": [["60"]]}]}
+  ]
+}

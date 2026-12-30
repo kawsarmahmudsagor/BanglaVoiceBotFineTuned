@@ -244,6 +244,31 @@ Planned metrics still to build: next-action accuracy per turn (right tool or non
 missing from tool results), unavailable-product handling, style (blind A/B by the user, plus an LLM judge), then
 simulated whole conversations (order completion).
 
+### 7a. Side-by-side comparison, 2026-12-11 (`llm-compare/`)
+
+`llm-compare/compare.py` runs fixed queries through GGUFs in llama-server (`--jinja`, thinking off, temperature 0,
+max_tokens 384) and writes `report.md` with metrics and every output side by side. Tracks: A = Sellora prompt +
+`mock_rag.txt` notes, no tools (25 turns); B = seller prompt + 12 tools + `MockShop` (26 turns, 6 conversations);
+C = 20 `sellora-ecommerce@v1` test rows, chrF vs reference. Run on the PC RTX 4060, all Q4_K_M:
+`var/llm-compare/run-2026-12-11/` (not in git).
+
+| Metric | base | `r-48218d8d` (tools) | `r-3fce2683` (Sellora chat) |
+|---|---|---|---|
+| A: expected facts found | 96% | 65% | 37% |
+| A: markdown / emoji | 76% / 28% | 0 / 0 | 0 / 0 |
+| A: avg reply chars | 457 | 88 | 93 |
+| B: right tool (first call) | 35% (never calls a tool) | 88% | 35% (never calls a tool) |
+| B: expected facts found | 35% | 62% | 17% |
+| B: other-script letters (Hindi, Sinhala) | 0% | 8% | 0% |
+| C: chrF vs reference | 21.0 | 11.0 | 41.8 |
+| C: 1-3 sentences | 10% | 100% | 100% |
+
+Findings: base reads the notes best but answers like a chatbot (long, markdown, emoji, "নমস্কার") and never calls
+tools; it said card payment is accepted (B5.5, wrong). `r-48218d8d` is the only usable tool caller but ignores tool
+errors (G15). `r-3fce2683` copies the training style but does not use the notes: it says "যাচাই করে জানাচ্ছি"
+instead of the price that is in the context (G16). Text-match metrics; no LLM judge yet (`compare.py judge`, e.g.
+gemma4:26b on the VM when the GPU is free).
+
 ## 8. Problems and fixes
 
 Each entry: symptom, cause, fix, where, and how to check it.
@@ -357,6 +382,22 @@ Each entry: symptom, cause, fix, where, and how to check it.
 - **Symptom:** "আমরা প্রায় ৪ বছর ধরে আছি" (we've been around ~4 years) is in 88 train rows; the model says it on test.
 - **Fix:** add a shop-info topic to `get_shop_policy` (about: years in business, outlets, own photos) so such facts come
   from a tool, or drop the lines; make v3.
+
+### G15. `r-48218d8d` invents product IDs and ignores tool errors (open, data)
+
+- **Symptom (llm-compare B2):** after a text-only first reply it calls `get_product_details(product_id="PANJABI-001")`,
+  gets `product not found`, and still answers with colours, "ছবি পাঠাচ্ছি", "সাদা লার্জ আছে". Also never calls
+  `create_order` (B5), says "১৬২০০০" for hotline 16200, and leaks Hindi/Sinhala letters ("दिया", "පොකেটে").
+- **Cause:** training has almost no failed tool results; search is skipped when the product name is clear.
+- **Fix:** add failure cases (not found, out of stock, rejected order) and order-completion conversations to v3.
+
+### G16. `r-3fce2683` does not use the knowledge-base notes (open, data)
+
+- **Symptom (llm-compare A):** with the price in the RAG notes it answers "price যাচাই করে জানাচ্ছি" (A02, A04, A09);
+  37% expected facts vs base 96%.
+- **Cause:** `sellora-ecommerce@v1` has no context in the prompt and trains deferral ("store-specific তথ্য বানাবে
+  না"); only 902 distinct replies.
+- **Fix:** add rows whose system prompt carries store notes and whose replies state those facts.
 
 ## 9. Production checklist
 

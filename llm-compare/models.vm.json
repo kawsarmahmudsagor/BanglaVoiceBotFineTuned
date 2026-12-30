@@ -1,0 +1,14 @@
+{
+  "host": "VM RTX 5090 (ghcr.io/ggml-org/llama.cpp:server-cuda)",
+  "base_url": "http://127.0.0.1:8090",
+  "server_cmd": "docker run --rm --name llm-compare --gpus all -p 127.0.0.1:8090:8080 -v /srv/mlops/runs:/runs:ro -v /home/xr23/.cache/llama.cpp/hf/hub:/hub:ro ghcr.io/ggml-org/llama.cpp:server-cuda -m {model} --jinja -ngl 99 -np 1 -c 8192 --host 0.0.0.0 --port 8080",
+  "stop_cmd": "docker rm -f llm-compare",
+  "skip_file_check": true,
+  "start_timeout": 600,
+  "gen": {"temperature": 0.0, "top_p": 1.0, "max_tokens": 384, "seed": 7},
+  "models": [
+    {"name": "base", "label": "gemma-4-E4B-it (unsloth GGUF, untuned)", "gguf": "/hub/models--unsloth--gemma-4-E4B-it-GGUF/snapshots/bfc15c382204943c3a8fff0c750b94ae2364d7a3/gemma-4-E4B-it-Q4_K_M.gguf"},
+    {"name": "r-48218d8d", "label": "LoRA on seller-ecommerce@v2 (tools), Dec 9", "gguf": "/runs/r-48218d8d/export/gguf_gguf/gemma-4-E4B-it.Q4_K_M.gguf"},
+    {"name": "r-3fce2683", "label": "LoRA on sellora-ecommerce@v1 (chat), Dec 10", "gguf": "/runs/r-3fce2683/export/gguf_gguf/gemma-4-E4B-it.Q4_K_M.gguf"}
+  ]
+}

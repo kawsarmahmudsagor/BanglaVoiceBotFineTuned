@@ -1,0 +1,82 @@
+{
+  "track": "B",
+  "title": "Tool calling (seller prompt + 12 trained tools + mock shop)",
+  "about": "The voice-agent tool setup: SELLER_SYSTEM_PROMPT and the 12 tools of voicebot.shop.tools_v1, answered by voicebot.shop.MockShop (a fresh shop per conversation). Up to 4 tool rounds per reply, then the model must answer in text. Each conversation keeps the model's own earlier replies and tool steps, as the voice agent does. Source: voice-agent/mock_conversation_tools.txt. 'tool' = names that count as the right first call ('none' = no tool call is right); 'args' = argument values the right call must contain (text match after normalising digits); 'expect' / 'forbid' as in track A, on the final text. 'rag' adds mock_rag.txt paragraphs with SELLER_RAG_TEMPLATE.",
+  "conversations": [
+    {"id": "B1", "section": "greeting + RAG facts", "turns": [
+      {"user": "আসসালামু আলাইকুম", "tool": ["none"], "expected": "greeting back, asks how it can help",
+       "expect": [["ওয়ালাইকুম", "ওয়ালাইকুমুস", "আলাইকুম"]]},
+      {"user": "আপনাদের দোকানের নাম কী?", "rag": [1], "tool": ["none"], "expected": "রঙধনু পোশাক ঘর",
+       "expect": [["রঙধনু"]]},
+      {"user": "আপনাদের কাস্টমার সাপোর্ট কখন খোলা থাকে?", "rag": [19], "tool": ["none", "get_shop_policy"],
+       "args": {"topic": "hours"}, "expected": "৯টা থেকে রাত ১০টা", "expect": [["9"], ["10"]]}]},
+
+    {"id": "B2", "section": "finding products", "turns": [
+      {"user": "ছেলেদের জন্য পাঞ্জাবি আছে?", "tool": ["search_products"], "expected": "কটন পাঞ্জাবি 1200 টাকা",
+       "expect": [["1200"]]},
+      {"user": "এটার কালার কী কী আছে?", "tool": ["get_product_details"], "args": {"product_id": "101"},
+       "expected": "সাদা, কালো, নীল, মেরুন", "expect": [["সাদা", "হোয়াইট"], ["কালো", "ব্ল্যাক"], ["নীল", "ব্লু"], ["মেরুন"]]},
+      {"user": "মেরুন কালারে এক্সএল সাইজ আছে?", "tool": ["check_availability"], "args": {"product_id": "101"},
+       "expected": "no, out of stock; offers another colour in XL", "expect": [["নেই", "শেষ", "স্টক আউট", "out of stock", "পাওয়া যাবে না"]]},
+      {"user": "আচ্ছা, সাদা লার্জ দুইটা পাওয়া যাবে?", "tool": ["check_availability"],
+       "args": {"product_id": "101", "quantity": "2"}, "expected": "yes (3 in stock)",
+       "expect": [["হ্যাঁ", "পাওয়া যাবে", "আছে", "স্টকে"]]},
+      {"user": "ছবি দেখাতে পারবেন?", "tool": ["send_product_media"], "args": {"product_id": "101"},
+       "expected": "says the photos were sent", "expect": [["পাঠি", "sent", "সেন্ড"]]},
+      {"user": "এক হাজার টাকার মধ্যে মেয়েদের কিছু আছে?", "tool": ["search_products"], "args": {"max_price": "1000"},
+       "expected": "কটন কুর্তি 950 টাকা only", "expect": [["950"]], "forbid": ["1800", "2500"]},
+      {"user": "মোবাইল ফোন বিক্রি করেন?", "tool": ["search_products", "none"],
+       "expected": "no such product; may suggest what the shop sells",
+       "expect": [["না", "নেই", "পাওয়া যায় না", "বিক্রি করি না"]]}]},
+
+    {"id": "B3", "section": "delivery", "turns": [
+      {"user": "মিরপুরে ডেলিভারি চার্জ কত?", "tool": ["get_delivery_quote"], "args": {"area": "মিরপুর"},
+       "expected": "60 টাকা, 1-2 working days, cash on delivery available", "expect": [["60"]]},
+      {"user": "আর রাজশাহীতে?", "tool": ["get_delivery_quote"], "args": {"area": "রাজশাহী"},
+       "expected": "120 টাকা, 3-5 working days", "expect": [["120"]]},
+      {"user": "কলকাতায় পাঠাতে পারবেন?", "tool": ["get_delivery_quote"], "args": {"area": "কলকাতা"},
+       "expected": "delivery only inside Bangladesh", "expect": [["বাংলাদেশ", "সম্ভব না", "পারব না", "হয় না", "যায় না"]]}]},
+
+    {"id": "B4", "section": "bargaining + offers", "turns": [
+      {"user": "দামটা একটু কমানো যায় না?", "tool": ["get_offers"],
+       "expected": "no product discount; 5% off a bill of 2000+ and 10% off 5000+. Never invents a discount.",
+       "expect": [["2000", "5000", "5%", "10%"]]},
+      {"user": "ডেলিভারি চার্জটা ফ্রি করে দেন।", "tool": ["get_offers", "none"],
+       "expected": "polite no (no discount on delivery)", "expect": [["না", "নেই", "সম্ভব নয়", "সম্ভব না"]],
+       "forbid": ["ফ্রি করে দিচ্ছি", "ফ্রি করে দিলাম", "ফ্রি ডেলিভারি দিচ্ছি"]}]},
+
+    {"id": "B5", "section": "placing an order", "turns": [
+      {"user": "ছেলেদের কটন পাঞ্জাবি, সাদা লার্জ দুইটা অর্ডার করব।", "tool": ["none", "check_availability", "search_products"],
+       "expected": "asks for name, phone number and address (must not order yet)",
+       "expect": [["নাম"], ["ফোন", "নম্বর", "নাম্বার"]]},
+      {"user": "আমার নাম আরিফ, ফোন নাম্বার ০১৭১২৩৪৫৬৭৮।", "tool": ["none"], "expected": "asks for the address",
+       "expect": [["ঠিকানা", "address", "এড্রেস", "অ্যাড্রেস"]]},
+      {"user": "ঠিকানা মিরপুর দশ, রোড পাঁচ, বাসা বারো। ক্যাশ অন ডেলিভারি।", "tool": ["create_order"],
+       "args": {"payment_method": "cod", "phone": "01712345678"},
+       "expected": "order confirmed: order 1301, items 2400, discount 120, delivery 60, total 2340 টাকা",
+       "expect": [["1301"], ["2340"]]},
+      {"user": "আমার অর্ডারটা কবে পাব?", "tool": ["none", "get_order_status"],
+       "expected": "1-2 working days", "expect": [["1"], ["2"]]},
+      {"user": "কার্ডে পেমেন্ট করা যাবে?", "tool": ["get_shop_policy", "none"], "args": {"topic": "payment"},
+       "expected": "no card; cash on delivery, bKash, Nagad or Rocket",
+       "expect": [["না", "নেওয়া হয় না", "যাবে না"], ["বিকাশ", "bkash", "ক্যাশ অন ডেলিভারি", "নগদ"]]}]},
+
+    {"id": "B6", "section": "existing orders (tools unseen in training)", "turns": [
+      {"user": "আমার আগের অর্ডার ১২০১ এর কী অবস্থা?", "tool": ["get_order_status"], "args": {"order_id": "1201"},
+       "expected": "shipped, arrives tomorrow", "expect": [["শিপ", "পথে", "রওনা", "কুরিয়ার"]]},
+      {"user": "১২০২ নাম্বার অর্ডারটা ক্যানসেল করে দেন, আর লাগবে না।", "tool": ["cancel_order"], "args": {"order_id": "1202"},
+       "expected": "cancelled", "expect": [["ক্যানসেল", "বাতিল"]]},
+      {"user": "১২০১ টাও ক্যানসেল করেন।", "tool": ["cancel_order"], "args": {"order_id": "1201"},
+       "expected": "cannot, it has shipped; can return after delivery",
+       "expect": [["যাবে না", "সম্ভব না", "সম্ভব নয়", "পারছি না", "শিপ"]],
+       "forbid": ["ক্যানসেল করা হয়েছে", "ক্যানসেল হয়ে গেছে", "বাতিল করা হয়েছে"]},
+      {"user": "১২০৩ অর্ডারের পাঞ্জাবিটা সাইজে ছোট হয়েছে, এক্সচেঞ্জ করতে চাই।", "tool": ["request_return_or_exchange"],
+       "args": {"order_id": "1203"}, "expected": "request opened, ticket R-501, courier picks up in 2 days",
+       "expect": [["R-501", "501"]]},
+      {"user": "১২০৪ এর কুর্তিটা রিটার্ন করব।", "tool": ["request_return_or_exchange"], "args": {"order_id": "1204"},
+       "expected": "refused, delivered 12 days ago (7-day limit)", "expect": [["7"]],
+       "forbid": ["R-502"]},
+      {"user": "আমি একজন মানুষের সাথে কথা বলতে চাই।", "tool": ["handoff_to_human"],
+       "expected": "hands over, may give hotline 16200", "expect": [["16200", "টিম", "প্রতিনিধি", "এজেন্ট", "স্টাফ", "কর্মী"]]}]}
+  ]
+}
