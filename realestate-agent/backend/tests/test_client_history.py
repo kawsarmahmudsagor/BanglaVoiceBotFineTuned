@@ -143,7 +143,7 @@ def test_history_summarizes_latest_conversations_newest_first():
     assert "web chat, they contacted us" in rendered
     assert "Outcome: Asked to be called back on 2026-10-19T10:00:00 (busy)" in rendered
     assert (
-        "Last search: rent, apartment, in Gulshan, up to 50,000 taka, 3+ bedrooms" in rendered
+        "Last search: rent, apartment, in Gulshan, up to 50,000 taka, 3 bedrooms" in rendered
     )
     assert "Outcome: Booked a viewing for Pytest History at 2026-10-20T15:00:00+06:00" in rendered
     assert '"Flats to rent in Gulshan, three bedrooms"' in rendered

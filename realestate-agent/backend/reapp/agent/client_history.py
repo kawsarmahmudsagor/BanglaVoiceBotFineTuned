@@ -143,7 +143,8 @@ def _money(value) -> str:
 def describe_search(args: dict) -> str:
     parts = []
     if listing_type := args.get("listing_type"):
-        parts.append("rent" if str(listing_type).lower() == "rent" else "buy")
+        kind = str(listing_type).lower()
+        parts.append("rent or buy" if kind == "either" else "rent" if kind == "rent" else "buy")
     if property_type := args.get("property_type"):
         parts.append(str(property_type))
     if location := args.get("location"):
@@ -156,7 +157,9 @@ def describe_search(args: dict) -> str:
     elif budget_min is not None:
         parts.append(f"from {_money(budget_min)}")
     if bedrooms := args.get("bedrooms"):
-        parts.append(f"{bedrooms}+ bedrooms")
+        parts.append(f"{bedrooms}{'+' if args.get('bedrooms_or_more') else ''} bedrooms")
+    if sqft := args.get("sqft"):
+        parts.append(f"{str(args.get('sqft_mode') or 'about').replace('_', ' ')} {sqft:,.0f} sqft")
     if bathrooms := args.get("bathrooms"):
         parts.append(f"{bathrooms}+ bathrooms")
     if amenities := args.get("amenities"):
@@ -227,7 +230,7 @@ def _apply_search(client: Client, criteria: dict) -> None:
         client.bedrooms_wanted = criteria["bedrooms"]
     if criteria.get("bathrooms") is not None:
         client.bathrooms_wanted = criteria["bathrooms"]
-    if listing_type := criteria.get("listing_type"):
+    if (listing_type := criteria.get("listing_type")) and listing_type != "either":
         rent_or_buy = RentOrBuy.rent if listing_type == "rent" else RentOrBuy.buy
         if client.rent_or_buy not in (rent_or_buy, RentOrBuy.undecided, None):
             # A rent budget is in thousands and a sale budget in lakhs/crores:

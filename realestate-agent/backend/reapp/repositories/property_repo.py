@@ -164,7 +164,10 @@ def search(
     property_type: PropertyType | None = None,
     listing_type: ListingType | None = None,
     bedrooms: int | None = None,
+    bedrooms_or_more: bool = True,
     bathrooms: float | None = None,
+    sqft_min: float | None = None,
+    sqft_max: float | None = None,
     amenities: list[str] | None = None,
     near_price: float | None = None,
     exclude_ids: set[uuid.UUID] | None = None,
@@ -216,9 +219,15 @@ def search(
     if listing_type is not None:
         stmt = stmt.where(Property.listing_type == listing_type)
     if bedrooms is not None:
-        stmt = stmt.where(Property.bedrooms >= bedrooms)
+        stmt = stmt.where(
+            Property.bedrooms >= bedrooms if bedrooms_or_more else Property.bedrooms == bedrooms
+        )
     if bathrooms is not None:
         stmt = stmt.where(Property.bathrooms >= bathrooms)
+    if sqft_min is not None:
+        stmt = stmt.where(Property.sqft >= sqft_min)
+    if sqft_max is not None:
+        stmt = stmt.where(Property.sqft <= sqft_max)
     if amenities:
         for amenity in amenities:
             stmt = stmt.where(Property.amenities.contains([amenity]))

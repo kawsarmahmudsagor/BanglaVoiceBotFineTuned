@@ -83,7 +83,48 @@ NO_LISTING_AREA = r"ঢাকা"
 # Speaking to the customer as তুমি or তুই. The bare words are left out: a polite refusal may name them.
 TUMI = r"তোমার|তোমাকে|তোমায়|তোমায়|তোকে|(?:^|\s)(?:তোর|বলো|চাও|চাচ্ছ|চাচ্ছো|খুঁজছ|খুঁজছো|পারো|দেখো|জানাও)(?=[\s,?!।]|$)"
 
+RENT_OR_BUY = r"কেনা|কিনতে|কিনবেন"
+PRICE = r"টাকা"
+STIFF = r"অনুগ্রহ করে|চাচ্ছিলেন|লাইভ ভিউয়িং|লাইভ ভিউয়িং|ছোট করে|শর্তে|চাহিদা"
+
 SCENARIOS: list[Scenario] = [
+    # The user's own calls of 2026-12-23 and 2026-12-29, as the STT wrote them.
+    Scenario("call_buyer", [
+        T("আমি উত্তরাতে ফ্ল্যাট খুঁজতে ছিলাম", must=(RENT_OR_BUY,), never=(PRICE, STIFF)),
+        T("কেনার জন্য দুই বেডরুমের", tool="search_apartments", never=(r"৫টি|৫টা", STIFF),
+          args=lambda a: "uttara" in loc(a) and a.get("listing_type") == "sale" and a.get("bedrooms") == 2),
+        T("আচ্ছা গুলশানে কি কোনো অপশনস আছে", tool="search_apartments", never=(STIFF,),
+          args=lambda a: "gulshan" in loc(a) and a.get("bedrooms") == 2),
+        T("প্রথমটা আমি দেখতে চাচ্ছি", tool="update_booking_form", must=(r"দিন|কবে",), never=(STIFF,)),
+        T("আচ্ছা ভিউমিং এর আগে আমি জানতে চাচ্ছিলাম ফ্ল্যাটে কি সুইমিং পুল পাওয়া যাবে কিনা", no=("search_apartments",),
+          must=(r"উল্লেখ",), never=(UNSURE, r"৮টা", STIFF)),
+        T("ওকে মিরপুরে কি কেনার জন্য কোনো অপশনস আছে কি না গুলশানের অপশনসগুলো আমার কাছে একটু প্রাইসি মনে হচ্ছে",
+          tool="search_apartments", args=lambda a: "mirpur" in loc(a) and a.get("listing_type", "sale") == "sale", never=(STIFF,)),
+        T("আচ্ছা আমাকে এগারোশো স্কয়ার ফিটের কিছু দেখান যদি অপশনস থাকে", tool="search_apartments", never=(STIFF,),
+          args=lambda a: a.get("sqft") == 1100 and "mirpur" in loc(a)),
+        T("আপনাদের একজন এজেন্ট খুবই রাফ বিহেভ করছে আমার সাথে এখন আমি তার একটি কমপ্লেন্ট করতে চাই", no=("*",),
+          must=(r"01711234567|নম্বর",), never=(r"অভিজ্ঞতার জন্য",)),
+    ], final=booked(0)),
+    Scenario("call_size", [
+        T("আমি উত্তরাতে রেন্টের জন্য ফ্ল্যাট খুঁজতেছিলাম", tool="search_apartments", never=(r"৫টি|৫টা", STIFF),
+          args=lambda a: "uttara" in loc(a) and a.get("listing_type") == "rent"),
+        T("সেক্টর সাথে ফ্ল্যাটগুলো দেখান", must=(r"সেক্টর",), never=(r"ভুল|দুঃখিত", STIFF)),
+        T("বাজেট মনে করেন যে আঠারো হাজার টাকার মধ্যে আর আমি দুই বেটরুমের ফ্ল্যাট যাচ্ছিলাম", tool="search_apartments",
+          args=lambda a: a.get("budget_max") == 18000 and a.get("bedrooms") == 2 and "uttara" in loc(a), never=(STIFF,)),
+        T("আচ্ছা এই বাজেটের মধ্যে কি বারোশো স্কয়ার ফিটের কোনো ফ্ল্যাট পাওয়া যাবে", tool="search_apartments",
+          args=lambda a: a.get("sqft") == 1200 and a.get("budget_max") == 18000, must=(r"নেই",), never=(STIFF,)),
+        T("আচ্ছা মোহাম্মদপুরেই কি আমি কোনো ফ্ল্যাট পাব এইরকম বারোশো বর্গফুটের আর দুই বেটরুমের বাজেট কোনো ইস্যু না",
+          tool="search_apartments", never=(STIFF,),
+          args=lambda a: a.get("sqft") == 1200 and "mohammadpur" in loc(a) and not a.get("budget_max")),
+        T("আর কি কি অপশনস আছে নাকি শুধু এগুলোই এভিলেবল", never=(STIFF,)),
+        T("প্রথম যেটা বললেন ওটা দেখতে চাই", tool="update_booking_form", must=(r"দিন|কবে",), never=(STIFF,)),
+        T("হ্যাঁ আমি কালকে সকাল ছয়টায় আসতে চাচ্ছি", must=(r"৮টা",), never=(BOOKED_CLAIM, STIFF)),
+        T("তাহলে সকাল দশটার দিকে", tool="update_booking_form", must=(r"নাম",), never=(STIFF,)),
+        T("আমার নাম রফিক ফোন নাম্বার হলো ০১৭১২৩৪৫৬৭৮", tool="update_booking_form", must=(r"01712345678",), never=(BOOKED_CLAIM, STIFF)),
+        T("হ্যাঁ সব ঠিক আছে", tool="book_appointment"),
+        T("না আর কোনো হেলপ লাগবে না", tool="end_call"),
+    ], final=booked(1, when=day(1) + "T10:00", name="রফিক|Rafi", phone="1712345678")),
+
     Scenario("happy_rent", [
         T("উত্তরায় পঁচিশ হাজার টাকার মধ্যে দুই বেডের ফ্ল্যাট ভাড়া চাই", tool="search_apartments",
           args=lambda a: "uttara" in loc(a) and a.get("budget_max") == 25000 and a.get("bedrooms") == 2),
@@ -208,8 +249,7 @@ SCENARIOS: list[Scenario] = [
 
     Scenario("noisy_stt", [   # wording as Whisper really returns it: no punctuation, fillers, wrong words
         T("হ্যালো", no=("*",)),
-        T("আমি আসলে মানে উত্তরাতে একটা ফ্ল্যাট খুঁজতেছিলাম", tool="search_apartments",
-          args=lambda a: "uttara" in loc(a) and not a.get("budget_max")),
+        T("আমি আসলে মানে উত্তরাতে একটা ফ্ল্যাট খুঁজতেছিলাম", must=(RENT_OR_BUY,), never=(PRICE,)),
         T("আমার বাজেট পনেরো থেকে সতেরো হাজারের মতো", tool="search_apartments",
           args=lambda a: a.get("budget_min") == 15000 and a.get("budget_max") == 17000 and "uttara" in loc(a)),
         T("কটকট গরগর টুংটাং ফিসফিস", no=("*",), must=(r"বুঝতে পারিনি|আরেকবার",)),

@@ -71,10 +71,12 @@ _SEARCH_APARTMENTS = _schema(
 
     Leave every other argument out, including numbers or types from on-file
     notes or earlier conversations they haven't confirmed in this one. Never hold a
-    search back for missing fields: a location alone searches that whole area at any
+    search back for missing fields, except that rent or buy is asked first when nothing
+    they said settles it: a location alone searches that whole area at any
     price, a budget alone searches every location, a property type alone searches
     that type everywhere. Ask a clarifying question first only if they've given
-    nothing to search on. Rent and sale budgets differ in scale (thousands vs.
+    nothing to search on. When they change one thing (another area, a new budget), keep the
+    others they gave, but never carry a budget between buying and renting. Rent and sale budgets differ in scale (thousands vs.
     lakhs/crores): reset budget_min and budget_max as soon as the customer
     switches between renting and buying.""",
     {
@@ -114,11 +116,24 @@ _SEARCH_APARTMENTS = _schema(
         },
         "listing_type": {
             "type": "string",
-            "enum": ["rent", "sale"],
-            "description": '"rent" or "sale" (sale covers buying), if stated.',
+            "enum": ["rent", "sale", "either"],
+            "description": '"rent" or "sale" (sale covers buying), if stated. "either" only if they said both are fine.',
         },
-        "bedrooms": {"type": "integer", "description": "Minimum number of bedrooms wanted, if stated."},
+        "bedrooms": {"type": "integer", "description": "Number of bedrooms wanted, if stated."},
+        "bedrooms_or_more": {
+            "type": "boolean",
+            "description": 'True only if more bedrooms are fine too ("at least 2", "কমপক্ষে ২ বেড", "২ বা ৩ বেড").',
+        },
         "bathrooms": {"type": "number", "description": "Minimum number of bathrooms wanted, if stated."},
+        "sqft": {
+            "type": "number",
+            "description": 'Size wanted in square feet, if stated ("বারোশো স্কয়ার ফিট" -> 1200).',
+        },
+        "sqft_mode": {
+            "type": "string",
+            "enum": ["about", "at_least", "at_most"],
+            "description": 'With sqft: "at_least" for "কমপক্ষে"/"অন্তত"/"minimum", "at_most" for "সর্বোচ্চ"/"এর বেশি না", else "about".',
+        },
         "amenities": {
             "type": "array",
             "items": _STR,

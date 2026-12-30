@@ -54,13 +54,13 @@ def setup():
 
 def _show(ctx, setup) -> dict[str, int]:
     """Runs a search over the test area; returns listing number by property id."""
-    _apartments(ctx, location=AREA)
+    _apartments(ctx, location=AREA, listing_type="either")
     return {card["id"]: n for n, card in ctx.userdata.shown_listings.items()}
 
 
 def test_cards_carry_live_offers(setup):
     ctx = _ctx()
-    text = _apartments(ctx, location=AREA)
+    text = _apartments(ctx, location=AREA, listing_type="either")
     event = ctx.sent[-1]
     assert event["type"] == "shortlist"
     cards = {c["id"]: c for c in event["items"]}

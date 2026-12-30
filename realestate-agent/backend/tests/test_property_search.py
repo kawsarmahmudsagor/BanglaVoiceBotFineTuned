@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from reapp.agent.tools.errors import ToolFailure
 from reapp.agent.tools.search_apartments import search_apartments
 from reapp.agent.userdata import Channel, SessionUserdata
 from reapp.db.session import SessionLocal
@@ -27,13 +28,13 @@ def test_sub_area_matches_address(location):
 
 
 def test_generator_synonym_matches_generator_backup():
-    result = _search(amenities=["generator"])
+    result = _search(listing_type="rent", amenities=["generator"])
     assert "No listings record" not in result
     assert "generator_backup" in result
 
 
 def test_unknown_amenity_flagged():
-    result = _search(location="Mohammadpur", amenities=["pet_friendly"])
+    result = _search(location="Mohammadpur", listing_type="rent", amenities=["pet_friendly"])
     assert result.startswith("No listings record 'pet_friendly'")
     # A missing listing detail gets a viewing, not the head-office number.
     assert "head office" not in result
@@ -42,14 +43,14 @@ def test_unknown_amenity_flagged():
 
 
 def test_amenity_nothing_has_is_dropped_before_area_or_budget():
-    result = _search(location="Keraniganj", amenities=["gym"])
+    result = _search(location="Keraniganj", listing_type="either", amenities=["gym"])
     assert result.startswith("Nothing matched with 'gym', so the search dropped it.")
     assert "Found " in result
 
 
 def test_only_the_amenity_nothing_has_is_dropped():
     # Keraniganj has lift homes but no gym: gym goes, lift stays.
-    result = _search(location="Keraniganj", amenities=["gym", "lift"])
+    result = _search(location="Keraniganj", listing_type="either", amenities=["gym", "lift"])
     assert result.startswith("Nothing matched with 'gym', so")
     assert "'lift'" not in result.split("Found ")[0]
     listings = [line for line in result.splitlines() if line.startswith("#")]
@@ -57,17 +58,17 @@ def test_only_the_amenity_nothing_has_is_dropped():
 
 
 def test_amenity_that_matches_is_kept():
-    result = _search(amenities=["gym"])
+    result = _search(listing_type="either", amenities=["gym"])
     assert "Nothing matched with" not in result
     assert "gym" in result
 
 
 def test_listing_number_stable_across_searches():
     ctx = _ctx()
-    _search(ctx, location="Uttara")
+    _search(ctx, location="Uttara", listing_type="rent")
     first = dict(ctx.userdata.shown_listings)
-    _search(ctx, location="Gulshan")
-    result = _search(ctx, location="Uttara")
+    _search(ctx, location="Gulshan", listing_type="rent")
+    result = _search(ctx, location="Uttara", listing_type="rent")
     for number, card in first.items():
         assert ctx.userdata.shown_listings[number]["id"] == card["id"]
         assert f"#{number} {card['title']}" in result
@@ -211,7 +212,7 @@ def test_house_means_any_flat():
 
 def test_villa_means_duplex():
     ctx = _ctx()
-    _search(ctx, property_type="villa")
+    _search(ctx, property_type="villa", listing_type="either")
     assert ctx.userdata.shown_listings
     assert all(c["property_type"] == "duplex" for c in ctx.userdata.shown_listings.values())
 
@@ -288,3 +289,95 @@ def test_area_with_its_city_still_narrows():
     _search(ctx, location="Uttara, Dhaka", listing_type="rent")
     assert ctx.userdata.last_search["location"] == "Uttara, Dhaka"
     assert all("Uttara" in (c["neighborhood"] or "") for c in ctx.userdata.shown_listings.values())
+
+
+# --- what the customer is told: the real total, rent or buy, size and bedrooms ---------
+
+
+def test_the_total_is_told_not_the_five_shown():
+    ctx = _ctx()
+    result = _search(ctx, location="Uttara", listing_type="rent")
+    total = int(re.search(r"Found (\d+) matching listings and picked 5 to show; (\d+) others", result).group(1))
+    assert total == len(_addresses("Uttara", listing_type="rent")) > 5
+    more = _search(ctx, location="Uttara", listing_type="rent", more=True)
+    assert f"Found {total - 5} more matching listings" in more
+
+
+def test_a_short_list_is_reported_as_it_is():
+    result = _search(location="Mirpur 11", listing_type="sale")
+    lines = [line for line in result.splitlines() if line.startswith("#")]
+    assert len(lines) < 5 and f"Found {len(lines)} matching listings." in result
+
+
+def test_rent_or_buy_is_asked_before_anything_is_shown():
+    ctx = _ctx()
+    sent = []
+    ctx.userdata.emit = sent.append
+    result = _search(ctx, location="Uttara")
+    assert "নাকি ভাড়ার জন্য?" in result and "taka" not in result
+    assert not sent and not ctx.userdata.shown_listings
+    # Once said, it holds for the next area too.
+    _search(ctx, location="Uttara", listing_type="sale")
+    _search(ctx, location="Gulshan")
+    assert ctx.userdata.last_search["listing_type"] == "sale"
+    assert {c["listing_type"] for c in ctx.userdata.shown_listings.values()} == {"sale"}
+
+
+def test_either_shows_rent_and_sale_without_asking():
+    assert _search(location="Uttara", listing_type="either").startswith("Found")
+
+
+def test_a_search_without_criteria_is_refused_or_continues_the_last_one():
+    ctx = _ctx()
+    with pytest.raises(ToolFailure, match="কোন এলাকায়"):
+        _search(ctx)
+    _search(ctx, location="Uttara", listing_type="rent")
+    shown = dict(ctx.userdata.shown_listings)
+    with pytest.raises(ToolFailure, match="Uttara"):
+        _search(ctx)
+    assert ctx.userdata.shown_listings == shown
+    _search(ctx, more=True)
+    assert len(ctx.userdata.shown_listings) == 10
+    assert ctx.userdata.last_search == {"location": "Uttara", "listing_type": "rent"}
+
+
+def _bedrooms(result: str) -> set[int]:
+    return {int(n) for n in re.findall(r"(\d+)bd/", result)}
+
+
+def _sizes(result: str) -> list[int]:
+    return [int(n) for n in re.findall(r"(\d+) sqft, amenities", result)]
+
+
+def test_two_bedrooms_means_two():
+    assert _bedrooms(_search(location="Uttara", listing_type="rent", bedrooms=2)) == {2}
+    roomier = _search(location="Uttara", listing_type="either", bedrooms=2, bedrooms_or_more=True, more=True)
+    assert min(_bedrooms(roomier)) >= 2
+
+
+def test_more_bedrooms_are_offered_only_when_nobody_has_the_number_asked_for():
+    result = _search(location="Gulshan", listing_type="sale", bedrooms=1)
+    assert result.startswith("No home with exactly 1 bedrooms matched in Gulshan")
+    assert min(_bedrooms(result)) > 1
+
+
+def test_size_is_a_filter():
+    sizes = _sizes(_search(location="Uttara", listing_type="rent", sqft=1200))
+    assert sizes and all(1140 <= s <= 1260 for s in sizes)
+    sizes = _sizes(_search(location="Uttara", listing_type="sale", sqft=1200, sqft_mode="at_least"))
+    assert sizes and min(sizes) >= 1200
+
+
+def test_no_home_of_that_size_shows_the_closest_and_says_so():
+    result = _search(location="Uttara", listing_type="rent", bedrooms=2, budget_max=18000, sqft=1200)
+    assert result.startswith("No home of about 1,200 sqft matched in Uttara within the budget; that size starts at")
+    assert _sizes(result) and all(s < 1140 for s in _sizes(result))
+
+
+def test_a_purchase_budget_is_not_carried_into_a_rental_search():
+    ctx = _ctx()
+    budget = {"budget_min": 8_000_000, "budget_max": 12_000_000}
+    _search(ctx, location="Dhanmondi", listing_type="sale", **budget)
+    result = _search(ctx, location="Dhanmondi", listing_type="rent", **budget)
+    assert result.startswith("Found")
+    assert ctx.userdata.last_search == {"location": "Dhanmondi", "listing_type": "rent"}

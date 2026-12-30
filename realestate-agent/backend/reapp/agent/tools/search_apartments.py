@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 import uuid
@@ -16,10 +17,22 @@ _log = logging.getLogger(__name__)
 _RESULT_LIMIT = 5
 # A budget also takes homes this far past it ("15000 er moddhe" is about 15,000).
 _BUDGET_STRETCH = 0.10
-_POOL_LIMIT = 200
+# High enough that a pool holds every match: its size is the total the LLM is told.
+_POOL_LIMIT = 1000
+# "1,200 sqft" is about 1,200.
+_SIZE_TOLERANCE = 0.05
+_SIZE_WORDS = {"about": "about", "at_least": "at least", "at_most": "at most"}
 _TYPE_WORDS = {ListingType.rent: "for rent", ListingType.sale: "for sale"}
 _TO_ASCII_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 _BANGLA_SCRIPT = re.compile(r"[ঀ-৿]")
+
+# Rents and sale prices are worlds apart, so a guess wastes the reply.
+_ASK_RENT_OR_BUY = (
+    "Not shown yet: there are homes both for rent and for sale, and the customer hasn't said which "
+    'they want. Ask only that, in one short question such as "কেনার জন্য খুঁজছেন, নাকি ভাড়ার জন্য?", '
+    "with no price and no count. When they answer, search again with everything they've said plus "
+    'listing_type ("either" if both are fine).'
+)
 
 # Everyday words the LLM passes through from the customer -> the stored value.
 _AMENITY_SYNONYMS = {
@@ -185,6 +198,16 @@ class _Pool:
     filters: dict = field(default_factory=dict)
 
 
+def _size_bounds(sqft: float | None, mode: str) -> tuple[float | None, float | None]:
+    if sqft is None:
+        return None, None
+    if mode == "at_least":
+        return sqft, None
+    if mode == "at_most":
+        return None, sqft
+    return sqft * (1 - _SIZE_TOLERANCE), sqft * (1 + _SIZE_TOLERANCE)
+
+
 def search_apartments(
     userdata: SessionUserdata,
     budget_min: float | None = None,
@@ -197,11 +220,20 @@ def search_apartments(
     property_type: str | None = None,
     listing_type: str | None = None,
     bedrooms: int | None = None,
+    bedrooms_or_more: bool = False,
     bathrooms: float | None = None,
+    sqft: float | None = None,
+    sqft_mode: str | None = None,
     amenities: list[str] | None = None,
     more: bool = False,
 ) -> str:
     """Searches property listings with the criteria the customer stated."""
+    stated = (
+        budget_min, budget_max, location, locations, property_type, listing_type, bedrooms,
+        bathrooms, sqft, amenities,
+    )  # fmt: skip
+    if not any(stated):
+        return _search_without_criteria(userdata, more)
     return run_search(
         userdata,
         budget_min=budget_min,
@@ -214,9 +246,29 @@ def search_apartments(
         property_type=property_type,
         listing_type=listing_type,
         bedrooms=bedrooms,
+        bedrooms_or_more=bedrooms_or_more,
         bathrooms=bathrooms,
+        sqft=sqft,
+        sqft_mode=sqft_mode,
         amenities=amenities,
         more=more,
+    )
+
+
+def _search_without_criteria(userdata: SessionUserdata, more: bool) -> str:
+    """An empty call would list the cheapest homes anywhere, whatever the customer was talking
+    about. "More" of the last search is clear enough; anything else goes back to the LLM."""
+    last = userdata.last_search
+    if last and more:
+        return run_search(userdata, **last, more=True)
+    if last:
+        raise ToolFailure(
+            "কোনো শর্ত ছাড়া সার্চ করা যায় না। গ্রাহক আগে দেখানো ফ্ল্যাটগুলোর কথা বললে নতুন সার্চ না করে আগের "
+            "ফলাফল থেকেই উত্তর দিন। নতুন সার্চ লাগলে আগের শর্তগুলোসহ আবার কল করুন: "
+            f"{json.dumps(last, ensure_ascii=False)}। এই ভুলের কথা গ্রাহককে বলবেন না।"
+        )
+    raise ToolFailure(
+        "কোনো শর্ত ছাড়া সার্চ করা যায় না। গ্রাহক কোন এলাকায় খুঁজছেন, সেটা জিজ্ঞেস করুন।"
     )
 
 
@@ -252,11 +304,12 @@ def _split_areas(db, parts: list[str]) -> list[str]:
 
 
 def _area_pool(
-    db, location: str | None, filters: dict, budget: _Budget, exclude: set | None
+    db, location: str | None, filters: dict, budget: _Budget, exclude: set | None,
+    sqft: float | None = None, sqft_mode: str = "about",
 ) -> _Pool:
     """Matches in one area, with the area-level fallbacks that keep the budget:
-    the sectors next door, then the amenity nothing here has, then flats when
-    no house fits."""
+    the sectors next door, then the closest sizes, then the amenity nothing here
+    has, then more bedrooms than asked for."""
     subarea = localities.resolve_subarea(location)
 
     def fetch(where: str | None, f: dict) -> tuple[list[Property], list[Property]]:
@@ -296,6 +349,28 @@ def _area_pool(
         return pool
 
     pool = gather(filters)
+    notes: list[str] = []
+    here = f" in {location}" if location else ""
+
+    # No home of the size they asked for: the closest sizes. Not for "more", which
+    # only continues a list.
+    if not pool.in_budget and sqft is not None and exclude is None:
+        any_size = {**filters, "sqft_min": None, "sqft_max": None}
+        closest = gather(any_size)
+        if closest.in_budget:
+            that_size = property_repo.search(db, location=location, limit=1, **filters)
+            closest.in_budget.sort(key=lambda p: abs(float(p.sqft or 0) - sqft))
+            closest.stretch = []
+            notes.append(
+                f"No home of {_SIZE_WORDS[sqft_mode]} {sqft:,.0f} sqft matched{here}"
+                + (
+                    f" within the budget; that size starts at {format_taka(that_size[0].price)}"
+                    if that_size and budget.given
+                    else ""
+                )
+                + ". The closest sizes are shown instead. Say so plainly first."
+            )
+            filters, pool = any_size, closest
 
     # Amenities nothing here has together: drop them -- the place and price are
     # usually firmer than one feature -- but only when that is what empties the
@@ -320,6 +395,19 @@ def _area_pool(
                 f"plainly that none of our homes here have {missing}, then offer these instead."
             )
 
+    # Nobody has exactly that many bedrooms: homes with more of them.
+    if not pool.in_budget and filters["bedrooms"] and not filters["bedrooms_or_more"] and exclude is None:
+        roomier = {**filters, "bedrooms_or_more": True}
+        larger = gather(roomier)
+        if larger.in_budget:
+            notes.append(
+                f"No home with exactly {filters['bedrooms']} bedrooms matched{here}; the ones shown "
+                "have more. Say so plainly first."
+            )
+            notes = pool.notes + notes
+            filters, pool = roomier, larger
+
+    pool.notes = notes + pool.notes
     pool.filters = filters
     return pool
 
@@ -385,7 +473,10 @@ def run_search(
     property_type: str | None = None,
     listing_type: str | None = None,
     bedrooms: int | None = None,
+    bedrooms_or_more: bool = False,
     bathrooms: float | None = None,
+    sqft: float | None = None,
+    sqft_mode: str | None = None,
     amenities: list[str] | None = None,
     more: bool = False,
 ) -> str:
@@ -394,15 +485,29 @@ def run_search(
     named = [_english_location(loc) for loc in (locations or []) if loc and loc.strip()]
     if not named and location and location.strip():
         named = [_english_location(location)]
+    wanted_type = (listing_type or "").strip().lower().replace("buy", "sale")
+    either_type = wanted_type == "either"
+    size_mode = sqft_mode if sqft_mode in _SIZE_WORDS else "about"
+    sqft_min, sqft_max = _size_bounds(sqft, size_mode)
     try:
         parsed_property_type = _parse_property_type(property_type) if property_type else None
         parsed_listing_type = (
-            ListingType(listing_type.lower().replace("buy", "sale")) if listing_type else None
+            ListingType(wanted_type) if wanted_type and not either_type else None
         )
     except ValueError as exc:
         raise ToolFailure(f"property_type বা listing_type ঠিক নেই: {exc}") from exc
     mode = "all" if (location_mode or "").lower() == "all" else "any"
     budget = _Budget(budget_min, budget_max, bool(budget_min_strict), bool(budget_max_strict))
+    # A budget for buying means nothing for renting, and the other way round.
+    last = userdata.last_search or {}
+    if (
+        parsed_listing_type
+        and last.get("listing_type") in {t.value for t in ListingType} - {parsed_listing_type.value}
+        and budget.given
+        and (budget_min, budget_max) == (last.get("budget_min"), last.get("budget_max"))
+    ):
+        budget_min = budget_max = None
+        budget = _Budget(None, None, False, False)
     exclude = (
         {uuid.UUID(card["id"]) for card in userdata.shown_listings.values()} if more else None
     )
@@ -427,6 +532,11 @@ def run_search(
                 parsed_listing_type = ListingType.sale
             elif sale and budget.ref < sale[0]:
                 parsed_listing_type = ListingType.rent
+        # Rent or buy, once said, holds for the rest of the call.
+        if parsed_listing_type is None and not either_type and userdata.last_search:
+            if said := userdata.last_search.get("listing_type"):
+                either_type = said == "either"
+                parsed_listing_type = None if either_type else ListingType(said)
 
         criteria = {
             "budget_min": budget_min,
@@ -437,9 +547,16 @@ def run_search(
             "locations": areas if multi else None,
             "location_mode": mode if multi else None,
             "property_type": parsed_property_type.value if parsed_property_type else None,
-            "listing_type": parsed_listing_type.value if parsed_listing_type else None,
+            "listing_type": (
+                parsed_listing_type.value if parsed_listing_type
+                else "either" if either_type else None
+            ),
             "bedrooms": bedrooms,
+            "bedrooms_or_more": bedrooms_or_more or None,
             "bathrooms": bathrooms,
+            "sqft": sqft,
+            "sqft_mode": size_mode if sqft is not None and size_mode != "about" else None,
+            "amenities": amenities or None,
         }
         userdata.last_search = {k: v for k, v in criteria.items() if v is not None}
 
@@ -457,10 +574,21 @@ def run_search(
             property_type=parsed_property_type,
             listing_type=parsed_listing_type,
             bedrooms=bedrooms,
+            bedrooms_or_more=bool(bedrooms_or_more),
             bathrooms=bathrooms,
+            sqft_min=sqft_min,
+            sqft_max=sqft_max,
             amenities=amenities,
         )
-        pools = [(area, _area_pool(db, area, dict(filters), budget, exclude)) for area in areas]
+        pools = [
+            (area, _area_pool(db, area, dict(filters), budget, exclude, sqft, size_mode))
+            for area in areas
+        ]
+        if parsed_listing_type is None and not either_type:
+            kinds = {p.listing_type for _, pool in pools for p in pool.in_budget + pool.stretch}
+            if len(kinds) > 1:
+                # Cheapest first would show rentals only, to a customer who may want to buy.
+                return _ASK_RENT_OR_BUY
         notes = [note for _, pool in pools for note in pool.notes]
         area_label: dict[str, str] = {}
         nearby_area: dict[str, str] = {}
@@ -530,6 +658,9 @@ def run_search(
             for homes, share in zip(area_homes, shares):
                 results += homes[:share]
             results += stretch
+
+        # Every match, not only the ones shown: the LLM would report five as all we have.
+        total = len({p.id for _, pl in pools for p in pl.in_budget} | {p.id for p in results})
 
         if multi and results:
             # Each named area answers for itself: one with nothing in budget
@@ -637,7 +768,15 @@ def run_search(
         + (f"; has offer: {offer_lines[c['id']]}" if c["id"] in offer_lines else "")
         for n, c in zip(numbers, cards)
     ]
-    found = f"Found {len(cards)} matching listings"
+    hidden = 0 if price_context else total - len(cards)
+    kind = "more matching listings" if more else "matching listings"
+    if hidden > 0:
+        found = (
+            f"Found {total} {kind} and picked {len(cards)} to show; {hidden} others aren't shown yet. "
+            f"Never say {len(cards)} is all there is: say কয়েকটা or বেশ কয়েকটা, or the full {total}"
+        )
+    else:
+        found = f"Found {len(cards)} {kind}"
     if nearby_area:
         found = (
             f"Found nothing in budget in {subarea} itself, but {len(nearby_area)} in the areas "
@@ -652,7 +791,8 @@ def run_search(
         + "\nPass a listing's #number as listing_number to update_booking_form when booking "
         "it. Refer to listings aloud by title, area or position, never by #number — the "
         "customer's cards aren't numbered. When a later reply is about just one of these, "
-        "open it with [show:#number] (see SHOWING ONE LISTING)."
+        "open it with [show:#number] (see SHOWING ONE LISTING). Tell them about at most two homes, by "
+        "area and price with one more fact, in one or two short sentences, then ask one thing."
     )
     if budget.given and not price_context and any(not budget.within(c["price"]) for c in cards):
         summary += (
@@ -714,7 +854,7 @@ def _wider_notes(
                 "Offer to show them; don't show them unasked."
             )
     if bedrooms:
-        fit = homes_from(areas, bedrooms=None)
+        fit = [p for p in homes_from(areas, bedrooms=None) if p.bedrooms < bedrooms]
         if fit:
             notes.append(
                 f"With fewer bedrooms, {len(fit)} homes fit this budget, from "

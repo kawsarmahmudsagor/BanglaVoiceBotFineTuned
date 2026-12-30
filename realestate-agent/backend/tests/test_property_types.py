@@ -113,7 +113,7 @@ def test_parse_property_type_synonyms(raw, expected):
 
 
 def test_flat_search_no_longer_errors():
-    assert _search(location="Gulshan", property_type="flat").startswith("Found")
+    assert _search(location="Gulshan", listing_type="rent", property_type="flat").startswith("Found")
 
 
 def test_land_search_finds_plots():

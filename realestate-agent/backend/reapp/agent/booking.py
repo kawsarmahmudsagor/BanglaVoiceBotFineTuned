@@ -242,8 +242,10 @@ def read_back_instruction(pending: PendingBooking) -> str:
     return (
         f"The booking form is complete: name {pending.full_name}, phone "
         f"{bd_mobile_local(pending.phone)}, property {pending.property_title or 'not named'}, "
-        f"time {_spoken_time(pending.proposed_datetime)}. Read back the name, phone number "
-        "(digit by digit), property and day and time to the customer and ask them to confirm. "
+        f"time {_spoken_time(pending.proposed_datetime)}. Read back the name, the phone number "
+        "(one unbroken run of English digits), the property (area and bedrooms, not its title) and the day "
+        "and time in one or two short sentences, and ask if it's all right, such as \"রহিম, শুক্রবার সকাল ১১টায় "
+        "বসিলার ২ বেডরুমের ফ্ল্যাটটা দেখতে আসছেন। আপনার নম্বর 01712345678, সব ঠিক আছে তো?\" "
         f"{confirm} If they change anything, update the form with update_booking_form."
     )
 
@@ -256,36 +258,29 @@ def next_step(pending: PendingBooking) -> str:
         which = "" if pending.property_title else " and which property"
         shown = " The booking form appears on screen once they have."
         return (
-            'Saved. Say "Okay, I will book a live viewing for you." (unless you already have), '
-            'then politely ask which day and time they would like to visit, informing them of viewing hours (8 AM to 6 PM); '
-            'in Bangla say: "অনুগ্রহ করে জানাবেন কোন দিন এবং কয়টার সময় আসতে চাচ্ছিলেন? ভিউয়িং প্রতিদিন সকাল ৮টা থেকে সন্ধ্যা ৬টার মধ্যে করা যায়।"'
-            f'{which}; don\'t ask for their name or number yet, and don\'t mention a form. When they say, call '
+            f'Saved. Ask which day and time suit them{which}, in one short question: "ঠিক আছে। সকাল ৮টা থেকে সন্ধ্যা '
+            '৬টার মধ্যে কোন দিন, কয়টার দিকে আসতে চান?" If they have heard the hours already, leave them out: "কোন দিন, '
+            'কয়টার দিকে আসতে চান?" If they asked something else in the same breath, answer that and leave this '
+            'question for later. Don\'t ask for their name or number yet, and don\'t mention a form. When they say, call '
             f'update_booking_form with proposed_datetime.{shown}'
         )
     missing = ", ".join(missing_fields(pending))
     where = (
         " (the booking form is now on screen: they can also type their name and number "
-        'into it; in Bangla say "চাইলে স্ক্রিনে দেয়া ফর্মেও এই তথ্যগুলো দিতে পারেন")'
+        'into it; say so once, "চাইলে স্ক্রিনের ফর্মেও লিখে দিতে পারেন।")'
     )
     if not pending.full_name and not pending.phone:
-        screen_note = " চাইলে স্ক্রিনে দেয়া ফর্মেও এই তথ্যগুলো দিতে পারেন।"
         ask_instruction = (
-            f'Ask politely for both their name and mobile number in ONE single natural sentence; '
-            f'in Bangla say "অনুগ্রহ করে আপনার নাম এবং মোবাইল নম্বরটি বলবেন?{screen_note}". '
-            'NEVER ask for them as two separate robotic questions back-to-back '
-            '(do NOT say "আপনার নামটা বলবেন? আপনার পুরো ১১ ডিজিটের মোবাইল নম্বরটিও বলবেন?").'
+            'Ask for both in ONE short question: "আপনার নাম আর মোবাইল নম্বরটা বলবেন?" '
+            'Never as two questions back to back.'
         )
     elif not pending.full_name:
-        screen_note = " চাইলে স্ক্রিনে দেয়া ফর্মেও নাম দিতে পারেন।"
-        ask_instruction = (
-            f'Ask politely for their name; in Bangla say "অনুগ্রহ করে আপনার নামটা বলবেন?{screen_note}".'
-        )
+        ask_instruction = 'Ask only for their name: "আপনার নামটা বলবেন?"'
     else:
-        screen_note = " চাইলে স্ক্রিনে দেয়া ফর্মেও নম্বরটি দিতে পারেন।"
         ask_instruction = (
             f'The customer\'s name is ALREADY collected and saved as "{pending.full_name}". '
             'DO NOT ask for their name again under any circumstances! '
-            f'Ask politely ONLY for their 11-digit mobile number; in Bangla say "অনুগ্রহ করে আপনার পুরো ১১ ডিজিটের মোবাইল নম্বরটি বলবেন?{screen_note}".'
+            'Ask ONLY for their mobile number: "আপনার মোবাইল নম্বরটা বলবেন?"'
         )
 
     return (

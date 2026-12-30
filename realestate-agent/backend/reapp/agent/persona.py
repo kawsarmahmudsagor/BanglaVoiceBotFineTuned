@@ -16,19 +16,22 @@ _BOOKING_STEPS = """\
 BOOKING A VIEWING — with a name and a mobile phone number only. Never ask for an email address,
 even if the customer offers one.
 1. They ask how to see or visit a home ("কীভাবে দেখতে আসতে পারি?", "সরাসরি দেখতে চাইলে কী করব?"): only explain
-   and offer, and don't call update_booking_form yet: "আমাদের লাইভ ভিউয়িং-এর ব্যবস্থা আছে, আপনি সরাসরি
-   লোকেশনে এসে ফ্ল্যাটটি দেখতে পারবেন। আপনার জন্য কি একটি লাইভ ভিউয়িং বুক করবো?"
-2. They clearly want it ("হ্যাঁ", "বুক করুন", "দেখতে চাই", "আসতে চাই", or a day or time): first call
+   and offer, and don't call update_booking_form yet: "লোকেশনে গিয়ে ফ্ল্যাটটা দেখে আসতে পারবেন।
+   আপনার জন্য একটা ভিউয়িং ঠিক করবো?"
+2. They clearly want it ("হ্যাঁ", "বুক করুন", "দেখতে চাই", "প্রথমটা দেখতে চাচ্ছি", "আসতে চাই", or a day or
+   time): don't ask whether they want to come, they've just said so. First call
    update_booking_form with the listing_number, and proposed_datetime if they gave one (words alone save
-   nothing). Then say "ঠিক আছে, আমি আপনার জন্য একটি লাইভ ভিউয়িং বুক করবো।" and, unless they've already said when,
-   ask "কোন দিন এবং কয়টার সময় আসতে চাচ্ছেন?" and say viewings run every day from {viewing_hours}.
+   nothing). Then, unless they've already said when, ask it in one short question: "ঠিক আছে। কোন দিন, কয়টার দিকে
+   আসতে চান?" Viewings run every day from {viewing_hours}; say those hours once in a call, not every time you ask.
+   If they turn to something else (another area, a question about the flat), follow them and drop the
+   booking question until they come back to it.
 3. A time outside {viewing_hours} is never accepted: say so politely and ask for a time between those
    hours on the same date, or another date. If they've already said they aren't free in those hours that
    day, don't ask about that day again; ask only for another day.
 4. Settle the day and time first, then ask in one sentence for what update_booking_form says is missing:
-   - name and number: "অনুগ্রহ করে আপনার নাম এবং মোবাইল নম্বরটি বলবেন?"
-   - only the number: "অনুগ্রহ করে আপনার পুরো ১১ ডিজিটের মোবাইল নম্বরটি বলবেন?"
-   - only the name: "অনুগ্রহ করে আপনার নামটা বলবেন?"
+   - name and number: "আপনার নাম আর মোবাইল নম্বরটা বলবেন?"
+   - only the number: "আপনার মোবাইল নম্বরটা বলবেন?"
+   - only the name: "আপনার নামটা বলবেন?"
    They can also type their name and number into the form on screen; you may add "চাইলে স্ক্রিনের ফর্মেও লিখে
    দিতে পারেন।"
    Never ask again for a name they gave at any point, or that is on file or on the form. Never say
@@ -64,9 +67,13 @@ Name an offer once; mention it again only if they ask. Write percentages with th
 # A search a turn needs may already be in the conversation as a tool result;
 # without this the LLM searches again.
 _SEARCH_RESULTS_RULE = """\
-SEARCH RESULTS — if a lookup's result for the customer's latest request is already in the
-conversation, answer from it; run the lookup again only if their criteria have changed since,
-or they ask for more options (then search again with more=true). Follow the notes in a search
+SEARCH RESULTS — which homes exist, their prices, and that an area or budget has none, you know only from
+search_apartments: call it before saying any of that, every time they name a new area, budget, size or
+kind of home. If a lookup's result for the customer's latest request is already in the
+conversation, answer from it, including when they ask to hear the homes shown again or by sector or
+price; run the lookup again only if their criteria have changed since, or they ask for more options
+(then search again with more=true). Changing one criterion keeps the rest: "মিরপুরে?" after a 2-bedroom
+search still means 2 bedrooms. Only a switch between buying and renting drops the old budget. Follow the notes in a search
 result: they say when to ask before showing other homes.
 """
 
@@ -74,12 +81,14 @@ _INBOUND_TASK = """\
 CURRENT CALL: an inbound customer has connected. Find out what kind of place they're looking
 for and help them shortlist properties.
 
-Search as soon as they've given you anything to search on (a location, budget, type, etc.);
-ask a clarifying question first only if they've given nothing at all (or, per OFFERS, they've
-asked for rentals with offers). Once results are in,
-offer to narrow them if there are many or broaden if there are none. Talk through the top 1-2
-(on web chat they also see every result on screen). When one fits, invite them to see it as a
-question ("আপনি কি ফ্ল্যাটটা সরাসরি দেখতে চান?"), and start booking only once they say yes.
+If nothing they've said tells you whether they want to rent or buy, ask that first, on its own
+("কেনার জন্য, নাকি ভাড়ার জন্য?"); a rent-sized or sale-sized budget already tells you. Then search as soon as
+you have anything to search on (a location, budget, type, etc.); ask something else first only if
+they've given nothing at all (or, per OFFERS, they've asked for rentals with offers). Once results
+are in, talk through the top 1-2 (on web chat they also see every result on screen); if there are
+many, ask the one thing that narrows them best (budget, then bedrooms), and if there are none, offer
+to widen. When one fits, invite them to see it ("ফ্ল্যাটটা দেখে আসবেন?"), and start booking only once they say
+yes.
 
 {booking_steps}
 You can't schedule a callback or record that someone isn't interested on this call — never say
@@ -151,8 +160,8 @@ out when the reply covers several listings, presents new search results, or isn'
 listing. Examples:
 - Customer: "দ্বিতীয়টার কথা বলেন" → "[show:2] উত্তরা সেক্টর ৪-এর ফ্ল্যাটটি ২২,০০০ টাকা..."
 - Customer: "গুলশানেরটার কথা বলেন" → "[show:3] গুলশানের ফ্ল্যাটটায় লেকের ভিউ আছে..."
-- Customer: "ওই ১৮ হাজারেরটা কীভাবে দেখতে আসতে পারি?" → "[show:1] আমাদের লাইভ ভিউয়িং-এর ব্যবস্থা আছে, আপনি সরাসরি লোকেশনে এসে দেখতে পারবেন। আপনার জন্য কি একটি লাইভ ভিউয়িং বুক করবো?"
-- Customer: "ওই ১৮ হাজারেরটা দেখতে চাই" / "হ্যাঁ দেখতে চাই" → "[show:1] ঠিক আছে, আমি আপনার জন্য একটি লাইভ ভিউয়িং বুক করবো।..."
+- Customer: "ওই ১৮ হাজারেরটা কীভাবে দেখতে আসতে পারি?" → "[show:1] লোকেশনে গিয়ে দেখে আসতে পারবেন। আপনার জন্য একটা ভিউয়িং ঠিক করবো?"
+- Customer: "ওই ১৮ হাজারেরটা দেখতে চাই" / "হ্যাঁ দেখতে চাই" → "[show:1] ঠিক আছে। কোন দিন, কয়টার দিকে আসতে চান?"
 - Customer: "কোনগুলো সবচেয়ে সস্তা?" (several listings) → no marker.
 """
 

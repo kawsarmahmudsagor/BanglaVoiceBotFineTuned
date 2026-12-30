@@ -147,7 +147,8 @@ def test_a_tool_failure_message_is_passed_through():
 
 def test_search_emits_shortlist():
     userdata, events = _session()
-    result = run_tool(_spec("search_apartments", Channel.inbound_chat), userdata, {"location": "Gulshan"})
+    result = run_tool(_spec("search_apartments", Channel.inbound_chat), userdata,
+                      {"location": "Gulshan", "listing_type": "rent"})
     assert isinstance(result["result"], str) and "Found" in result["result"]
 
     (event,) = events
