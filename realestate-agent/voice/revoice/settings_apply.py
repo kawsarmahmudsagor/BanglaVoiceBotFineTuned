@@ -45,8 +45,9 @@ APOLOGY_WAV = "apology.wav"   # in each slot's logs dir
 HEADROOM_MB = 2048
 RETRY_MAX_S = 600.0   # the longest back-off between retries of a slot whose build failed or waited
 # Measured on the RTX 5090 VM (2026-12-21) for catalog entries whose vram_mb is missing (0) or lower: an F5 worker,
-# one faster-whisper copy (with its CUDA context), the fish-speech server at its synthesis peak.
-FAMILY_VRAM_MB = {"f5": 3400, "faster-whisper": 2000, "fish": 22000}
+# one faster-whisper copy (with its CUDA context), the fish-speech server at its synthesis peak. A Chatterbox worker
+# (2026-12-31, r-0598e16e): 3.7 GB loaded, 5420 MB at the peak of a 17 s sentence.
+FAMILY_VRAM_MB = {"f5": 3400, "chatterbox": 5600, "faster-whisper": 2000, "fish": 22000}
 DIARIZER_MB = 1000   # the one Nemotron diarizer all slots share (945 MB measured 2026-12-22)
 PREVIEW_MAX_CHARS = 300
 # The shared llama-server of this service (spec §4): its own port and container so the playground's (8091) can stay
