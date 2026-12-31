@@ -103,7 +103,7 @@ _RESPELL_RE = re.compile(
 _DEKHE_RE = re.compile(rf"(?<![{_BN_CHAR}])দেখে(?![{_BN_CHAR}])")
 # "option" with an ending (অপশনগুলো, অপশনের) is said "oposhon" unless the প is marked as having no vowel.
 _OPTION_RE = re.compile(rf"(?<![{_BN_CHAR}])অপশন")
-# বর্গফুট is said "borgfut"; written as two words with the "o" spelt out it comes closer to "borgo fut".
+# বর্গফুট is said "borgfut", so the "o" is spelt out. As one word: "বর্গো ফুট" got a pause of up to 0.2 s in the middle.
 _SQFT_RE = re.compile(rf"(?<![{_BN_CHAR}])বর্গ\s?ফুট")
 # সহ ("with") joined to a word ending in ন (গ্যাস লাইনসহ) is said "choho" in some takes; with শ it is "shoho" in all.
 # After other sounds (পার্কিংসহ) it is right as it is.
@@ -209,7 +209,7 @@ def to_speech(text: str) -> str:
     text = _PERCENT_RE.sub(" পার্সেন্ট", text)
     text = _TOKEN_RE.sub(_replace_token, text)
     text = _TIGHT_COMMA_RE.sub(", ", text)
-    text = _SQFT_RE.sub("বর্গো ফুট", text)
+    text = _SQFT_RE.sub("বর্গোফুট", text)
     text = _N_SAHO_RE.sub("শহ", text)
     text = _OPTION_RE.sub("অপ্শন", text)
     text = _DEKHE_RE.sub("দে\u200cখে", text)
