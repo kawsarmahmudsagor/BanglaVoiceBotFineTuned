@@ -272,6 +272,25 @@ def test_sh_respelling_follows_a_ref_switch(tmp_path):
     assert client.reqs[-1]["text"] == "শাহায্য।"
 
 
+def test_the_f5_respellings_are_not_sent_to_the_other_models(tmp_path):
+    # The same voice name and text on each family: only F5 gets the শ and the word spellings made for it.
+    text = "সাহায্য লাগলে বর্গফুট নিশ্চিত করুন।"
+    for family, sent in (("f5", "শাহায্য লাগলে বর্গোফুট নিশ্চিত্ করুন।"), ("chatterbox", text), ("cosyvoice", text)):
+        client = FakeClient(family=family)
+        eng = BanglaWorkerEngine(loaded(client), sh_voices=("Lina",), family=family)
+        eng.set_voice("Lina(salam)")
+        eng.synthesize(text)
+        eng.speak_aside(text)
+        assert [r["text"] for r in client.reqs] == [sent, sent], family
+
+
+def test_a_stream_knows_its_model_family(tmp_path):
+    for family in ("f5", "chatterbox", "cosyvoice"):
+        run = run_entry(tmp_path / family, family=family)
+        stream = make_worker_stream(run, SETTINGS, spawn=lambda f: FakeClient(family=f))
+        assert stream.engine.f5 is (family == "f5")
+
+
 def test_sh_respelling_off_when_no_voices_are_set(tmp_path):
     run, _ = f5_run_with_clips(tmp_path, {"Lina": 9.0})
     client = FakeClient(family="f5")

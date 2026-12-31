@@ -15,6 +15,7 @@ from app.core.text import bn_normalize
 from RealtimeTTS import TextToAudioStream
 
 from voicebot.bn.sh_respell import respell_sh, wants_sh
+from voicebot.bn.speech_text import for_f5
 from voicebot.bn.playground import (REPO, Ref, RefUnavailable, SentenceTiming, WorkerClient, WorkerEngine, WorkerError,
                                     fetch_ref, ref_wav, refs_for, registry, worker_command)
 from voicebot.config import REPO_ROOT
@@ -48,8 +49,10 @@ class BanglaWorkerEngine(WorkerEngine):
     dies ends the reply's synthesis: the rest of the reply is skipped and take_crash() reports it once; the next
     reply restarts the worker (load again)."""
 
-    def __init__(self, client: WorkerClient, ckpt: str = "", device: str = "cuda", sh_voices: tuple = ()):
+    def __init__(self, client: WorkerClient, ckpt: str = "", device: str = "cuda", sh_voices: tuple = (),
+                 family: str = "f5"):
         super().__init__(client)
+        self.f5 = family == "f5"           # the respellings below were made for F5 and hurt the other models
         self._ckpt, self._device = ckpt, device
         self.sh_voices = tuple(sh_voices)  # TTS_SH_VOICES: voices whose lone স is sent as শ (voicebot.bn.sh_respell)
         self.sh = False                    # the current reference is one of them
@@ -91,7 +94,7 @@ class BanglaWorkerEngine(WorkerEngine):
         return False
 
     def _readable(self, text: str) -> str:
-        normalized = bn_normalize(text, mode="tts").strip()
+        normalized = bn_normalize(for_f5(text) if self.f5 else text, mode="tts").strip()
         return respell_sh(normalized) if normalized and self.sh else normalized
 
     def speak_aside(self, text: str) -> bytes:
@@ -122,8 +125,8 @@ class BanglaWorkerEngine(WorkerEngine):
         return False
 
     def set_voice(self, ref_name: str) -> None:
-        """The reference now in use (its file stem, "" for none): turns the স -> শ respelling on or off."""
-        self.sh = wants_sh(ref_name, self.sh_voices)
+        """The reference now in use (its file stem, "" for none): turns the স -> শ respelling on or off (F5 only)."""
+        self.sh = self.f5 and wants_sh(ref_name, self.sh_voices)
 
     def take_crash(self) -> str | None:
         """The worker failure of the reply just played, once (None: none)."""
@@ -186,7 +189,8 @@ def make_worker_stream(entry, settings, *, spawn: Callable[[str], WorkerClient] 
     except BaseException:
         client.close()
         raise
-    engine = BanglaWorkerEngine(client, entry.model, entry.device, sh_voices=getattr(settings, "tts_sh_voices", ()))
+    engine = BanglaWorkerEngine(client, entry.model, entry.device, sh_voices=getattr(settings, "tts_sh_voices", ()),
+                                family=entry.family)
     stream = WorkerStream(engine, entry, **_stream_kwargs(settings))
     for ref in startup_refs(entry, getattr(settings, "tts_ref", "")):
         try:

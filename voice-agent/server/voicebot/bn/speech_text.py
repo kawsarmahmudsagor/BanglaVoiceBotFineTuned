@@ -85,11 +85,9 @@ _ENGLISH_IN_BENGALI = {
     "double": "ডাবল", "triple": "ট্রিপল", "plus": "প্লাস",
 }  # fmt: skip
 
-# Word as written -> how the voice should get it. Without the hasanta কোন ("which") is said "kono" and নিশ্চিত
-# "nishchito"; the LLM writes some teens the old way (ষোল), which the voice says without the last "o", and rare forms of a few others
-# (৫২ as বাহান্ন). A respelt word must stand alone, so "যেকোন" or "কোনটা" are left as they are.
-_RESPELLINGS = {"কোন": "কোন্", "নিশ্চিত": "নিশ্চিত্",
-                "এগার": "এগারো", "পনের": "পনেরো", "ষোল": "ষোলো", "সতের": "সতেরো", "আঠার": "আঠারো",
+# Old or rare number words -> the usual ones: the LLM writes some teens the old way (ষোল), which the voice says without
+# the last "o", and ৫২ as বাহান্ন. For every voice.
+_RESPELLINGS = {"এগার": "এগারো", "পনের": "পনেরো", "ষোল": "ষোলো", "সতের": "সতেরো", "আঠার": "আঠারো",
                 "পঁইত্রিশ": "পঁয়ত্রিশ", "সাতত্রিশ": "সাঁইত্রিশ", "চৌচল্লিশ": "চুয়াল্লিশ", "বাহান্ন": "বায়ান্ন",
                 "ছিষট্টি": "ছেষট্টি"}
 # Numbers spelt here as the voice has been getting them (number_to_bangla_words writes ঊনত্রিশ and আঠাশ).
@@ -98,6 +96,14 @@ _NUMBER_FORMS = {"আঠাশ": "আটাশ", "ঊনত্রিশ": "উ�
 _RESPELL_RE = re.compile(
     rf"(?<![{_BN_CHAR}])({'|'.join(map(re.escape, _RESPELLINGS))})(?![{_BN_CHAR}])"
 )
+# ---------- respellings for IndicF5 only (for_f5) ----------
+# Found by ear and by measuring on the F5 voices; Chatterbox and CosyVoice say these words worse with them (user,
+# 2026-12-31).
+
+# Without the hasanta F5 says কোন ("which") as "kono" and নিশ্চিত as "nishchito". A respelt word must stand alone, so
+# "যেকোন" or "কোনটা" are left as they are.
+_F5_WORDS = {"কোন": "কোন্", "নিশ্চিত": "নিশ্চিত্"}
+_F5_WORD_RE = re.compile(rf"(?<![{_BN_CHAR}])({'|'.join(map(re.escape, _F5_WORDS))})(?![{_BN_CHAR}])")
 # দেখে ("having seen") is said "dækhe" in some sentences (an open vowel, as in দেখেন). An invisible non-joiner after দে
 # keeps it "dekhe" in all of them; দেখি, দেখেছি and দেখেই are said right as they are.
 _DEKHE_RE = re.compile(rf"(?<![{_BN_CHAR}])দেখে(?![{_BN_CHAR}])")
@@ -108,6 +114,7 @@ _SQFT_RE = re.compile(rf"(?<![{_BN_CHAR}])বর্গ\s?ফুট")
 # সহ ("with") joined to a word ending in ন (গ্যাস লাইনসহ) is said "choho" in some takes; with শ it is "shoho" in all.
 # After other sounds (পার্কিংসহ) it is right as it is.
 _N_SAHO_RE = re.compile(rf"(?<=ন)সহ(?![{_BN_CHAR}])")
+
 # The LLM sometimes leaves out the space after a comma, and the voice then runs over it. Not inside a number.
 _TIGHT_COMMA_RE = re.compile(r",(?=[^\s\d,\"'”’)\]])")
 
@@ -209,8 +216,14 @@ def to_speech(text: str) -> str:
     text = _PERCENT_RE.sub(" পার্সেন্ট", text)
     text = _TOKEN_RE.sub(_replace_token, text)
     text = _TIGHT_COMMA_RE.sub(", ", text)
+    return _RESPELL_RE.sub(lambda m: _RESPELLINGS[m.group(1)], text)
+
+
+def for_f5(text: str) -> str:
+    """to_speech's text with the words IndicF5 says wrong respelt for it. Not for any other voice model: the TTS engine
+    calls this for its F5 models (voicebot.bn.tts_worker)."""
     text = _SQFT_RE.sub("বর্গোফুট", text)
     text = _N_SAHO_RE.sub("শহ", text)
     text = _OPTION_RE.sub("অপ্শন", text)
     text = _DEKHE_RE.sub("দে\u200cখে", text)
-    return _RESPELL_RE.sub(lambda m: _RESPELLINGS[m.group(1)], text)
+    return _F5_WORD_RE.sub(lambda m: _F5_WORDS[m.group(1)], text)

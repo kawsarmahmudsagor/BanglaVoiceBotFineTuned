@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from voicebot.bn.speech_text import to_speech
+from voicebot.bn.speech_text import for_f5, to_speech
 
 _SPOKEN_017 = "zero one seven one two three four five six seven eight"
 _IN_BENGALI = {
@@ -44,8 +44,8 @@ def test_plain_text_unchanged():
         ("দাম ২৫ লাখ টাকা", "দাম পঁচিশ লাখ টাকা"),
         ("৳২৫ লাখ", "পঁচিশ লাখ টাকা"),
         ("ভাড়া ৳25,000", "ভাড়া পঁচিশ হাজার টাকা"),
-        ("ভাড়া ২২,০০০ টাকা, ১২০০ বর্গফুট", "ভাড়া বাইশ হাজার টাকা, এক হাজার দুইশো বর্গোফুট"),
-        ("৫০০ বর্গফুট", "পাঁচশো বর্গোফুট"),
+        ("ভাড়া ২২,০০০ টাকা, ১২০০ বর্গফুট", "ভাড়া বাইশ হাজার টাকা, এক হাজার দুইশো বর্গফুট"),
+        ("৫০০ বর্গফুট", "পাঁচশো বর্গফুট"),
         ("১০০ টাকা", "একশো টাকা"),
         ("৯০০", "নয়শো"),
         ("৫ম তলা", "পঞ্চম তলা"),
@@ -111,7 +111,7 @@ def test_numbers_after_a_capitalised_word_need_the_word_right_before():
     ],
 )
 def test_respellings(text, expected):
-    assert to_speech(text) == expected
+    assert for_f5(to_speech(text)) == expected
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -124,7 +124,7 @@ def test_respellings(text, expected):
     ("দেখেন, আমি দেখেছি, দেখেই বুঝবেন, না দেখে নয়", "দেখেন, আমি দেখেছি, দেখেই বুঝবেন, না দে\u200cখে নয়"),
 ])
 def test_words_the_voice_says_without_or_with_a_wrong_vowel(text, expected):
-    assert to_speech(text) == expected
+    assert for_f5(to_speech(text)) == expected
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -144,7 +144,7 @@ def test_numbers_num2words_spells_oddly(text, expected):
     ("কত বর্গ ফুট?", "কত বর্গোফুট?"),
 ])
 def test_square_feet_keeps_its_o(text, expected):
-    assert to_speech(text) == expected
+    assert for_f5(to_speech(text)) == expected
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -161,7 +161,7 @@ def test_a_comma_gets_its_space(text, expected):
     ("লাইন সহজে পাবেন, সহায়তা", "লাইন সহজে পাবেন, সহায়তা"),
 ])
 def test_saho_after_n_is_not_choho(text, expected):
-    assert to_speech(text) == expected
+    assert for_f5(to_speech(text)) == expected
 
 
 def test_a_zero_after_the_decimal_point_is_said():
@@ -170,6 +170,13 @@ def test_a_zero_after_the_decimal_point_is_said():
 
 
 def test_nishchit_ends_without_an_o():
-    assert to_speech("আমাদের টিম নিশ্চিত করতে পারবে।") == "আমাদের টিম নিশ্চিত্ করতে পারবে।"
-    assert to_speech("নিশ্চিত?") == "নিশ্চিত্?"
-    assert to_speech("নিশ্চিতভাবে") == "নিশ্চিতভাবে"      # said with the "o"
+    assert for_f5(to_speech("আমাদের টিম নিশ্চিত করতে পারবে।")) == "আমাদের টিম নিশ্চিত্ করতে পারবে।"
+    assert for_f5(to_speech("নিশ্চিত?")) == "নিশ্চিত্?"
+    assert for_f5(to_speech("নিশ্চিতভাবে")) == "নিশ্চিতভাবে"      # said with the "o"
+
+
+def test_the_f5_spellings_are_not_for_every_voice():
+    # Chatterbox and CosyVoice get to_speech alone: they say these words worse respelt (user, 2026-12-31).
+    text = "কোন অপশন? বর্গফুট, গ্যাস লাইনসহ, দেখে নিশ্চিত করুন।"
+    assert to_speech(text) == text
+    assert to_speech("৫২ লাখ, ষোল হাজার") == "বায়ান্ন লাখ, ষোলো হাজার"
