@@ -19,6 +19,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+from reapp.agent.booking_consent import note_customer, note_reply
 from reapp.agent.persona import build_system_prompt
 from reapp.agent.session_context import resolve_call
 from reapp.agent.tools._datetime import agency_tz
@@ -212,6 +213,8 @@ def run_scenario(s: Scenario, settings: Settings, make_backend, greeting: str, j
         if budget.empty():
             break
         evidence.append(t.say)
+        note_customer(userdata, t.say)   # as the call does with each transcript
+        tools.facts.add(t.say)
         booked_before = userdata.client_id is not None and s.channel == "inbound"
         marks: dict = {}
         parts: list[str] = []
@@ -267,6 +270,7 @@ def run_scenario(s: Scenario, settings: Settings, make_backend, greeting: str, j
                      "ttft": marks.get("ttft"), "sentence": marks.get("sentence", total), "total": total,
                      "finish": backend.last_finish_reason, "problems": problems})
         conv.add_exchange(t.say, reply, steps=turn.steps)
+        note_reply(userdata, reply)
         if userdata.ending:
             break
     problems = [] if s.final is None else s.final(outcome(s, userdata, schedule_id, started))
@@ -344,6 +348,9 @@ def main() -> None:
     results = []
     with cf.ThreadPoolExecutor(args.workers) as pool:
         for _ in range(args.repeat):   # one round after the other: a scenario's repeats book under the same phone number
+            with SessionLocal() as db:   # the same viewing isn't booked twice, so an earlier run's bookings go first
+                db.execute(text("update bookings set status = 'cancelled' where channel <> 'dashboard'"))
+                db.commit()
             results += pool.map(lambda s: run_scenario(s, settings, make_backend, args.greeting, jev, budget), todo)
             time.sleep(6)              # outcome() counts bookings from 5 s before a conversation's start
     out = {"llm": args.llm or args.ollama, "overrides": args.set, "jev": args.jev, "usd": round(budget.spent, 5), "summary": summary(results), "results": results}

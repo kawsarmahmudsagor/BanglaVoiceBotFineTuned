@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from reapp.agent.booking import ALREADY_BOOKED
+from reapp.services.phone_numbers import bd_mobile_local
 from reapp.repositories import booking_repo
 from reapp.services import agent_config_service
 
@@ -94,6 +95,14 @@ def form_in_review(c: Call) -> str:
     pending = c.controller.userdata.pending_booking
     assert pending.state.value == "review"
     return pending.form_id
+
+
+def agree(c: Call) -> None:
+    """The caller hears the form (at 11) read back and says yes."""
+    phone = bd_mobile_local(c.controller.userdata.pending_booking.phone)
+    c.session.play({"type": "assistant_done", "text": f"সকাল ১১টায় আসছেন, নম্বর {phone}, ঠিক আছে তো?", "interrupted": False,
+                    "heard": None})
+    c.session.play({"type": "user_transcript", "text": "হ্যাঁ", "turn_id": 2})
 
 
 def test_inbound_start_uses_clip_with_text_fallback():
@@ -282,6 +291,7 @@ def test_booking_form_submit_during_reply_books_once(monkeypatch):
     c = Call()
     c.controller.start()
     form_id = form_in_review(c)
+    agree(c)
     inside, release = threading.Event(), threading.Event()
     real_create = booking_repo.create
 
@@ -767,3 +777,77 @@ def test_no_recording_when_switched_off(tmp_path):
     call = Call(conversations_dir=tmp_path, save_audio=False)
     call.controller.start()
     assert getattr(call.session.audio, "recording", None) is None
+
+
+# ---------- a booking needs a yes; silent callers; errors ----------
+
+def test_the_agent_books_only_after_a_heard_read_back_and_a_yes():
+    c = Call()
+    c.controller.start()
+    form_in_review(c)
+    assert "error" in c.session.shop.call("book_appointment", {})
+    phone = bd_mobile_local(c.controller.userdata.pending_booking.phone)
+    text = f"সকাল ১১টায় আসছেন, নম্বর {phone}, ঠিক আছে তো?"
+    c.session.play({"type": "assistant_done", "text": text, "interrupted": True, "heard": "সকাল ১১টায়"})
+    c.session.play({"type": "user_transcript", "text": "হ্যাঁ", "turn_id": 2})
+    assert "error" in c.session.shop.call("book_appointment", {})       # they never heard the number
+    agree(c)
+    assert "result" in c.session.shop.call("book_appointment", {})
+    assert booking_count(c.controller.userdata.client_id) == 1
+
+
+def test_another_speakers_yes_does_not_count():
+    c = Call()
+    c.controller.start()
+    form_in_review(c)
+    agree(c)
+    c.controller.userdata.last_said = None
+    c.session.play({"type": "user_transcript", "text": "হ্যাঁ", "turn_id": None, "ignored": True})
+    assert "error" in c.session.shop.call("book_appointment", {})
+
+
+def test_a_silent_caller_is_asked_once_then_the_call_ends():
+    c = Call(silence_s=(0.3, 0.3, 60.0), end_call_wait_s=0.1)
+    c.controller.start()
+    c.controller.on_command({"type": "start_listening"})
+    assert wait_for(lambda: c.session.lines == [call_module.ARE_YOU_THERE_TEXT])
+    assert wait_for(lambda: c.closes())
+    assert c.session.lines == [call_module.ARE_YOU_THERE_TEXT]
+    assert c.session.commands[-1]["greeting_text"] == call_module.NO_ANSWER_TEXT
+
+
+def test_a_caller_who_speaks_or_only_types_is_not_hung_up_on():
+    c = Call(silence_s=(0.4, 0.4, 60.0))
+    c.controller.start()
+    time.sleep(0.8)                                   # microphone off: reading the listings
+    assert c.session.lines == []
+    c.controller.on_command({"type": "start_listening"})
+    for _ in range(5):
+        time.sleep(0.2)
+        c.session.play({"type": "user_partial", "text": "আমি"})
+    assert c.session.lines == [] and not c.closes()
+
+
+def test_the_silence_clock_waits_for_the_agent():
+    c = Call(silence_s=(0.3, 0.3, 60.0))
+    c.controller.start()
+    c.controller.on_command({"type": "start_listening"})
+    c.session.play({"type": "status", "state": "speaking"})
+    time.sleep(0.8)
+    assert c.session.lines == []
+
+
+def test_an_idle_typed_call_ends_too():
+    c = Call(silence_s=(0.1, 0.1, 0.4), end_call_wait_s=0.1)
+    c.controller.start()
+    assert wait_for(lambda: c.closes())
+    assert c.session.lines == []
+
+
+def test_technical_error_text_never_reaches_the_browser():
+    c = Call()
+    c.controller.start()
+    for code in ("llm_error", "something_new"):
+        c.session.play({"type": "error", "code": code, "message": "HTTP 402 from openrouter.ai: insufficient credits"})
+        assert "openrouter" not in str(c.events("error")[-1])
+    assert c.events("error")[-1]["message"] == call_module.ERROR_TEXT

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from num2words import num2words
@@ -100,6 +100,19 @@ def spoken_local_bn(when: datetime) -> str:
     return f"{date}, {_bn_part_of_day(local.hour)} {clock}"
 
 
+# Around New Year an LLM often writes "2 January" with the year that is ending.
+_NEW_YEAR_DAYS = 60
+
+
+def _next_year(when: datetime, now: datetime) -> datetime | None:
+    """The same day a year later, if that is soon; None if not (a time that is simply past stays past)."""
+    try:
+        later = when.replace(year=when.year + 1)
+    except ValueError:  # 29 February
+        return None
+    return later if now <= later <= now + timedelta(days=_NEW_YEAR_DAYS) else None
+
+
 def parse_future_local(value: str, field: str) -> datetime:
     """Parses an ISO 8601 date/time from the LLM into an aware datetime.
 
@@ -112,6 +125,9 @@ def parse_future_local(value: str, field: str) -> datetime:
         raise ToolFailure(f"{field} বোঝা যায়নি ({exc}); তারিখ ও সময় ISO 8601 ফরম্যাটে দিন।") from exc
     if when.tzinfo is None:
         when = when.replace(tzinfo=agency_tz())
-    if when < datetime.now(timezone.utc):
+    now = datetime.now(timezone.utc)
+    if when < now:
+        when = _next_year(when, now) or when
+    if when < now:
         raise ToolFailure("এই তারিখ ও সময় অতীতের। গ্রাহকের কাছে ভবিষ্যতের একটি তারিখ ও সময় জেনে নিন।")
     return when

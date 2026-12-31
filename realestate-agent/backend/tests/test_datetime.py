@@ -83,3 +83,23 @@ def test_viewing_hours_use_agency_time():
 
 def test_viewing_hours_text():
     assert viewing_hours_text() == "8 AM to 6 PM"
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    ("2026-01-02T11:00:00", "2027-01-02T11:00:00"),   # "2 January", said on 31 December
+    ("2026-02-20T11:00:00", "2027-02-20T11:00:00"),
+    ("2026-12-30T10:00:00", None),                    # yesterday stays past
+    ("2026-06-01T10:00:00", None),
+    ("2024-02-29T10:00:00", None),
+])
+def test_a_january_date_with_the_old_year_means_the_coming_one(monkeypatch, value, expected):
+    class Now(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 31, 15, 0, tzinfo=_DHAKA).astimezone(tz)
+    monkeypatch.setattr("reapp.agent.tools._datetime.datetime", Now)
+    if expected is None:
+        with pytest.raises(ToolFailure):
+            parse_future_local(value, "proposed_datetime")
+    else:
+        assert parse_future_local(value, "proposed_datetime").isoformat().startswith(expected)

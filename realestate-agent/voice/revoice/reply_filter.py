@@ -3,7 +3,7 @@
 The agent opens a reply about one shortlisted listing with "[show:N]" (reapp.agent.listing_focus). The marker is
 stripped from the streamed reply before it is shown, spoken or stored, and listing N's card goes to the browser as a
 listing_focus event as soon as the marker is seen. A reply without a marker that names exactly one shown listing
-focuses that one when it ends. Nothing is focused while the reply's tools put the shortlist or the booking form on
+focuses that one when it ends. The text also passes revoice.reply_guard, which stops a false "it's booked" or price. Nothing is focused while the reply's tools put the shortlist or the booking form on
 screen, or while the form is shown.
 """
 
@@ -12,6 +12,7 @@ import re
 from reapp.agent.listing_focus import SCREEN_TOOLS, MarkerStripper, listings_named, may_focus, show_listing
 from reapp.agent.tools.end_call import end_call
 from reapp.agent.userdata import SessionUserdata
+from revoice.reply_guard import ReplyGuard
 from revoice.tools import RealEstateTools
 
 
@@ -39,6 +40,7 @@ class ListingFocusFilter:
         self._tools = tools
         self._first_call = tools.call_count   # this reply's tools are the ones called from now on
         self._stripper = MarkerStripper()
+        self._guard = ReplyGuard(userdata, tools, tools.facts)
         self._spoken: list[str] = []
         self._sent = False
 
@@ -52,13 +54,14 @@ class ListingFocusFilter:
             show_listing(self._userdata, self._stripper.numbers[0])
 
     def feed(self, chunk: str) -> str:
-        text = spoken_text(self._stripper.feed(chunk))
+        text = self._guard.feed(spoken_text(self._stripper.feed(chunk)))
         self._spoken.append(text)
         self._on_markers()
         return text
 
     def finish(self) -> str:
-        rest = spoken_text(self._stripper.flush())
+        ended = "end_call" in self._tools.called_since(self._first_call)
+        rest = self._guard.feed(spoken_text(self._stripper.flush())) + self._guard.finish(ended)
         self._spoken.append(rest)
         self._on_markers()
         if not self._stripper.numbers and self._may_focus():

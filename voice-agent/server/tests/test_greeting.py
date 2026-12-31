@@ -120,3 +120,19 @@ def test_tts_text_hook_failure_speaks_the_original(make, stream, events, backend
     s.handle({"type": "start_call", "greeting_mode": "text", "greeting_text": PERSONAL})
     wait_for(lambda: conv.greeting == PERSONAL)
     assert stream.text() == PERSONAL
+
+
+def test_say_line_speaks_without_touching_the_conversation(make, stream, events, conv, backend):
+    s = make()
+    conv.set_greeting(PERSONAL)
+    conv.add_exchange("old", "old reply")
+    assert s.say_line("শুনতে পাচ্ছেন?")
+    _done(events)
+    assert stream.text() == "শুনতে পাচ্ছেন?" and backend.calls == []
+    assert conv.greeting == PERSONAL and len(conv.turns) == 1
+
+
+def test_say_line_waits_for_no_turn(make):
+    s = make()
+    with s._turn_lock:
+        assert s.say_line("শুনতে পাচ্ছেন?") is False

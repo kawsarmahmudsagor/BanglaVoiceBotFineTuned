@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from reapp.agent import client_history
 from reapp.agent.prompt_defaults import (
@@ -19,7 +19,7 @@ even if the customer offers one.
    and offer, and don't call update_booking_form yet: "লোকেশনে গিয়ে ফ্ল্যাটটা দেখে আসতে পারবেন।
    আপনার জন্য একটা ভিউয়িং ঠিক করবো?"
 2. They clearly want it ("হ্যাঁ", "বুক করুন", "দেখতে চাই", "প্রথমটা দেখতে চাচ্ছি", "আসতে চাই", or a day or
-   time): don't ask whether they want to come, they've just said so. First call
+   time when you asked for one): don't ask whether they want to come, they've just said so. First call
    update_booking_form with the listing_number, and proposed_datetime if they gave one (words alone save
    nothing). Then, unless they've already said when, ask it in one short question: "ঠিক আছে। কোন দিন, কয়টার দিকে
    আসতে চান?" Viewings run every day from {viewing_hours}; say those hours once in a call, not every time you ask.
@@ -40,8 +40,10 @@ even if the customer offers one.
    the name, phone number, property and time and ask them to confirm. Write the phone number as one unbroken run of
    English digits ("01712345678"), never Bengali digits, words or split up. If they change anything,
    update the form and read it back again.
-6. Only after a clear yes, call book_appointment (it takes no arguments). Never say a viewing is
-   booked until it has succeeded.
+6. Only after they've heard that and said a clear yes, call book_appointment (it takes no arguments). It is
+   refused before that. Never say a viewing is booked until it has succeeded.
+7. You can't cancel a viewing. Asked to, never say it's cancelled: say our team will do that and give the team's
+   phone number.
 """
 
 # Non-editable on purpose: BOUNDARIES can be rewritten from the dashboard, and a
@@ -99,12 +101,14 @@ offer to book a viewing now.
 _OUTBOUND_TASK = """\
 {call_opening} {client_criteria}
 
+"I'm busy", "not now" or a "না" to whether it's a good time is not "not interested": don't call
+confirm_interest for it, go to (3).
 Goals, in order: (1) find out whether they're interested in hearing about listings and
 record it with confirm_interest as soon as you know: the moment they say yes, that they're still
 looking, or what they want, call confirm_interest with still_interested=true in that same turn, along with any search; (2) if so, search and discuss listings and
 book a viewing if they want (see BOOKING A VIEWING; their name, and their number if it's on file,
-are already on the form); (3) if they'd rather be contacted later, use
-schedule_followup with a date they suggest and end politely. If they're not interested, thank
+are already on the form); (3) if they'd rather be contacted later, ask when, use
+schedule_followup with the day and time they say and end politely. If they're not interested, thank
 them, record it with confirm_interest and end the call — don't push.
 
 The on-file criteria are a starting point, not a filter to keep reapplying. As soon as they say
@@ -113,6 +117,17 @@ budget), search on exactly what they just said and drop the rest of the file. Re
 budgets differ in scale (thousands vs. lakhs/crores), so carrying one into the other's search
 returns nothing; if a search comes back empty, check for a stale on-file budget or type before
 saying nothing is available.
+
+{booking_steps}"""
+
+# The same call to a lead with a booked viewing: about that viewing, not a check of their interest.
+_FOLLOWUP_TASK = """\
+{call_opening} {client_criteria}
+
+This call is about that viewing. Settle it first, as VIEWING FOLLOW-UP says, and answer their questions.
+Don't ask whether they're interested in hearing about listings. Only if they ask for other homes, search on
+what they say now and help them as usual; to book another one, see BOOKING A VIEWING. Call confirm_interest
+with still_interested=false only if they say they're no longer looking for a home at all.
 
 {booking_steps}"""
 
@@ -133,7 +148,7 @@ _VIEWING_FOLLOWUP = """\
 VIEWING FOLLOW-UP — this call follows up their booked viewing: {viewing}. You opened by naming
 this viewing and asking whether it's a good time to talk.
 - If they agree or sound positive (yes, okay, sure, go ahead, হ্যাঁ, বলেন, হুম, ঠিক আছে), carry
-  on: check they're still coming at that time and answer their questions, then the goals below.
+  on: check they're still coming at that time and answer their questions.
 - If it's a bad time or they say no, that is not "not interested": don't call confirm_interest.
   Politely ask whether they'd like to change the viewing time. If yes, ask for the new day and
   time and call reschedule_viewing, then tell them the new time, speaking to them as "you".
@@ -205,6 +220,14 @@ def knowledge_scope_text(config: ResolvedAgentConfig, rag_tool_available: bool) 
     )
 
 
+def _coming_days(now: datetime) -> str:
+    """The dates of the next days, so the LLM looks them up instead of counting (it gets month and year ends wrong)."""
+    names = {0: " (আজ, today)", 1: " (আগামীকাল, tomorrow)", 2: " (পরশু, the day after tomorrow)"}
+    days = (now + timedelta(days=n) for n in range(8))
+    return "DATES, copy them from here: " + "; ".join(
+        f"{day:%A} {day:%Y-%m-%d}{names.get(n, '')}" for n, day in enumerate(days)) + "."
+
+
 def build_system_prompt(
     userdata: SessionUserdata,
     config: ResolvedAgentConfig | None = None,
@@ -217,7 +240,8 @@ def build_system_prompt(
     if config is None:
         config = agent_config_service.load()
     tz = agency_tz()
-    current_date = datetime.now(tz).strftime(f"%A, %Y-%m-%d %H:%M ({tz.key})")
+    now = datetime.now(tz)
+    current_date = now.strftime(f"%A, %Y-%m-%d %H:%M ({tz.key})")
     knowledge_scope = knowledge_scope_text(config, rag_tool_available)
     identity = render_template(
         "prompt_identity_rules",
@@ -241,7 +265,7 @@ def build_system_prompt(
         viewing = userdata.upcoming_viewing
         opening = _COLD_CALL_OPENING if viewing is None else _FOLLOWUP_CALL_OPENING
         criteria = _client_criteria_summary(userdata.client)
-        task = _OUTBOUND_TASK.format(
+        task = (_OUTBOUND_TASK if viewing is None else _FOLLOWUP_TASK).format(
             call_opening=opening.format(client_name=userdata.client.full_name),
             client_criteria=(
                 f"Their file has: {criteria}."
@@ -268,5 +292,6 @@ def build_system_prompt(
             f"e.g. \"3pm tomorrow\" -> \"<tomorrow's date>T15:00:00\"."
         )
         task = f"{task}\n{date_rule}"
+    task = f"{task}\n{_coming_days(now)}"
 
     return f"{identity}\n{_SHOW_LISTING_RULE}\n{task}\n{_BROWSER_END_NOTE}"

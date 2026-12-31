@@ -76,6 +76,7 @@ class FakeCallSession(FakeSession):
         self.conversation = SimpleNamespace(system_prompt=SLOT_PROMPT)
         self.reply_filter_factory = None
         self.instructions: list[str] = []
+        self.lines: list[str] = []
         self.idle = True          # what wait_idle answers
         self.idle_waits: list = []   # per wait_idle call: the type of the last command before it
         self.audio = SimpleNamespace(output_format={"sample_rate": 32000, "channels": 1, "encoding": "pcm_s16le"})
@@ -107,6 +108,10 @@ class FakeCallSession(FakeSession):
 
     def warm_llm(self) -> None:
         self.warmed = (self.conversation.system_prompt, self.shop)
+
+    def say_line(self, text: str) -> bool:
+        self.lines.append(text)
+        return True
 
     def inject_instruction(self, text: str) -> None:
         self.instructions.append(text)

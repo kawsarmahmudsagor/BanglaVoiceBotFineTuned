@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from reapp.agent import client_history
 from reapp.agent.persona import build_system_prompt
-from reapp.agent.tools.book_appointment import book_appointment
+from consent import yes_and_book
 from reapp.agent.tools.booking_form import update_booking_form
 from reapp.agent.tools.search_apartments import search_apartments
 from reapp.agent.transcript import create_conversation
@@ -238,7 +238,7 @@ def test_booking_in_an_open_chat_is_remembered_by_the_next_call():
         phone=unused_test_phone(),
     )
     try:
-        output = book_appointment(ctx.userdata)
+        output = yes_and_book(ctx.userdata)
     finally:
         _created_clients.append(chat.client_id)
     assert f"Booked a viewing of {title} for Pytest History" in output

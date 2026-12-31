@@ -59,6 +59,10 @@ error the LLM can act on; it never ends the call.
 - The listing must be one shown in this conversation; its id and title come from the stored card, not from the LLM.
 - The time must be in the future and within the viewing hours (`VIEWING_START_HOUR` to `VIEWING_END_HOUR`).
 - `book_appointment` takes no arguments and books only a complete form that is up for review, from the stored values.
+- It is refused until the customer has heard the form's number and time read back and has then clearly said yes
+  (`reapp/agent/booking_consent.py`). An interrupted read-back, a changed detail or a question is no yes. The Confirm
+  button on the form is a yes of its own.
+- The same client, home and time are booked once; a listing no longer active is not booked.
 
 **Search** (`reapp/agent/tools/search_apartments.py`)
 - A location in Bangla script is refused, so the LLM retries in English instead of finding nothing.
@@ -72,6 +76,13 @@ error the LLM can act on; it never ends the call.
 - The `[show:N]` marker is removed and switches the card on screen.
 - Markdown marks and dashes are replaced, and stray Devanagari letters become Bengali ones.
 - Numbers are written out as Bangla words, and Latin words respelled, for the voice only: the transcript keeps them.
+- "It's booked" is not spoken when nothing was booked, nor a price that no lookup, the lead's file or the customer gave
+  (`reply_guard.py`): from there on the reply is replaced by a fixed line, and the log has a "reply guard" warning.
+
+**The call** (`voice/revoice/call.py`)
+- A caller who stays silent is asked once whether they are there, then the call ends, so no slot stays taken. With the
+  microphone off, only a long pause ends it.
+- A technical error reaches the browser as a plain Bangla sentence; the details stay in the logs.
 
 **Prompt templates.** Only the placeholders listed in `PLACEHOLDERS` are accepted; an invalid saved template falls back to
 the default, so it can't break a call.
@@ -126,6 +137,7 @@ def render() -> str:
         "## 5. Showing one listing\n\n" + _block(persona._SHOW_LISTING_RULE),
         "## 6. Call task\n\n### Inbound\n\n" + _block(persona._INBOUND_TASK)
         + "\n### Outbound\n\n" + _block(persona._OUTBOUND_TASK)
+        + "\n### Viewing follow-up\n\n" + _block(persona._FOLLOWUP_TASK)
         + "\n`{call_opening}` for a cold call, then for a viewing follow-up:\n\n"
         + _block(persona._COLD_CALL_OPENING + "\n\n" + persona._FOLLOWUP_CALL_OPENING)
         + "\nPut before the task on a viewing follow-up:\n\n" + _block(persona._VIEWING_FOLLOWUP)

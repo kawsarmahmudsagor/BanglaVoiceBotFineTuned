@@ -5,6 +5,7 @@ import threading
 
 from reapp.agent.tools.registry import ToolSpec, run_tool
 from reapp.agent.userdata import SessionUserdata
+from revoice.reply_guard import Facts
 from voicebot.tools_api import ToolExecutor
 
 UNKNOWN_TOOL_ERROR = "এই নামে কোনো টুল নেই; তালিকার একটি টুল ব্যবহার করুন।"
@@ -30,6 +31,7 @@ class RealEstateTools(ToolExecutor):
         self._specs = {spec.name: spec for spec in specs}
         self._recorder = recorder
         self.booking_lock = booking_lock if booking_lock is not None else threading.Lock()
+        self.facts = Facts(userdata)   # the amounts a reply may name (revoice.reply_guard)
         self._called: list[str] = []   # every tool name called this call, in order
 
     def schemas(self) -> list[dict]:
@@ -61,6 +63,8 @@ class RealEstateTools(ToolExecutor):
                 result = run_tool(spec, self._userdata, args)
         else:
             result = run_tool(spec, self._userdata, args)
+        if "result" in result:
+            self.facts.add([args, result["result"]])   # args: a budget the customer said in words
         self._recorder.add("tool", tool_text(result), tool_name=name, tool_args=args)
         return result
 

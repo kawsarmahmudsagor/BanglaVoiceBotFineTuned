@@ -268,3 +268,14 @@ def test_no_english_note_inside_a_line_to_say():
         for line in re.findall(r'"([ঀ-৿][^"]*)"', prompt):   # an opening quote, then Bangla
             english = re.sub(r"Horizon Realty|\[show:\d\]", "", line)
             assert not re.search(r"[A-Za-z]{3,}", english), (name, line)
+
+
+def test_the_prompt_spells_out_the_coming_dates():
+    from datetime import datetime
+
+    from reapp.agent.persona import _coming_days
+    line = _coming_days(datetime(2026, 12, 31, 15, 0))
+    assert "Thursday 2026-12-31 (আজ, today); Friday 2027-01-01 (আগামীকাল, tomorrow); Saturday 2027-01-02 (পরশু" in line
+    assert line.count(";") == 7
+    for name, prompt in _prompts().items():
+        assert "DATES, copy them from here" in prompt, name

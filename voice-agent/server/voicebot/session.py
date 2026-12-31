@@ -668,9 +668,24 @@ class VoiceSession:
                 self._turn_lock.release()
         self._spawn(run, "greeting")
 
-    def _run_greeting_text(self, text: str) -> None:
+    def say_line(self, text: str) -> bool:
+        """Speaks a line of the service's own between two turns ("are you there?"), without the LLM. The conversation
+        goes on; the line is not kept in its history. False when a turn is running."""
+        if not self._turn_lock.acquire(blocking=False):
+            return False
+        self.timer.reset()
+
+        def run() -> None:
+            try:
+                self._run_greeting_text(text, keep=False)
+            finally:
+                self._turn_lock.release()
+        self._spawn(run, "line")
+        return True
+
+    def _run_greeting_text(self, text: str, keep: bool = True) -> None:
         """Speaks the greeting text through the TTS as a turn of its own, the way a reply is spoken: segments as it is
-        synthesized, Stop and barge-in cut it, and the history keeps what was heard."""
+        synthesized, Stop and barge-in cut it, and the history keeps what was heard (keep)."""
         stop_event = threading.Event()
         browser = self.audio.output_format is not None
         with self._state_lock:
@@ -728,7 +743,7 @@ class VoiceSession:
             self._wait_for_browser_playback(seconds, stop_event)
             interrupted = stop_event.is_set()
             heard = self._await_cut() if interrupted and browser else None
-            self._finish_greeting(gen, text, interrupted, heard)
+            self._finish_greeting(gen, text, interrupted, heard, keep)
         except Exception as e:
             log.exception("greeting turn %d failed", turn_id)
             self._error("tts_error", str(e))
@@ -816,12 +831,12 @@ class VoiceSession:
                 self.audio.mute_input(False)
             self._set_status("listening" if self._listening else "idle")
 
-    def _finish_greeting(self, gen: int, text: str, interrupted: bool, heard: str | None) -> None:
+    def _finish_greeting(self, gen: int, text: str, interrupted: bool, heard: str | None, keep: bool = True) -> None:
         """The greeting's history entry (what was heard) and assistant_done, unless a clear came since it started."""
         stored = text if heard is None else heard
         with self._state_lock:
             current = self._clear_gen == gen
-            if current and stored:
+            if current and stored and keep:
                 self.conversation.set_greeting(stored)
         if current:
             self._emit({"type": "assistant_done", "text": text, "interrupted": interrupted, "heard": heard})

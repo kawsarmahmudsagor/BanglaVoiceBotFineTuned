@@ -49,6 +49,42 @@ def create(
     return booking
 
 
+def create_once(
+    db: Session,
+    *,
+    client_id: uuid.UUID,
+    property_id: uuid.UUID | None,
+    channel: BookingChannel,
+    proposed_datetime: datetime,
+    call_schedule_id: uuid.UUID | None = None,
+) -> tuple[Booking, bool]:
+    """Books a viewing unless this client already has the same home at the same time
+    (cancelled ones don't count). Returns the booking and whether it is new. The
+    client's row is locked meanwhile, so two calls can't both find nothing."""
+    db.execute(select(Client.id).where(Client.id == client_id).with_for_update())
+    existing = db.scalars(
+        select(Booking)
+        .where(
+            Booking.client_id == client_id,
+            Booking.property_id.is_not_distinct_from(property_id),
+            Booking.proposed_datetime == proposed_datetime,
+            Booking.status != BookingStatus.cancelled,
+        )
+        .limit(1)
+    ).first()
+    if existing is not None:
+        db.commit()  # lets go of the lock
+        return existing, False
+    return create(
+        db,
+        client_id=client_id,
+        property_id=property_id,
+        channel=channel,
+        proposed_datetime=proposed_datetime,
+        call_schedule_id=call_schedule_id,
+    ), True
+
+
 def count_created_since(db: Session, since: datetime) -> int:
     stmt = select(func.count()).select_from(Booking).where(Booking.created_at >= since)
     return db.scalar(stmt) or 0

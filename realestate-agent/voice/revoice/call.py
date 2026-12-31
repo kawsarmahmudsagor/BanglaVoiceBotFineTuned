@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from reapp.agent import client_history
+from reapp.agent import booking_consent, client_history
 from reapp.agent.booking import (BOOKING_FAILED, FormOutcome, confirm_form, edit_form, extract_customer_name,
                                  submit_form, submitted_instruction)
 from reapp.agent.persona import build_system_prompt
@@ -46,6 +46,18 @@ BAD_CALL_TEXT = "এই কলটি শুরু করা যায়নি�
 START_FAILED_TEXT = "একটু সমস্যা হয়েছে, কলটি শুরু করা যায়নি। একটু পরে আবার চেষ্টা করুন।"
 BAD_COMMAND_TEXT = "এই কমান্ডটি চেনা যায়নি।"
 REPLY_IN_PROGRESS_TEXT = "এজেন্ট এখনও উত্তর দিচ্ছেন, একটু পরে আবার লিখুন।"
+# What the browser shows for a session error; the technical text stays in the logs.
+ERROR_TEXTS = {
+    "llm_error": "উত্তর দিতে একটু সমস্যা হয়েছে। অনুগ্রহ করে আরেকবার বলুন।",
+    "stt_error": "আপনার কথা শুনতে একটু সমস্যা হচ্ছে। মাইক বন্ধ করে আবার চালু করুন, অথবা লিখে পাঠান।",
+    "tts_error": "কথা শোনাতে একটু সমস্যা হচ্ছে। উত্তরটি স্ক্রিনে দেখুন।",
+}
+ERROR_TEXT = "একটু সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
+# A caller who says nothing holds a call slot: asked once whether they are there, then the call ends. One who types
+# (microphone off) may be reading the listings, so only a long pause ends that call.
+NO_ANSWER_ASK_S, NO_ANSWER_END_S, TYPING_IDLE_S = 25.0, 20.0, 300.0
+ARE_YOU_THERE_TEXT = "হ্যালো, আমার কথা শুনতে পাচ্ছেন?"
+NO_ANSWER_TEXT = "কোনো উত্তর পাচ্ছি না, তাই এখন রাখছি। প্রয়োজনে আবার যোগাযোগ করবেন, ধন্যবাদ।"
 CLOSE_NORMAL = 1000
 CLOSE_BAD_CALL = 4400
 # After the agent's end_call: wait this long for its goodbye's assistant_done before closing the socket.
@@ -129,7 +141,8 @@ class CallController:
                  metrics: MetricsDispatcher | None = None, end_call_wait_s: float = END_CALL_WAIT_S,
                  phone_reader: PhoneReader | None = None, call_log: CallLog | None = None,
                  conversations_dir: Path | None = None, save_audio: bool = True,
-                 assistant: Assistant | None = None) -> None:
+                 assistant: Assistant | None = None,
+                 silence_s: tuple[float, float, float] = (NO_ANSWER_ASK_S, NO_ANSWER_END_S, TYPING_IDLE_S)) -> None:
         self.slot = slot
         self.ticket = ticket
         self._emit = emit
@@ -161,6 +174,12 @@ class CallController:
         self._greeting_pending = False
         self._end_call_seen = False
         self._reply_done = threading.Event()
+        self._silence_s = silence_s
+        self._mic_on = False
+        self._active_at = time.monotonic()   # when the caller last did something, or the agent last finished speaking
+        self._asked_there = False            # ARE_YOU_THERE_TEXT was said, and nothing came since
+        self._ended = threading.Event()
+        self._tools: RealEstateTools | None = None
         self._status: str | None = None   # the session's last status event (thinking, speaking, listening, idle)
         # The text the browser was sent for the running turn (its assistant_segments), for playback_cut: a visitor
         # can only say they heard a prefix of it.
@@ -209,6 +228,8 @@ class CallController:
             if not late:
                 self._install(userdata, transcript, specs, prompt, greeting)
                 self._state = "live"
+        if not late:
+            threading.Thread(target=self._watch_silence, name="silence", daemon=True).start()
         if late:
             log.info("call ended before its start finished; finalizing without the slot")
             self._finalize(userdata, transcript, None, self._end_reason)
@@ -219,7 +240,7 @@ class CallController:
         persister = TurnPersister(transcript)
         self._transcript, self._persister = transcript, persister
         self._log.start(userdata.channel.value, transcript.conversation_id, self._log_settings(specs))
-        tools = RealEstateTools(userdata, specs, persister, booking_lock=self._booking_lock)
+        tools = self._tools = RealEstateTools(userdata, specs, persister, booking_lock=self._booking_lock)
         session = self.slot.session
         self._previous_tools = getattr(session, "shop", None)
         self._previous_prompt = session.conversation.system_prompt
@@ -328,6 +349,9 @@ class CallController:
         if kind == "error" and event.get("code") == "busy":
             # The session's "a reply is already in progress": not the no-free-slot busy the browser ends a call on.
             event = {"type": "error", "code": "reply_in_progress", "message": REPLY_IN_PROGRESS_TEXT}
+        elif kind == "error":
+            log.warning("session error %s: %s", event.get("code"), event.get("message"))
+            event = {**event, "message": ERROR_TEXTS.get(event.get("code"), ERROR_TEXT)}
         self._emit(event)
         if kind == "assistant_start":
             with self._event_lock:
@@ -343,13 +367,24 @@ class CallController:
             if greeting and self._persister is not None:
                 heard = event.get("heard")
                 self._persister.add("assistant", heard if heard is not None else event.get("text"))
-            self._asked_phone = bool(_ASKS_PHONE.search(event.get("text") or ""))
-            self._set_endpoint()
+            if event.get("text") != ARE_YOU_THERE_TEXT:
+                self._asked_phone = bool(_ASKS_PHONE.search(event.get("text") or ""))
+                self._set_endpoint()
+            # An interrupted reply counts only as far as the browser says it was heard.
+            heard = event.get("heard") or "" if event.get("interrupted") else event.get("text")
+            booking_consent.note_reply(self.userdata, heard)
+            self._active_at = time.monotonic()
             self._reply_done.set()
         elif kind == "user_transcript" and not event.get("ignored"):
+            self._caller_active()
             self._remember_name(event.get("text"))
+            booking_consent.note_customer(self.userdata, event.get("text") or "")
+            if self._tools is not None:
+                self._tools.facts.add(event.get("text") or "")
             with self._event_lock:
                 self._greeting_pending = False   # a greeting that never finished: replies come from turn records
+        elif kind == "user_partial":
+            self._caller_active()
         elif kind == "status":
             self._status = event.get("state")
         elif kind == "end_call":
@@ -366,6 +401,51 @@ class CallController:
             if self._state == "ended":
                 return
         self._emit(CloseCall(code, reason))
+
+    # ---------- a silent caller ----------
+
+    def _caller_active(self) -> None:
+        self._active_at, self._asked_there = time.monotonic(), False
+
+    def _watch_silence(self) -> None:
+        """Until the call ends: asks a silent caller once whether they are there, then hangs up."""
+        while not self._ended.wait(min(1.0, min(self._silence_s) / 4)):
+            try:
+                if self._check_silence():
+                    return
+            except Exception:
+                log.exception("the silence check failed")
+
+    def _check_silence(self) -> bool:
+        """True once it hung up."""
+        session = self.slot.session
+        if self._end_call_seen or self._status in ("thinking", "speaking") or getattr(session, "_recording", False):
+            self._active_at = time.monotonic()
+            return False
+        ask_s, end_s, typing_s = self._silence_s
+        quiet = time.monotonic() - self._active_at
+        if not self._mic_on:
+            done = quiet >= typing_s
+        elif self._asked_there:
+            done = quiet >= end_s
+        else:
+            done = False
+            if quiet >= ask_s:
+                with self._lock:
+                    if self._state != "live":
+                        return True
+                    with self._event_lock:
+                        self._greeting_pending = True   # the line's assistant_done goes into the transcript
+                    said = session.say_line(ARE_YOU_THERE_TEXT)
+                if said:
+                    self._asked_there, self._active_at = True, time.monotonic()
+                else:
+                    with self._event_lock:
+                        self._greeting_pending = False   # a turn began meanwhile
+        if done:
+            log.info("call ended: the caller was silent for %.0f s", quiet)
+            self.hang_up(NO_ANSWER_TEXT, "no_answer")
+        return done
 
     # ---------- service-side hang-up ----------
 
@@ -405,6 +485,10 @@ class CallController:
         kind = cmd.get("type")
         if kind == "ping":
             return
+        if kind in ("start_listening", "stop_listening"):
+            self._mic_on = kind == "start_listening"
+        if kind not in ("playback_started", "playback_cut"):
+            self._caller_active()
         if kind == "send_text":
             self._send_text(cmd)
             return
@@ -511,6 +595,7 @@ class CallController:
             self._end_reason = reason
             if installed:
                 self._uninstall()
+        self._ended.set()
         self._reply_done.set()   # an end_call waiter stops waiting
         if installed:
             self._log.end(reason)

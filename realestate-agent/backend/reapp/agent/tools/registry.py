@@ -112,7 +112,7 @@ _SEARCH_APARTMENTS = _schema(
         },
         "property_type": {
             "type": "string",
-            "description": "One of apartment (a flat), studio, duplex, commercial (shop/office space) or plot (land), if stated. বাসা, বাড়ি, বাড়ি ভাড়া, পুরো বাড়ি, ঘর, basa, bari, basha, \"house\" or \"a home\" all mean a flat: leave it out. We have no separate houses. villa means duplex. Studios, duplexes, commercial space and plots are only returned when asked for.",
+            "description": "One of apartment (a flat), studio, duplex, commercial (shop/office space) or plot (land), if stated. বাসা, বাড়ি, বাড়ি ভাড়া, ঘর, basa, bari, basha, \"house\" or \"a home\" all mean a flat: leave it out. We have no separate houses: if they insist on a whole one (পুরো বাড়ি, আলাদা বাড়ি), say so in a few words and offer flats. villa means duplex. Studios, duplexes, commercial space and plots are only returned when asked for.",
         },
         "listing_type": {
             "type": "string",
@@ -149,9 +149,9 @@ _SEARCH_APARTMENTS = _schema(
 _SEARCH_OFFERS = _schema(
     "search_offers",
     """Find the current offers on sale listings: price discounts and payment or fee perks
-    (installment plans, reduced booking money, fee waivers, free parking). Call it whenever the
-    customer asks about offers, discounts or deals. Offers apply
-    to listings for sale only, never to rentals.""",
+    (installment plans, reduced booking money, fee waivers, free parking). Call it when the
+    customer asks about offers, discounts or deals on homes for sale. Rentals never have
+    any: asked about those, don't call it, say so.""",
     {
         "listing_number": {
             "type": "integer",
@@ -198,7 +198,8 @@ _BOOK_APPOINTMENT = _schema(
     """Book the viewing on the booking form, as it was last read back to the
     customer. Call it only after update_booking_form said the form is complete,
     you read the name, phone number, property and time back to the customer, and
-    they clearly said yes. It takes no arguments: to change a detail, call
+    they clearly said yes to it in a later message: it is refused in the reply that reads
+    them back. It takes no arguments: to change a detail, call
     update_booking_form instead.""",
     {},
 )
@@ -243,8 +244,8 @@ _CONFIRM_INTEREST = _schema(
 
 _SCHEDULE_FOLLOWUP = _schema(
     "schedule_followup",
-    """(Outbound cold-call only) If the client would rather be contacted again
-    later instead of right now, schedule a new future cold-call and end the
+    """(Outbound calls only) If the client would rather be contacted again
+    later instead of right now, schedule a new call and end the
     current call politely. Only with a day and time the client said: if they gave
     none, ask when suits them instead of calling this, and don't say goodbye yet.""",
     {

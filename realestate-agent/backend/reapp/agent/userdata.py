@@ -99,6 +99,12 @@ class SessionUserdata:
     # The viewing being booked (reapp.agent.booking); None until the first
     # update_booking_form call.
     pending_booking: PendingBooking | None = None
+    # reapp.agent.booking_consent: the form's details as last read back to the customer
+    # (booking_consent.snapshot), and the last thing the customer said since then.
+    read_back: tuple | None = None
+    last_said: str | None = None
+    # A viewing was booked in this conversation.
+    booked: bool = False
     # The browser's anonymous visitor id, stored on the conversation row so the
     # chat widget can list this browser's earlier conversations. None for cold calls.
     visitor_id: UUID | None = None

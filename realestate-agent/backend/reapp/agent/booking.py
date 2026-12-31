@@ -5,7 +5,8 @@ update_booking_form (tools/booking_form.py); in the browser the customer can
 also type their name and phone into the form card, which reaches the agent
 through `submit_form`. Once the form is complete it moves to `review`: the
 agent reads it back, and the booking is made only on a yes -- the customer's
-Confirm click or the LLM's no-argument book_appointment. Both end in
+Confirm click or the LLM's no-argument book_appointment, which is refused until
+the customer has heard the read-back and agreed (booking_consent). Both end in
 `confirm_booking`, which books from the stored values, so the LLM never
 re-types a phone number.
 
@@ -21,14 +22,14 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from reapp.agent import client_history
+from reapp.agent import booking_consent, client_history
 from reapp.agent.tools._datetime import check_viewing_hours, parse_future_local
 from reapp.agent.tools.errors import ToolFailure
 from reapp.agent.userdata import BookingState, PendingBooking, SessionUserdata
 from reapp.config import get_settings
 from reapp.db.session import SessionLocal
 from reapp.models.booking import BookingChannel
-from reapp.repositories import booking_repo, client_repo, conversation_repo
+from reapp.repositories import booking_repo, client_repo, conversation_repo, property_repo
 from reapp.services import mock_email_service
 from reapp.services.phone_numbers import bd_mobile_local, normalize_bd_mobile
 
@@ -76,6 +77,10 @@ def extract_customer_name(text: str) -> str | None:
 
 class BookingNotReady(ToolFailure):
     """confirm_booking was called when the form isn't awaiting a yes."""
+
+
+class ListingGone(ToolFailure):
+    """The listing on the form was taken off the market since it was shown."""
 
 
 def _new_form(userdata: SessionUserdata) -> PendingBooking:
@@ -320,6 +325,11 @@ def _book(userdata: SessionUserdata, pending: PendingBooking, when: datetime) ->
     settings = get_settings()
     db = SessionLocal()
     try:
+        if pending.property_id is not None and property_repo.get_active(db, pending.property_id) is None:
+            raise ListingGone(
+                "এই ফ্ল্যাটটি আর পাওয়া যাচ্ছে না, তাই বুক করা হয়নি। গ্রাহককে এক বাক্যে জানান, দুঃখ প্রকাশ করুন এবং "
+                "একই রকম অন্য ফ্ল্যাট খুঁজে দেওয়ার প্রস্তাব দিন।"
+            )
         client = None
         if userdata.client is not None:
             # A cold call: the booking belongs to the lead being called.
@@ -335,7 +345,7 @@ def _book(userdata: SessionUserdata, pending: PendingBooking, when: datetime) ->
             # client that starts while this chat is still open already sees it.
             conversation_repo.link_client(db, userdata.conversation_id, client.id)
 
-        booking = booking_repo.create(
+        booking, created = booking_repo.create_once(
             db,
             client_id=client.id,
             property_id=pending.property_id,
@@ -347,6 +357,9 @@ def _book(userdata: SessionUserdata, pending: PendingBooking, when: datetime) ->
             proposed_datetime=when,
             call_schedule_id=userdata.call_schedule_id,
         )
+        if not created:
+            logger.info("the viewing was booked already: booking %s", booking.id)
+            return client.id
         try:
             mock_email_service.send_invite(
                 db,
@@ -381,7 +394,12 @@ def confirm_booking(userdata: SessionUserdata) -> str:
             pending.proposed_datetime = None
             pending.state = BookingState.collecting
             raise
-        client_id = _book(userdata, pending, when)
+        try:
+            client_id = _book(userdata, pending, when)
+        except ListingGone:
+            pending.property_id = pending.property_title = None
+            pending.state = BookingState.collecting
+            raise
     except BaseException as exc:
         if pending.state == BookingState.booking:
             pending.state = BookingState.review
@@ -405,6 +423,7 @@ def confirm_booking(userdata: SessionUserdata) -> str:
         "they've just confirmed it."
     )
     pending.state = BookingState.booked
+    userdata.booked = True
     pending.summary = summary
     pending.revision += 1
 
@@ -415,6 +434,24 @@ def confirm_booking(userdata: SessionUserdata) -> str:
             logger.exception("could not save the last search of client %s", client_id)
     push_state(userdata, pending)
     return summary
+
+
+def book_by_voice(userdata: SessionUserdata) -> str:
+    """The LLM's book_appointment: confirm_booking, but only after the customer heard the form's details and said yes."""
+    pending = userdata.pending_booking
+    if pending is not None and pending.state == BookingState.review:
+        if not booking_consent.was_read_back(userdata):
+            raise BookingNotReady(
+                "এখনো বুক করা হয়নি: ফর্মের তথ্যগুলো গ্রাহককে ঠিকঠাক পড়ে শোনানো হয়নি, তাই তিনি রাজি হননি। বুক হয়েছে বলবেন না। "
+                "ফর্মের দিনটা গ্রাহকের বলা দিনের সঙ্গে না মিললে আগে update_booking_form দিয়ে ঠিক করুন। তারপর এখনই পড়ে শোনান "
+                "আর তাঁর উত্তরের জন্য অপেক্ষা করুন। " + read_back_instruction(pending)
+            )
+        if not booking_consent.agreed(userdata):
+            raise BookingNotReady(
+                "এখনো বুক করা হয়নি: গ্রাহক স্পষ্টভাবে হ্যাঁ বলেননি। বুক হয়েছে বলবেন না। তিনি কিছু জানতে চাইলে বা বদলাতে "
+                "চাইলে আগে সেটা করুন, তারপর ছোট করে জিজ্ঞেস করুন: \"তাহলে ভিউয়িংটা বুক করে দেবো?\""
+            )
+    return confirm_booking(userdata)
 
 
 def submit_form(userdata: SessionUserdata, values: dict) -> tuple[bool, dict[str, str]]:

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from reapp.agent.tools.errors import ToolFailure
+from consent import yes_and_book
 from reserved_phone import delete_clients, unused_test_phone
 from sqlalchemy import text
 
@@ -57,7 +58,7 @@ def _fill(ctx, **fields) -> str:
 
 def _book(ctx) -> str:
     try:
-        return book_appointment(ctx.userdata)
+        return yes_and_book(ctx.userdata)
     finally:
         _created.append(ctx.userdata.client_id)
 
@@ -136,7 +137,7 @@ def test_books_from_the_form():
 
     # Booked once: a second yes doesn't book again.
     with pytest.raises(BookingNotReady, match="ইতিমধ্যে বুক করা হয়েছে"):
-        book_appointment(ctx.userdata)
+        yes_and_book(ctx.userdata)
     assert len(_bookings(ctx.userdata.client_id)) == 1
 
 
@@ -234,7 +235,7 @@ def test_a_time_that_passed_while_waiting_is_asked_for_again():
     pending = ctx.userdata.pending_booking
     pending.proposed_datetime = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
     with pytest.raises(ToolFailure, match="অতীতের"):
-        book_appointment(ctx.userdata)
+        yes_and_book(ctx.userdata)
     assert pending.state == BookingState.collecting
     assert pending.proposed_datetime is None
     assert ctx.userdata.client_id is None
@@ -283,3 +284,36 @@ def test_books_with_bengali_name_and_unicode_characters():
     assert invite.recipient_type == "ceo"
     assert bengali_name in invite.body
 
+
+def test_the_same_viewing_is_booked_once_across_calls():
+    prop, phone, when = _first_property(), unused_test_phone(), _future()
+    for _ in range(2):
+        ctx = _ctx()
+        ctx.userdata.shown_listings[1] = prop
+        _fill(ctx, listing_number=1, proposed_datetime=when, full_name="Pytest User", phone=phone)
+        assert _book(ctx).startswith("Booked a viewing")   # the customer hears the same either way
+    (booking,) = _bookings(ctx.userdata.client_id)
+    assert len(_invites(booking.id)) == 1
+
+    db = SessionLocal()
+    try:
+        db.execute(text("update bookings set status = 'cancelled' where id = :b"), {"b": booking.id})
+        db.commit()
+    finally:
+        db.close()
+    ctx = _ctx()
+    ctx.userdata.shown_listings[1] = prop
+    _fill(ctx, listing_number=1, proposed_datetime=when, full_name="Pytest User", phone=phone)
+    _book(ctx)
+    assert len(_bookings(ctx.userdata.client_id)) == 2   # a cancelled one can be booked again
+
+
+def test_a_listing_taken_off_the_market_is_not_booked():
+    ctx = _ctx()
+    ctx.userdata.shown_listings[1] = {"id": "00000000-0000-0000-0000-000000000001", "title": "Gone"}
+    _fill(ctx, listing_number=1, proposed_datetime=_future(), full_name="Pytest User", phone=unused_test_phone())
+    with pytest.raises(ToolFailure, match="পাওয়া যাচ্ছে না"):
+        yes_and_book(ctx.userdata)
+    pending = ctx.userdata.pending_booking
+    assert pending.state == BookingState.collecting and pending.property_id is None
+    assert ctx.userdata.client_id is None

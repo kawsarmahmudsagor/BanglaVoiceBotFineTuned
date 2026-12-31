@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from reapp.agent import booking
 from reapp.agent.booking import BookingNotReady
-from reapp.agent.tools.book_appointment import book_appointment
+from consent import yes_and_book
 from reapp.agent.tools.booking_form import update_booking_form
 from reapp.agent.tools.errors import ToolFailure
 from reapp.agent.userdata import BookingState, Channel, SessionUserdata
@@ -214,7 +214,7 @@ def test_submit_without_a_time_keeps_collecting():
 def test_submit_after_booking_is_refused():
     t = _setup()
     _open_form(t, proposed_datetime=_future(), full_name="Pytest Form", phone=unused_test_phone())
-    book_appointment(t.userdata)
+    yes_and_book(t.userdata)
     _created.append(t.userdata.client_id)
     ok, errors = _submit(t, {"full_name": "Other", "phone": "01711234567"})
     assert (ok, errors) == (False, {"form": booking.ALREADY_BOOKED})
@@ -237,14 +237,14 @@ def test_a_spoken_yes_is_refused_until_the_form_is_in_review():
     _open_form(t, proposed_datetime=_future(), full_name="Pytest Form", phone=unused_test_phone())
     t.userdata.pending_booking.state = BookingState.collecting  # the customer is editing
     with pytest.raises(BookingNotReady):
-        book_appointment(t.userdata)
+        yes_and_book(t.userdata)
     assert t.userdata.client_id is None
 
 
 def test_booking_emits_the_booked_form():
     t = _setup()
     _open_form(t, proposed_datetime=_future(), full_name="Pytest Form", phone=unused_test_phone())
-    summary = book_appointment(t.userdata)
+    summary = yes_and_book(t.userdata)
     _created.append(t.userdata.client_id)
 
     assert summary.startswith("Booked a viewing")
@@ -252,7 +252,7 @@ def test_booking_emits_the_booked_form():
     assert _bookings(t.userdata.client_id) == 1
     assert _forms(t)[-1]["state"] == "booked"
     with pytest.raises(BookingNotReady, match="ইতিমধ্যে বুক"):
-        book_appointment(t.userdata)
+        yes_and_book(t.userdata)
     assert _bookings(t.userdata.client_id) == 1
 
 
@@ -265,7 +265,7 @@ def test_a_booking_that_fails_goes_back_to_review_and_shows_the_error(monkeypatc
 
     monkeypatch.setattr(booking, "_book", broken)
     with pytest.raises(RuntimeError):
-        book_appointment(t.userdata)
+        yes_and_book(t.userdata)
     assert t.userdata.pending_booking.state == BookingState.review
     assert list(_forms(t)[-1]["errors"]) == ["form"]
 
@@ -274,7 +274,7 @@ def test_a_new_form_after_booking_keeps_name_and_phone():
     t = _setup()
     phone = unused_test_phone()
     _open_form(t, proposed_datetime=_future(), full_name="Pytest Form", phone=phone)
-    book_appointment(t.userdata)
+    yes_and_book(t.userdata)
     _created.append(t.userdata.client_id)
     first = t.userdata.pending_booking
     update_booking_form(t.userdata, listing_number=1)
