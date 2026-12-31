@@ -56,8 +56,11 @@ def restore_model(base_model: str):
     from huggingface_hub import snapshot_download
     from huggingface_hub.errors import HfHubHTTPError, RepositoryNotFoundError
 
+    from app.core.backend_kit.hub_cache import cached_snapshot
+
     try:
-        local = Path(snapshot_download(base_model, allow_patterns=["*.nemo"]))  # default cache: $HF_HOME/hub
+        local = cached_snapshot(base_model, ["*.nemo"]) or Path(
+            snapshot_download(base_model, allow_patterns=["*.nemo"]))  # default cache: $HF_HOME/hub
     except (RepositoryNotFoundError, HfHubHTTPError, ValueError) as e:  # not an HF repo: NGC / from_pretrained
         print(f"nemo: no .nemo download for {base_model} ({type(e).__name__}); trying from_pretrained", file=sys.stderr)
         local = None

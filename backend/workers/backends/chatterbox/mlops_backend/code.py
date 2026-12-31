@@ -29,7 +29,10 @@ def base_dir() -> Path:
     """The base model snapshot (model files only) at the pinned revision."""
     from huggingface_hub import snapshot_download
 
-    return Path(snapshot_download(BASE_REPO, revision=BASE_REVISION, allow_patterns=list(WEIGHTS)))
+    from app.core.backend_kit.hub_cache import cached_snapshot
+
+    return cached_snapshot(BASE_REPO, list(WEIGHTS), BASE_REVISION) or Path(
+        snapshot_download(BASE_REPO, revision=BASE_REVISION, allow_patterns=list(WEIGHTS)))
 
 
 def import_kit() -> types.SimpleNamespace:

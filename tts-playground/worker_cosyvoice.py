@@ -31,7 +31,7 @@ class CosyVoiceHandler:
 
     def load(self, ckpt: str, device: str) -> dict:
         import torch
-        from mlops_backend.compat import ensure_deepspeed_stub, preload_cuda_libs
+        from mlops_backend.compat import ensure_deepspeed_stub, preload_cuda_libs, skip_wetext
 
         # free the previous model before building the new one (same-family reload)
         self._model, self._spk = None, {}
@@ -39,6 +39,7 @@ class CosyVoiceHandler:
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
         ensure_deepspeed_stub()
+        skip_wetext()
         preload_cuda_libs()   # else onnxruntime reads the reference clip on the CPU
         from cosyvoice.cli.cosyvoice import CosyVoice3
 

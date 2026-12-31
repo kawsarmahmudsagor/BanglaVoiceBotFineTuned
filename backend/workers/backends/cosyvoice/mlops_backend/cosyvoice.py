@@ -15,13 +15,19 @@ from .prepare.cosyvoice import build_cosyvoice, check_cosyvoice_refs, cosyvoice_
 # Files of the hub repo the backend uses (skips llm.rl.pt, the batch tokenizer and the fp32 estimator onnx).
 MODEL_PATTERNS = ["llm.pt", "flow.pt", "hift.pt", "speech_tokenizer_v3.onnx", "campplus.onnx", "cosyvoice3.yaml",
                   "CosyVoice-BlankEN/*"]
+# What a downloaded copy must hold to be used as it is.
+MODEL_FILES = MODEL_PATTERNS[:-1] + [f"CosyVoice-BlankEN/{f}" for f in (
+    "config.json", "generation_config.json", "merges.txt", "model.safetensors", "tokenizer_config.json", "vocab.json")]
 
 
 def download_model(repo: str) -> Path:
-    """The model snapshot directory in the default hub cache ($HF_HOME/hub); its basename is the revision."""
+    """The model snapshot directory: a complete copy already on this machine, else downloaded into the default hub cache
+    ($HF_HOME/hub). Its basename is the revision."""
     from huggingface_hub import snapshot_download
 
-    return Path(snapshot_download(repo, allow_patterns=MODEL_PATTERNS))
+    from app.core.backend_kit.hub_cache import cached_snapshot
+
+    return cached_snapshot(repo, MODEL_FILES) or Path(snapshot_download(repo, allow_patterns=MODEL_PATTERNS))
 
 
 def prepare_cosyvoice(rd: RunDir, cfg: RunConfig, rep, download=None) -> int:

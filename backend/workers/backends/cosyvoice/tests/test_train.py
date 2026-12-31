@@ -611,15 +611,44 @@ def test_download_model_uses_the_default_hf_cache(monkeypatch, tmp_path):
     import sys
     import types
 
-    from mlops_backend.cosyvoice import download_model
+    from mlops_backend.cosyvoice import MODEL_FILES, download_model
 
     seen = {}
     hub = types.ModuleType("huggingface_hub")
-    hub.snapshot_download = lambda repo, **kw: (seen.update(kw), str(tmp_path))[1]
+
+    def snapshot_download(repo, local_files_only=False, **kw):
+        if local_files_only:
+            if not cached:
+                raise FileNotFoundError(repo)
+            return str(tmp_path)
+        seen.update(kw, downloaded=True)
+        return str(tmp_path)
+
+    cached = False
+    hub.snapshot_download = snapshot_download
     monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
     monkeypatch.setenv("HF_HOME", str(tmp_path / "hf"))
     assert download_model("a/b") == tmp_path
-    assert seen.get("cache_dir") is None
+    assert seen.pop("downloaded") and seen.get("cache_dir") is None
+    # a half-downloaded copy is completed; a complete one is used without a download
+    cached = True
+    (tmp_path / "llm.pt").write_text("x")
+    assert download_model("a/b") == tmp_path and seen.pop("downloaded")
+    (tmp_path / "CosyVoice-BlankEN").mkdir()
+    for f in MODEL_FILES:
+        (tmp_path / f).write_text("x")
+    assert download_model("a/b") == tmp_path and "downloaded" not in seen
+
+
+def test_the_unused_number_reader_is_never_loaded(monkeypatch):
+    import sys
+
+    from mlops_backend.compat import skip_wetext
+
+    monkeypatch.setitem(sys.modules, "wetext", None)  # restored after the test
+    skip_wetext()
+    with pytest.raises(ImportError):
+        from wetext import Normalizer  # noqa: F401
 
 
 _BASE_DIR = "models--FunAudioLLM--Fun-CosyVoice3-0.5B-2512"

@@ -33,6 +33,13 @@ def ensure_deepspeed_stub() -> None:
     sys.modules.update(mods)
 
 
+def skip_wetext() -> None:
+    """Building a CosyVoice model downloads WeText, a Chinese and English number reader, from ModelScope, whose rate
+    limit made that take 5 to 9 minutes on every start before upstream gave up and went on without it. Every sentence
+    here is Bangla and spoken with text_frontend=False, which never uses it: make its import fail at once instead."""
+    sys.modules["wetext"] = None
+
+
 def use_offline_features() -> None:
     """Upstream turns on "online feature" mode when the `onnx_path` env var is set at import of
     cosyvoice.utils.onnx: speech tokens are then extracted during training with speech_tokenizer_v3.batch.onnx,

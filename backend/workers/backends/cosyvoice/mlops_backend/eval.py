@@ -22,7 +22,7 @@ from app.core.evaluation import baseline_metrics, merge_results, run_tts_eval
 from app.core.text import bn_normalize
 from app.core.tts_refs import DEFAULT_SPEAKER
 
-from .compat import ensure_deepspeed_stub, use_offline_features
+from .compat import ensure_deepspeed_stub, skip_wetext, use_offline_features
 from .prepare.cosyvoice import INSTRUCT, _safe
 from .train import (
     CKPT_FORMAT, WEIGHT_FILE, base_model_dir, check_init, load_configs, load_weights, patched_yaml, prepared_dir,
@@ -173,6 +173,7 @@ def make_synthesizer(model, refs: Path):
 
 
 def _tts_metrics(rd: RunDir, rep, rows, model_dir: Path, refs: Path, prefix: str, cap: int) -> dict[str, float]:
+    skip_wetext()
     from cosyvoice.cli.cosyvoice import CosyVoice3
 
     model = CosyVoice3(str(model_dir))
