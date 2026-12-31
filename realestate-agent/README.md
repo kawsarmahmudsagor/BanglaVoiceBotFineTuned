@@ -201,6 +201,8 @@ Everything is saved under `logs/` (`VOICE_LOGS_DIR`), the dashboard shows only t
 
 Phone numbers and emails are masked in the call logs, the JSONL and the service logs; names in free text can remain. **`logs/slot-<n>/` is not masked and
 is never cleaned up.** `VOICE_LOG_CUSTOMER_TEXT=off` leaves what was said out of the call logs and stops the transcripts and the raw data.
+To have the calls' logs, transcripts and audio on a Windows PC too: `scripts\pull_logs.ps1 -Vm user@host -Install` copies new ones every 20
+seconds in the background from every logon (`-Once` for a single copy). They hold customer data: keep them out of git.
 Call logs and JSONL files older than `VOICE_LOG_RETENTION_DAYS` (14) are removed at startup and once a day.
 
 ## Verification checklist
