@@ -21,6 +21,7 @@ function fakeSession() {
     speakerOn: true,
     setSpeaker: () => {},
     levels: { mic: 0, agent: 0 },
+    preparing: false,
     error: null,
     setMic: () => {},
     sendText: () => {},

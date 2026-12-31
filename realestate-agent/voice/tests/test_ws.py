@@ -7,7 +7,8 @@ from fastapi.testclient import TestClient
 from jose import jwt
 from starlette.websockets import WebSocketDisconnect
 
-from revoice.app import BUSY_TEXT, CloseCall, _same_origin, create_app
+from revoice import app as app_module
+from revoice.app import BUSY_TEXT, UNAVAILABLE_TEXT, CloseCall, _same_origin, create_app
 from revoice.config import VoiceConfig
 from revoice.slots import SlotPool
 from fakes import FakeController, FakeSession
@@ -86,6 +87,51 @@ def test_ws_busy_when_full(h):
             with pytest.raises(WebSocketDisconnect) as exc:
                 d.receive_json()
             assert exc.value.code == 1013
+
+
+def test_a_call_during_a_model_change_waits_for_its_slot(secret):
+    h = Harness(secret, size=1)
+    slot = h.pool.slots[0]
+    assert h.pool.reserve(slot)                       # the applier loads a new voice
+    with h.client.websocket_connect(h.url) as ws:
+        assert ws.receive_json() == {"type": "preparing"}
+        ws.send_json({"type": "ping"})
+        ws.send_json({"type": "start_listening"})     # sent before the call is up: not lost
+        ws.send_bytes(b"\x01\x02")
+        time.sleep(0.6)
+        assert h.controllers == []
+        h.pool.install(slot, h.sessions[0], 2)
+        assert wait_for(lambda: h.controllers and h.controllers[0].commands == [{"type": "start_listening"}])
+        ws.send_json({"type": "hello"})
+        assert wait_for(lambda: h.controllers[0].commands[-1] == {"type": "hello"})
+        assert h.sessions[0].audio == []
+    assert wait_for(lambda: h.pool.status()["slots"][0]["state"] == "idle")
+
+
+def test_a_caller_who_leaves_while_the_models_load_takes_no_slot(secret):
+    h = Harness(secret, size=1)
+    slot = h.pool.slots[0]
+    h.pool.reserve(slot)
+    with h.client.websocket_connect(h.url) as ws:
+        assert ws.receive_json() == {"type": "preparing"}
+    time.sleep(0.6)
+    h.pool.install(slot, h.sessions[0], 2)
+    time.sleep(0.6)
+    assert h.controllers == [] and h.pool.status()["slots"][0]["state"] == "idle"
+
+
+@pytest.mark.parametrize("state", ["loading", "failed"])
+def test_no_slot_without_another_call_does_not_claim_one(secret, monkeypatch, state):
+    monkeypatch.setattr(app_module, "LOAD_WAIT_S", 0.3)
+    h = Harness(secret, size=1)
+    h.pool.slots[0].state = state
+    with h.client.websocket_connect(h.url) as ws:
+        if state == "loading":
+            assert ws.receive_json() == {"type": "preparing"}
+        assert ws.receive_json() == {"type": "error", "code": "busy", "message": UNAVAILABLE_TEXT}
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert exc.value.code == 1013
 
 
 def test_ws_bad_ticket_4401(h):

@@ -47,8 +47,10 @@ export function useAgentErrors({ connectionNotices = true }: { connectionNotices
   );
 
   useEffect(() => {
-    const notice = callNotice(connection);
+    const notice = callNotice(connection, error);
     if (connectionNotices && notice) toastAlert({ title: notice });
+    // Once per connection change: the message comes with it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, connectionNotices]);
 
   // The session's own notice for a refused or missing mic (its text starts with "Microphone"):

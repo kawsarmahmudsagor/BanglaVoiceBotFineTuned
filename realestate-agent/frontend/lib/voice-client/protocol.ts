@@ -11,6 +11,8 @@ export interface OutputFormat {
 }
 
 export type ServerEvent =
+  // The models are loading (a changed voice or LLM): the call starts by itself once they are.
+  | { type: 'preparing' }
   | { type: 'config'; output_format?: OutputFormat | null }
   | { type: 'status'; state: AgentState }
   | { type: 'user_partial'; text: string }

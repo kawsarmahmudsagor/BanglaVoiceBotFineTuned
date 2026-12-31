@@ -48,6 +48,15 @@ class SlotPool:
                 return slot
         return None
 
+    def loading(self) -> bool:
+        """A slot will be free soon: one is being (re)built, or an LLM switch is under way."""
+        with self._lock:
+            return self.draining or any(s.state == "loading" for s in self.slots)
+
+    def in_use(self) -> bool:
+        with self._lock:
+            return any(s.state in ("in_call", "preview") for s in self.slots)
+
     def release(self, slot: Slot) -> None:
         """Gives a slot back: idle, or failed when it needs a rebuild (the settings applier rebuilds it)."""
         with self._lock:

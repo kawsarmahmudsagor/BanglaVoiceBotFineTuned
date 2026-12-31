@@ -6,6 +6,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Callable
@@ -29,7 +30,12 @@ CLOSE_INTERNAL_ERROR = 1011
 # The service ended the call (a model switch): the browser shows a neutral "call ended", not the busy line (1013).
 CLOSE_SERVICE_ENDED = 4000
 DRAIN_S = 0.5
+# A call that comes while the models load (a changed voice or LLM, a restart) waits this long for its slot.
+LOAD_WAIT_S = 120.0
+LOAD_POLL_S = 0.25
 BUSY_TEXT = "আমাদের এজেন্ট এখন অন্য কলে আছেন, একটু পরে আবার চেষ্টা করুন।"
+# No slot, and not because of another call: the models are still loading or could not be loaded.
+UNAVAILABLE_TEXT = "এজেন্ট এখনো প্রস্তুত নয়, একটু পরে আবার চেষ্টা করুন।"
 FORBIDDEN_COMMANDS = frozenset({"update_settings", "select_model", "update_rag", "clear", "rescan"})
 
 
@@ -66,6 +72,49 @@ def _same_origin(origin: str | None, host: str | None, allowed: list[str], *, pe
 def _forbidden(command: dict) -> bool:
     kind = command.get("type")
     return kind in FORBIDDEN_COMMANDS or (isinstance(kind, str) and kind.startswith("rag_"))
+
+
+class _Inbox:
+    """The socket's messages. What the browser sends while its call waits for a slot is kept and read first."""
+
+    def __init__(self, ws: WebSocket) -> None:
+        self._ws = ws
+        self._early: deque[dict] = deque()
+        self._pending: asyncio.Task | None = None
+
+    async def receive(self) -> dict:
+        if self._early:
+            return self._early.popleft()
+        if self._pending is not None:
+            task, self._pending = self._pending, None
+            return await task
+        return await self._ws.receive()
+
+    async def wait_for_slot(self, pool: SlotPool) -> Slot | None:
+        """The first slot that is free once the models are loaded; None when none came or the browser left."""
+        deadline = asyncio.get_running_loop().time() + LOAD_WAIT_S
+        while pool.loading() and asyncio.get_running_loop().time() < deadline:
+            if self._pending is None:
+                self._pending = asyncio.ensure_future(self._ws.receive())
+            done, _ = await asyncio.wait({self._pending}, timeout=LOAD_POLL_S)
+            if done:
+                message, self._pending = self._pending.result(), None
+                if message["type"] == "websocket.disconnect":
+                    self._early.append(message)
+                    return None
+                if message.get("text") is not None:   # sound from before the call is not part of it
+                    self._early.append(message)
+            if (slot := pool.acquire()) is not None:
+                return slot
+        return pool.acquire()
+
+    @property
+    def left(self) -> bool:
+        return any(m["type"] == "websocket.disconnect" for m in self._early)
+
+    def close(self) -> None:
+        if self._pending is not None:
+            self._pending.cancel()
 
 
 @dataclass
@@ -127,9 +176,22 @@ def create_app(config: VoiceConfig, pool: SlotPool | None = None,
             await ws.close(code=CLOSE_BAD_TICKET)
             return
         pool, call_factory = state["pool"], state["call_factory"]
+        inbox = _Inbox(ws)
         slot = pool.acquire() if pool is not None else None
+        if slot is None and pool is not None and pool.loading():
+            log.info("a call waits for the models to load")
+            try:
+                await ws.send_json({"type": "preparing"})
+                slot = await inbox.wait_for_slot(pool)
+            except (WebSocketDisconnect, RuntimeError):
+                inbox.close()
+                return
+            if inbox.left and slot is None:
+                return
         if slot is None:
-            await ws.send_json({"type": "error", "code": "busy", "message": BUSY_TEXT})
+            inbox.close()
+            in_use = pool is not None and pool.in_use()
+            await ws.send_json({"type": "error", "code": "busy", "message": BUSY_TEXT if in_use else UNAVAILABLE_TEXT})
             await ws.close(code=CLOSE_TRY_AGAIN_LATER)
             return
 
@@ -182,7 +244,7 @@ def create_app(config: VoiceConfig, pool: SlotPool | None = None,
                 reason = "start_timeout"
             while reason != "start_timeout":
                 if receive_task is None:
-                    receive_task = asyncio.ensure_future(ws.receive())
+                    receive_task = asyncio.ensure_future(inbox.receive())
                 done, _ = await asyncio.wait({receive_task, close_task}, timeout=config.heartbeat_s,
                                              return_when=asyncio.FIRST_COMPLETED)
                 if close_task in done:
@@ -222,6 +284,7 @@ def create_app(config: VoiceConfig, pool: SlotPool | None = None,
             for task in (receive_task, close_task):
                 if task is not None and not task.done():
                     task.cancel()
+            inbox.close()
 
             async def cleanup() -> None:
                 try:

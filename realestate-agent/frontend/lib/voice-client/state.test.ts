@@ -114,6 +114,15 @@ describe('voice state', () => {
     expect(reducer(live, { kind: 'closed', code: 4000 }).connection).toBe('service_ended');
   });
 
+  it('waits as preparing until the call is up', () => {
+    const opened = reducer(reducer(initialState, { kind: 'connecting' }), { kind: 'opened' });
+    const waiting = run([{ type: 'preparing' }], opened);
+    expect(waiting.preparing).toBe(true);
+    expect(waiting.connection).toBe('connected');
+    expect(run([{ type: 'config', output_format: null }], waiting).preparing).toBe(false);
+    expect(reducer(waiting, { kind: 'closed', code: 1013 }).preparing).toBe(false);
+  });
+
   it('a busy close before the call started is still busy', () => {
     const opened = reducer(reducer(initialState, { kind: 'connecting' }), { kind: 'opened' });
     expect(reducer(opened, { kind: 'closed', code: 1013 }).connection).toBe('busy');

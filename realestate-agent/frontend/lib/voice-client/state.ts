@@ -30,6 +30,8 @@ export interface VoiceState {
    * looks for a free slot, so until then a busy error means no free slot; after it, never.
    */
   callStarted: boolean;
+  /** The call waits for the voice service to load its models. */
+  preparing: boolean;
 }
 
 export type Action =
@@ -50,6 +52,7 @@ export const initialState: VoiceState = {
   micOn: false,
   error: null,
   callStarted: false,
+  preparing: false,
 };
 
 function last(items: TranscriptItem[]): TranscriptItem | undefined {
@@ -80,7 +83,9 @@ function applyServer(state: VoiceState, e: ServerEvent): VoiceState {
   const items = state.transcript;
   switch (e.type) {
     case 'config':
-      return { ...state, callStarted: true };
+      return { ...state, callStarted: true, preparing: false };
+    case 'preparing':
+      return { ...state, preparing: true };
     case 'status':
       return { ...state, agentState: e.state };
     case 'user_partial': {
@@ -143,7 +148,7 @@ export function reducer(state: VoiceState, action: Action): VoiceState {
     case 'opened':
       return { ...state, connection: 'connected' };
     case 'closed': {
-      const base = { ...state, agentState: 'idle' as const, micOn: false };
+      const base = { ...state, agentState: 'idle' as const, micOn: false, preparing: false };
       // The busy error is followed by 1013; keep "busy" (and its message) instead of "ended".
       if (state.connection === 'busy' || (action.code === CLOSE_BUSY && !state.callStarted))
         return { ...base, connection: 'busy' };

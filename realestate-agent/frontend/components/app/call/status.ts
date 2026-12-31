@@ -3,6 +3,8 @@ import type { Connection } from '@/lib/voice-client/state';
 
 /** Shown when every voice slot is taken (the busy event). */
 export const BUSY_TEXT = 'আমাদের এজেন্ট এখন অন্য কলে আছেন, একটু পরে আবার চেষ্টা করুন।';
+/** While the voice service loads its models; the call then starts by itself. */
+export const PREPARING_TEXT = 'এজেন্ট প্রস্তুত হচ্ছে…';
 /** Shown when the voice service ended the call itself (e.g. a model switch): neutral, not the busy line. */
 export const SERVICE_ENDED_TEXT = 'কলটি শেষ হয়েছে।';
 /** Shown when the call could not be set up (the voice service is not running or refused the ticket). */
@@ -13,7 +15,8 @@ export const HICCUP_TEXT = 'একটু সমস্যা হয়েছে�
 export const HICCUP_CODES: ReadonlySet<string> = new Set(['tts_error', 'tts_failed', 'llm_error']);
 
 /** What the call screen says under the agent's name. */
-export function statusLabel(connection: Connection, state: AgentState): string {
+export function statusLabel(connection: Connection, state: AgentState, preparing = false): string {
+  if (connection === 'connected' && preparing) return PREPARING_TEXT;
   switch (connection) {
     case 'ended':
     case 'service_ended':
@@ -36,9 +39,12 @@ export function statusLabel(connection: Connection, state: AgentState): string {
   }
 }
 
-/** Why a call is not up, for the screen the visitor is left on; null when there is nothing to explain. */
-export function callNotice(connection: Connection): string | null {
-  if (connection === 'busy') return BUSY_TEXT;
+/**
+ * Why a call is not up, for the screen the visitor is left on; null when there is nothing to explain.
+ * No free slot has two reasons, another call or models that are not loaded: the service's message says which.
+ */
+export function callNotice(connection: Connection, message?: string | null): string | null {
+  if (connection === 'busy') return message || BUSY_TEXT;
   if (connection === 'service_ended') return SERVICE_ENDED_TEXT;
   if (connection === 'error') return VOICE_DOWN_TEXT;
   return null;

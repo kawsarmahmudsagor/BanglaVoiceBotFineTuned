@@ -67,6 +67,8 @@ export interface VoiceSessionValue {
   send(cmd: ClientCommand): void;
   /** Called for every server event of this type, after the session state has been updated. */
   subscribe(type: string, fn: EventListener): () => void;
+  /** The call waits for the voice service to load its models. */
+  preparing: boolean;
   /** The last error message to show (busy / ticket / server error), or null. */
   error: string | null;
 }
@@ -320,6 +322,7 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
       agentState: state.agentState,
       transcript: state.transcript,
       micOn: state.micOn,
+      preparing: state.preparing,
       error: state.error,
       speakerOn,
       setSpeaker,
