@@ -454,16 +454,17 @@ def test_catalog_entries_without_a_vram_figure_count_the_measured_family_default
     assert slot_limit(entries, applied(tts_model="r-f5x", stt_model="r-sttx", llm_model="gemma"), GPU) == 3
 
 
-def test_a_chatterbox_run_counts_its_measured_memory():
-    run = Entry(slug="r-cbx", kind="tts", role=None, engine="worker", model="m", device="cuda", family="chatterbox",
+@pytest.mark.parametrize("family, mb", [("chatterbox", 5600), ("cosyvoice", 6300)])
+def test_chatterbox_and_cosyvoice_runs_count_their_measured_memory(family, mb):
+    run = Entry(slug="r-cbx", kind="tts", role=None, engine="worker", model="m", device="cuda", family=family,
                 vram_mb=0)
     stt = Entry(slug="r-sttx", kind="stt", role="final", engine="faster_whisper", model="m", device="cuda",
                 family="faster-whisper", vram_mb=0)
     entries = [run, stt, CLOUD]
     s = applied(tts_model="r-cbx", stt_model="r-sttx")
-    assert slot_mb(entries, s) == 5600 + 2000
+    assert slot_mb(entries, s) == mb + 2000
     assert slot_limit(entries, s, GPU) == 3
-    assert slot_limit(entries, s, 19000) == 2   # (19000 - 2048 - the diarizer's 1000) // 7600
+    assert slot_limit(entries, s, 20000) == 2   # (20000 - 2048 - the diarizer's 1000) // 7600 or 8300
 
 
 def test_a_build_waits_while_the_gpu_really_has_no_room_though_the_catalog_says_it_fits():

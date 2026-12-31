@@ -21,8 +21,8 @@ Checkpoints (`checkpoints/`): `<component>-epoch-<n>/model.pt` after each finish
 the epoch field of epoch n-1, so a resume REPEATS epoch n from its start with the saved weights and step counter;
 upstream does not save optimizer state). A finished component is `<component>-final/model.pt` (inference format: no epoch/step
 keys; hifigan = generator only, no `generator.` prefix) and its epoch dirs are removed. `final/` is assembled at the
-end (see assemble_final). Every complete dir carries init_meta.json before `.complete`: format `cosyvoice-pt` for
-`final/`, `cosyvoice-component` for the per-component dirs (not warm-start sources).
+end (see assemble_final) from each component's epoch with the lowest validation loss (best_complete). Every complete dir
+carries init_meta.json before `.complete`: format `cosyvoice-pt` for `final/`, `cosyvoice-component` for the per-component dirs (not warm-start sources).
 
 Resume semantics (upstream saves WEIGHTS ONLY): a resume restores the weights and the step counter (scheduler position)
 but restarts the optimizer state (Adam moments) and the GradScaler. A mid-epoch save (save_steps, SIGTERM, max_steps) makes
@@ -31,6 +31,7 @@ again (total steps can exceed epochs x steps-per-epoch).
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
@@ -57,6 +58,11 @@ DEFAULT_COMPONENTS = ("llm",)  # upstream examples/libritts/cosyvoice3 trains th
 WEIGHT_FILE = {"llm": "llm.pt", "flow": "flow.pt", "hifigan": "hift.pt"}
 AUX_FILES = ("cosyvoice3.yaml", "speech_tokenizer_v3.onnx", "campplus.onnx")
 AUX_DIR = "CosyVoice-BlankEN"
+VAL_LOSS_FILE = "val_loss.json"  # in an epoch dir: its loss on the val split, read by best_complete
+# Upstream drops every clip whose text is over 200 tokens, silently. Qwen's tokenizer splits Bangla into many tokens (a
+# 30 s clip: up to ~600), so 35 % of the clips and 57 % of the audio of sonya-lina-unique were never trained on.
+# prepare already limits a clip to 30 s, which bounds its text.
+TOKEN_MAX_LENGTH = 2000
 NUM_WORKERS = 2
 PREFETCH = 20
 
@@ -115,6 +121,24 @@ def checkpoint_dirs(rd: RunDir, component: str) -> list[tuple[tuple[int, int, in
 def latest_complete(rd: RunDir, component: str) -> Path | None:
     done = [d for _, d, ok in checkpoint_dirs(rd, component) if ok]
     return done[-1] if done else None
+
+
+def val_loss(d: Path) -> float | None:
+    """The validation loss stored with a checkpoint; None when it was saved without a validation pass."""
+    try:
+        return float(json.loads((Path(d) / VAL_LOSS_FILE).read_text(encoding="utf-8"))["eval_loss"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def best_complete(rd: RunDir, component: str) -> Path | None:
+    """The kept checkpoint with the lowest validation loss (keep_checkpoints decides how many there are). The newest one
+    when it was not validated: a max_steps halt."""
+    newest = latest_complete(rd, component)
+    if newest is None or val_loss(newest) is None:
+        return newest
+    scored = [(v, d) for _, d, ok in checkpoint_dirs(rd, component) if ok and (v := val_loss(d)) is not None]
+    return min(scored, key=lambda t: t[0])[1]
 
 
 def prune_checkpoints(rd: RunDir, component: str, keep: int) -> None:
@@ -211,8 +235,10 @@ def weights_for_start(rd: RunDir, cfg: RunConfig, base_dir: Path, component: str
 
 
 def patched_yaml(base_dir: Path, work: Path, hp: dict) -> Path:
-    """cosyvoice3.yaml of the snapshot, with the batch size (max_frames_in_batch) overridden by the hparam."""
+    """cosyvoice3.yaml of the snapshot, with the batch size (max_frames_in_batch) overridden by the hparam and the text
+    limit raised to TOKEN_MAX_LENGTH."""
     text = (Path(base_dir) / "cosyvoice3.yaml").read_text(encoding="utf-8")
+    text = re.sub(r"token_max_length:\s*\d+", f"token_max_length: {TOKEN_MAX_LENGTH}", text)
     if hp.get("max_frames_in_batch"):
         text = re.sub(r"max_frames_in_batch:\s*\d+", f"max_frames_in_batch: {int(hp['max_frames_in_batch'])}", text)
     out = Path(work) / "cosyvoice3.yaml"
@@ -297,12 +323,13 @@ def train_metrics(info: dict, gan: bool, seen: dict) -> list[tuple[str, float]]:
 
 
 def make_component_final(rd: RunDir, cfg: RunConfig, component: str) -> Path:
-    """`<component>-final/model.pt` from the latest complete epoch dir; the epoch dirs are removed afterwards."""
+    """`<component>-final/model.pt` from the best epoch dir (best_complete); the epoch dirs are removed afterwards."""
     import torch
 
-    src_dir = latest_complete(rd, component)
+    src_dir = best_complete(rd, component)
     if src_dir is None:
         raise RuntimeError(f"no complete {component} checkpoint to finalize")
+    print(f"cosyvoice: {component}-final is {src_dir.name}, validation loss {val_loss(src_dir)}", file=sys.stderr)
     meta = read_init_meta(src_dir) or {}
     sd = torch.load(str(src_dir / "model.pt"), map_location="cpu", weights_only=True)
     out = final_component_dir(rd, component)
@@ -463,6 +490,8 @@ def _run_epochs(name, cfg, rd, rep, stop, ex_mod, executor, model, optimizer, sc
     total = {"v": max_steps}
     orig = {k: getattr(ex_mod, k) for k in ("log_per_step", "log_per_save", "save_model", "cosyvoice_join")}
 
+    validated: dict[str, float] = {}   # the validation pass just before a save (upstream: log_per_save, then save_model)
+
     def publish(model_, kind: str, epoch_: int, step_: int) -> None:
         """Save with upstream save_model into the work dir, then publish as a contract checkpoint dir."""
         stored_epoch = epoch_ if kind == "epoch" else epoch_ - 1  # a mid-epoch save makes resume repeat that epoch
@@ -470,6 +499,10 @@ def _run_epochs(name, cfg, rd, rep, stop, ex_mod, executor, model, optimizer, sc
                                             "epoch": stored_epoch, "step": step_})
         (work / "save.yaml").unlink(missing_ok=True)
         dst = epoch_dir(rd, name, epoch_ + 1, None if kind == "epoch" else step_)
+        dst.mkdir(parents=True, exist_ok=True)
+        (dst / VAL_LOSS_FILE).unlink(missing_ok=True)
+        if (loss := validated.pop("loss", None)) is not None:   # before .complete, like the meta
+            (dst / VAL_LOSS_FILE).write_text(json.dumps({"eval_loss": loss}), encoding="utf-8")
         publish_checkpoint(work / "save.pt", dst, cfg, step_)
         prune_checkpoints(rd, name, keep_count(hp))
 
@@ -505,6 +538,8 @@ def _run_epochs(name, cfg, rd, rep, stop, ex_mod, executor, model, optimizer, sc
         loss = info["loss_dict"].get("loss")
         if loss is not None:
             rep.metric(executor.step, "eval", f"eval_loss_{name}", float(loss))
+            if math.isfinite(float(loss)):
+                validated["loss"] = float(loss)
 
     def cosyvoice_join(group, info):
         if stop.requested and halt.reason is None:

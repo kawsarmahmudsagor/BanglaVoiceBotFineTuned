@@ -511,6 +511,72 @@ def test_split_sentences_on_danda():
     assert split_sentences("") == []
 
 
+# ---- long Bangla texts and the best epoch ------------------------------------------------------------------------
+
+def test_patched_yaml_keeps_clips_with_long_texts(tmp_path):
+    from mlops_backend.train import TOKEN_MAX_LENGTH, patched_yaml
+
+    base, work = tmp_path / "base", tmp_path / "work"
+    base.mkdir()
+    work.mkdir()
+    (base / "cosyvoice3.yaml").write_text("filter:\n    token_max_length: 200\n    token_min_length: 1\nmax_frames_in_batch: 2000\n",
+                                          encoding="utf-8")
+    text = patched_yaml(base, work, {"max_frames_in_batch": 3000}).read_text(encoding="utf-8")
+    assert f"token_max_length: {TOKEN_MAX_LENGTH}\n" in text and TOKEN_MAX_LENGTH >= 1000
+    assert "token_min_length: 1\n" in text and "max_frames_in_batch: 3000" in text
+
+
+def _ckpt(rd, epoch, loss, step=None):
+    from mlops_backend.train import VAL_LOSS_FILE
+
+    d = epoch_dir(rd, "llm", epoch, step)
+    d.mkdir(parents=True)
+    if loss is not None:
+        (d / VAL_LOSS_FILE).write_text(json.dumps({"eval_loss": loss}), encoding="utf-8")
+    (d / ".complete").touch()
+    return d
+
+
+def test_best_complete_is_the_lowest_validation_loss(run_dir):
+    from mlops_backend.train import best_complete
+
+    rd, _ = _cfg(run_dir)
+    assert best_complete(rd, "llm") is None
+    _ckpt(rd, 1, 3.6)
+    best = _ckpt(rd, 2, 3.4)
+    _ckpt(rd, 3, 3.5)
+    assert best_complete(rd, "llm") == best
+
+
+def test_best_complete_is_the_newest_when_it_was_not_validated(run_dir):
+    from mlops_backend.train import best_complete
+
+    rd, _ = _cfg(run_dir)   # max_steps halts without a validation pass: that checkpoint is the result
+    _ckpt(rd, 1, 3.6)
+    halted = _ckpt(rd, 2, None, step=30)
+    assert best_complete(rd, "llm") == halted
+
+
+def test_run_epochs_stores_each_checkpoints_validation_loss(run_dir, tmp_path):
+    from mlops_backend.train import best_complete
+
+    stop = _Stop()
+    ex_mod, _, ex, _ = _fake_world(tmp_path, stop, n_batches=2)
+    losses = iter([3.6, 3.4, 3.5])
+
+    def cv(model, loader, writer, info, on_batch_end=True):   # as upstream: log_per_save, then save_model
+        info = {**info, "loss_dict": {"loss": next(losses)}}
+        ex_mod.log_per_save(None, info)
+        ex_mod.save_model(None, f"epoch_{ex.epoch}_whole", info)
+
+    ex.cv = cv
+    rd, cfg = _cfg(run_dir)
+    halted, rd = _run(run_dir, tmp_path, stop, ex_mod, ex, epochs=3)
+    assert halted is None and best_complete(rd, "llm") == epoch_dir(rd, "llm", 2)
+    from mlops_backend.train import val_loss
+    assert val_loss(epoch_dir(rd, "llm", 3)) == 3.5
+
+
 # ---- heavy (GPU VM only) -----------------------------------------------------------------------------------------
 
 @pytest.mark.heavy

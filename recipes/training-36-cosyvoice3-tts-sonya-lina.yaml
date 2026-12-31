@@ -1,0 +1,45 @@
+# CosyVoice 3 on Sonya + Lina, from the Bengali fine-tune of Fun-CosyVoice3-0.5B (Apache-2.0).
+# NEEDS the trainer fix of 2026-12-31 on the VM (backend cosyvoice, TOKEN_MAX_LENGTH): without it every clip whose text is
+#   over 200 tokens is dropped silently, 57 % of this dataset's audio, and the last epoch is kept instead of the best one.
+# Dataset: sonya-lina-unique@v1, the one training-35 (Chatterbox) used: train 2828 (Sonya 1909, Lina 919; 9.0 h), val 146.
+#   Its preparation is already cached on the VM.
+# Trial 2026-12-31 (3 epochs, RTX 5090): 520 updates and ~3 min per epoch, 23 GB of GPU memory with 2.4 GB in use by others.
+#   Best at epoch 2 (eval_loss_llm 3.604, 3.521, 3.524). 10 bot lines read back by the STT r-6ffa943b, characters wrong:
+#   Sonya 3.1 %, Lina 1.2 % (untrained base 7.7 % and 11.1 %; the original FunAudioLLM base after training 4.8 % and 3.1 %).
+# Only the LLM part is trained (words, rhythm); the voice comes from a reference clip, so Sonya and Lina are both available.
+# AFTER THE RUN, on the VM: scripts/add_voice_refs.sh <run-id>   adds the hand-picked Sonya(salam) and Lina(salam) voices.
+# Paste into Recipes > New (YAML).
+name: training-36-cosyvoice3-tts-sonya-lina
+task: tts
+backend: cosyvoice
+base_model: kawshikbuet17/bengali-cosyvoice3-tts
+base_model_meta:
+  license: apache-2.0
+  commercial_ok: true
+datasets:
+  train: sonya-lina-unique@v1
+  eval: null                 # the dataset's own val split (96 Sonya + 50 Lina)
+  split:
+    use_dataset_splits: true
+    ratios:                  # ignored while use_dataset_splits is true
+      train: 0.9
+      val: 0.05
+      test: 0.05
+method:
+  type: full                 # this backend has no LoRA
+hparams:
+  components: [llm]
+  learning_rate: 1.0e-05
+  epochs: 4                  # ~2080 updates; the best validated checkpoint becomes the model
+  max_frames_in_batch: 2000  # ~40 s of audio per step; out of memory: 1500
+  grad_accum: 2
+  warmup_steps: 100          # the backend's default (2500) is longer than this whole run
+  save_steps: 260            # a validation and a checkpoint twice per epoch
+  keep_checkpoints: 10       # all of them until the best is chosen, then they are deleted (~2 GB each)
+  seed: 69
+  eval:
+    baseline: true           # also scores the untouched Bengali model
+    max_samples: 20
+export:
+  - cosyvoice-dir            # model files + refs/
+init_from: null
