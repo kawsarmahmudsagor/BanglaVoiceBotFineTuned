@@ -86,7 +86,7 @@ def test_label_carries_eval_metric(runs):
 
 def test_base_catalog_loads_ten_bangla_entries():
     entries = load_catalog(CATALOG)
-    assert [e.slug for e in entries] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali",
+    assert [e.slug for e in entries] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "bangla-ctc-small", "indicf5", "chatterbox-bangla", "cosyvoice3-bengali",
                                          "cosyvoice3-base", "fish-s3-pro-free", "gpt-6-luna", "gpt-oss-120b",
                                          "nemotron-3-5-lightning", "deepseek-v4-1-flash-1017", "qwen3-5-9b", "gemma-4-e4b",
                                          "bangla-llm-qwen2-5-7b", "fish-s2-pro"]
@@ -94,7 +94,7 @@ def test_base_catalog_loads_ten_bangla_entries():
     stt = e["whisper-turbo-bn"]
     assert (stt.model, stt.engine, stt.device, stt.language, stt.options) == (
         "mozilla-ai/whisper-large-v3-turbo-bn", "faster_whisper", "cuda", "bn", {"compute_type": "float16"})
-    assert {s: (e[s].engine, e[s].family, e[s].model) for s in list(e)[2:6]} == {
+    assert {s: (e[s].engine, e[s].family, e[s].model) for s in list(e)[3:7]} == {
         "indicf5": ("worker", "f5", "ai4bharat/IndicF5"),
         "chatterbox-bangla": ("worker", "chatterbox", "BosonLab/chatterbox-bangla"),
         "cosyvoice3-bengali": ("worker", "cosyvoice", "kawshikbuet17/bengali-cosyvoice3-tts"),
@@ -104,7 +104,7 @@ def test_base_catalog_loads_ten_bangla_entries():
 def test_entries_base_first_runs_newest_first(runs, tmp_path):
     slugs = [e.slug for e in load_entries(CATALOG, runs)]
     base = [e.slug for e in load_entries(CATALOG, tmp_path / "no-runs")]  # + bangla-llm where its GGUF exists (VM)
-    assert base[:13] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "indicf5", "chatterbox-bangla",
+    assert base[:14] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "bangla-ctc-small", "indicf5", "chatterbox-bangla",
                          "cosyvoice3-bengali", "cosyvoice3-base", "fish-s3-pro-free", "gpt-6-luna", "gpt-oss-120b",
                          "nemotron-3-5-lightning", "deepseek-v4-1-flash-1017", "qwen3-5-9b",
                          "gemma-4-e4b"]

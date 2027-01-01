@@ -28,6 +28,20 @@ language = "bn"
 fetch = "manual:OpenRouter API (OPENROUTER_API_KEY)"
 label = "Cloud · Fish Audio Transcribe 2 Pro free (OpenRouter)"
 
+# Small CPU model (voicebot.bn.ctc_stt): 56 MB, no GPU memory, writes punctuation. Licence CC BY-NC 4.0: testing only.
+# revision = the commit of release v2.1.
+[[entry]]
+slug = "bangla-ctc-small"
+kind = "stt"
+role = "final"
+engine = "bangla_ctc"
+model = "Noobbbbb/whisper-small-bn-ctc-lite"
+device = "cpu"
+family = "bangla-ctc"
+language = "bn"
+label = "Small · Bangla CTC v2.1, 56 MB, CPU (evan-cse)"
+options = { revision = "cd0d0f9b318bd3bd6f5f4e1df188ae20046c56db", threads = 4 }
+
 [[entry]]
 slug = "indicf5"
 kind = "tts"

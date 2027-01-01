@@ -48,7 +48,7 @@ Open `http://localhost:5180` (and `/call` for the call page).
 | `LLAMA_PARALLEL` | 1 | llama-server `--parallel` slots (concurrent chats); 1 keeps the command unchanged; `LLAMA_CTX` is split across the slots |
 | `OPENROUTER_PROVIDER_SORT` | `throughput` | provider routing sent with every OpenRouter request (LLM, TTS, STT): `throughput`, `latency`, `price`, or `off` for none. The playground now defaults to `throughput` too (the real-estate voice service shares this setting); `off` restores the old behaviour (no provider field) |
 | `LLAMA_PORT`, `WEB_PORT` | 8091, 8020 | own ports so the bot runs beside LocalVoiceAgent |
-| `STT_FINAL` / `STT_REALTIME` | `r-5af3e11f` / `off` | startup model slugs from `catalog.toml` or the runs |
+| `STT_FINAL` / `STT_REALTIME` | `r-5af3e11f` / `off` | startup model slugs from `catalog.toml` or the runs. `bangla-ctc-small` is a 56 MB CPU model with punctuation (no GPU memory, more errors than the fine-tuned Whisper, CC BY-NC: testing only) |
 | `TTS_MODEL` | `r-238b721e` | startup TTS slug |
 | `TTS_REF` | empty | reference clip to start with, by file stem (the training speaker, e.g. `Farhan(premium)`) or path; empty = the run's own clip |
 | `TTS_SH_VOICES` | `Farhan,Lina` | voices whose lone স is sent to the TTS as শ (they say it "ch"); names before any bracket, comma-separated; `off` = none. Clusters (স্কুল) keep স; the chat text is unchanged |

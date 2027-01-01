@@ -228,6 +228,15 @@ def test_chunk_periods_stripped_except_last():
     assert run_turn(t, rec) == "এক দুই."
 
 
+def test_chunk_dandas_stripped_except_last_and_a_question_mark_kept():
+    rec = Rec(np.concatenate([words(range(5)), silence(0.5), words(range(5, 8)), silence(0.2)]))
+    rec.canned = ["এক।", "দুই।"]   # the small CPU model ends every chunk with a mark
+    assert run_turn(streamer(), rec) == "এক দুই।"
+    rec = Rec(np.concatenate([words(range(5)), silence(0.5), words(range(5, 8)), silence(0.2)]))
+    rec.canned = ["এক?", "দুই।"]
+    assert run_turn(streamer(), rec) == "এক? দুই।"
+
+
 def test_failed_chunk_redecoded_in_flush():
     rec = Rec(np.concatenate([words(range(5)), silence(0.5), words(range(5, 8)), silence(0.2)]))
     rec.fail_while_recording = True

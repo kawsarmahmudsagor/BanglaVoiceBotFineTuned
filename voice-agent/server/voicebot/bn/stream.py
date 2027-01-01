@@ -167,7 +167,7 @@ class _Turn:
         text = ""
         for i, c in enumerate(self.chunks):
             t = c["text"]
-            if i < len(self.chunks) - 1 and t.endswith(".") and not t.endswith(".."):
+            if i < len(self.chunks) - 1 and t.endswith((".", "।")) and not t.endswith(".."):
                 t = t[:-1]  # a sentence period on a chunk that is not the end of the turn
             text = join_overlap(text, t) if c["overlap_prev"] and text else f"{text} {t}".strip()
         return text
