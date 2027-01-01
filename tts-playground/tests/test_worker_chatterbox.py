@@ -176,3 +176,52 @@ def test_model_voice_pt_loads_saved_conds_without_preparing(monkeypatch):
     assert [g[1] for g in m.generated][2:] == ["conds:/refs/a.wav", "saved:/run/voices/Farhan.pt"]
     synth(h, "/refs/a.wav")                                                     # the clip again after a .pt voice
     assert m.prepared == ["/refs/a.wav", "/refs/a.wav"]
+
+
+# ---- a sentence is spoken on from a real clip of the voice -------------------------------------------------------------
+
+def _clip(path, seconds, text="আগের কথা।"):
+    import soundfile as sf
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(path, np.zeros(int(16000 * seconds), dtype=np.float32), 16000)
+    path.with_suffix(".txt").write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def test_lead_clip_of_a_reference_and_of_a_built_in_voice(tmp_path):
+    wav = _clip(tmp_path / "refs" / "Sonya.wav", 9)
+    assert wc.lead_clip(wav, " আমার কথা। ") == (wav, "আমার কথা।")
+    assert wc.lead_clip(str(tmp_path / "voices" / "Sonya.pt"), "") == (wav, "আগের কথা।")
+
+
+def test_no_lead_clip_without_text_or_with_a_wrong_length(tmp_path):
+    assert wc.lead_clip(_clip(tmp_path / "a.wav", 9), "") is None
+    assert wc.lead_clip(_clip(tmp_path / "short.wav", 2), "কথা") is None      # training leaves its first 3 s out
+    assert wc.lead_clip(_clip(tmp_path / "long.wav", 30), "কথা") is None
+    assert wc.lead_clip(str(tmp_path / "missing.wav"), "কথা") is None
+    assert wc.lead_clip(str(tmp_path / "voices" / "Nobody.pt"), "") is None
+    assert wc.lead_clip("", "") is None
+
+
+def test_synth_continues_from_the_voices_clip(monkeypatch, tmp_path):
+    for name, value in (("_free_gpu", lambda: None), ("_gpu_name", lambda: "g"), ("_seed", lambda s: None),
+                        ("_download", lambda ckpt: ckpt)):
+        monkeypatch.setattr(wc, name, value)
+    read, spoken = [], []
+    h = ChatterboxHandler(tts_class=FakeTTS, text_fn=lambda t: "N:" + t, conds_loader=lambda path, device: "saved",
+                          tokens_fn=lambda model, wav: read.append(wav) or "tokens",
+                          speak_fn=lambda model, *a: spoken.append((model.conds, *a)) or [0.0] * 5)
+    h.load("BosonLab/chatterbox-bangla", "cuda")
+    wav = _clip(tmp_path / "refs" / "Sonya.wav", 9)
+    pt = str(tmp_path / "voices" / "Sonya.pt")
+    assert synth(h, pt)[0].shape == (5,) and synth(h, pt)[0].dtype == np.float32
+    assert spoken == [("saved", "N:আমি বাংলায় কথা বলি।", "N:আগের কথা।", "tokens")] * 2
+    assert read == [wav] and h._model.generated == []          # the clip is read once
+    synth(h, str(tmp_path / "voices" / "Nobody.pt"))              # no clip to continue from: the old way
+    assert len(h._model.generated) == 1 and len(spoken) == 2
+
+
+def test_the_length_limit_leaves_room_for_slow_speech():
+    assert wc.max_tokens("ঠিক আছে।") > 25 * 3 and wc.max_tokens("ক" * 120) == 25 * 22
+    assert wc.min_tokens("জি।") == 10 and wc.min_tokens("ক" * 120) == 120

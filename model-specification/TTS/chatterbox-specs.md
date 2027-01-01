@@ -154,6 +154,37 @@ prompt (`ENC_COND_LEN`), S3Gen up to 10 s at 24 kHz (`DEC_COND_LEN`); the kit RE
 `conds.pt` from a good clip of the target speaker (`prepare_conditionals` then `Conditionals.save`) so the
 model speaks in that voice with no reference.
 
+## C1. Short sentences came out garbled, and starts were wrong (fixed at inference, 2026-12-31)
+
+**Symptom.** On calls with `r-0598e16e` a short last sentence was noise: "কোনটা আপনার পছন্দ?" gave 4.6 s of sound for
+about 1.5 s of speech. Three seeds of seven short sentences: 23 of 42 garbled, or with the first word wrong or missing.
+
+**Cause.** The model never learns how speech begins, from the kit's training (ours follows it):
+- the prompt is the clip's own first 3 s, and the loss leaves those speech positions out. A sentence of up to 3 s lies wholly
+  in the part that is never trained;
+- the speech sequence starts with the clip's first sound token. The start-of-speech token (6561), which `generate()` starts
+  from, never appears in training.
+
+Longer sentences mostly recover after a bad start, which is why the garbling looked like a short-sentence problem.
+
+**Fix** (`tts-playground/worker_chatterbox.py`, `speak_on`): a sentence is spoken as the continuation of a real clip of the
+voice. T3 gets the clip's text plus the sentence, and the clip's speech tokens as already spoken from position 0 with no start
+token; only what follows goes to S3Gen. The clip is the chosen reference, or for `voices/<speaker>.pt` the export's
+`refs/<speaker>.wav|txt`, 3.5 to 20 s long. The end token is held back for the first moments (জি। sometimes ended unsaid)
+and the length is capped by the text. No retraining. Without a clip and its text the old `generate()` is used.
+
+| r-0598e16e, seeds 0-2, read back by Whisper r-6ffa943b | Short sentences bad | Character error, short | Time to make one, median |
+|---|---|---|---|
+| `generate()`, Sonya / Lina | 13 / 10 of 21 | 79 % / 42 % | 1.02 / 1.08 s |
+| continuing the voice's own 9 s clip | 0 / 0 of 21 | 2 % / 4 % | 0.77 / 0.79 s |
+| continuing the 5 s salam clip | 0 / 0 of 21 | 2 % / 3 % | 0.77 / 0.83 s |
+
+The finished worker over 12 sentences (down to জি।), both voices, built-in and clip: 2 of 144 misheard. GPU memory peak 3.7 GB.
+
+**For the next training run:** a prompt from another clip of the same speaker, with no positions left out of the loss, and the
+start token in front, would teach it the start itself (untested). `mlops_backend/eval.py` still uses `generate()`, so its samples
+sound worse on short sentences than the agents do.
+
 ## Recipe guidance (single speaker) — starting points, untested
 
 | Setting | Start with | Why |
