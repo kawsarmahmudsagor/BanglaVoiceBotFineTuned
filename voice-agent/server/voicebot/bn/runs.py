@@ -1,13 +1,14 @@
 """Fine-tuned runs of the training platform as catalog entries, so a new run shows up without editing
 catalog.toml. Layout (tts-playground/registry.py, stt-playground/registry.py): <root>/r-*/config.json,
 export/manifest.json (artifacts [{path, format}]), eval/results.json. Only finished runs (an export manifest)
-with a supported export are listed: ct2 (STT), f5-ckpt / chatterbox-dir / cosyvoice-dir (TTS), gguf (llm-sft: LLM)."""
+with a supported export are listed: ct2 / tzf (STT), f5-ckpt / chatterbox-dir / cosyvoice-dir (TTS), gguf (llm-sft: LLM)."""
 from __future__ import annotations
 
 import json
 import logging
 from pathlib import Path
 
+from voicebot.bn import tinyasr_stt
 from voicebot.catalog import CatalogError, Entry, _validate, load_catalog
 
 log = logging.getLogger(__name__)
@@ -62,7 +63,7 @@ def _run_entry(run: Path) -> Entry | None:
     if task not in ("asr", "tts"):
         return None
     arts = _json(run / "export" / "manifest.json").get("artifacts")
-    wanted = ("ct2",) if task == "asr" else tuple(TTS_FAMILY)
+    wanted = ("ct2", "tzf") if task == "asr" else tuple(TTS_FAMILY)
     for art in arts if isinstance(arts, list) else []:
         if not isinstance(art, dict) or art.get("format") not in wanted:
             continue
@@ -81,6 +82,12 @@ def _run_entry(run: Path) -> Entry | None:
         else:
             label = f"FT · {cfg.get('base_model') or cfg.get('backend') or task} · {run.name} · {train} · {fmt} export"
             label += score_text
+        if fmt == "tzf":
+            if not tinyasr_stt.available():
+                return None
+            return Entry(slug=run.name, kind="stt", role="final", engine=tinyasr_stt.ENGINE_NAME, model=str(export),
+                         device="cpu", family="tinyasr", language="bn", label=label,
+                         options={"lang": "bn", "threads": 4})
         if task == "asr":
             return Entry(slug=run.name, kind="stt", role="final", engine="faster_whisper", model=str(export),
                          device="cuda", family="faster-whisper", language="bn", label=label,
@@ -125,6 +132,9 @@ def load_entries(catalog: Path, runs_root: Path) -> list[Entry]:
             continue
         if e.engine == "fish" and not Path(e.model).is_dir():   # S2 Pro weights live on the VM only
             log.info("catalog tts %s left out: %s not found", e.slug, e.model)
+            continue
+        if e.engine == tinyasr_stt.ENGINE_NAME and not tinyasr_stt.available():
+            log.info("catalog stt %s left out: run scripts/build_tinyasr.sh first", e.slug)
             continue
         entries.append(e)
     seen = {e.slug for e in entries}

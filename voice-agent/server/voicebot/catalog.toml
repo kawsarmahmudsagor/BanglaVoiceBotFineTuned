@@ -42,6 +42,33 @@ language = "bn"
 label = "Small · Bangla CTC v2.1, 56 MB, CPU (evan-cse)"
 options = { revision = "cd0d0f9b318bd3bd6f5f4e1df188ae20046c56db", threads = 4 }
 
+# tinyasr (voicebot.bn.tinyasr_stt): about 35 MB per model, no GPU memory, writes punctuation, Apache-2.0. Listed only
+# where scripts/build_tinyasr.sh has built its library. The agents' prompts and voices are Bangla: the Arabic entry
+# is for testing recognition.
+[[entry]]
+slug = "tinyasr-bn"
+kind = "stt"
+role = "final"
+engine = "tinyasr"
+model = "TelegramMessenger/TinyASR"
+device = "cpu"
+family = "tinyasr"
+language = "bn"
+label = "tinyasr · Bangla, 34 MB, CPU"
+options = { file = "models/bn.tzf.gz", lang = "bn", revision = "688bb321efd4609a4ff1378647faba0a6ce4e48e", threads = 4 }
+
+[[entry]]
+slug = "tinyasr-ar"
+kind = "stt"
+role = "final"
+engine = "tinyasr"
+model = "TelegramMessenger/TinyASR"
+device = "cpu"
+family = "tinyasr"
+language = "ar"
+label = "tinyasr · Arabic, 30 MB, CPU"
+options = { file = "models/ar.tzf.gz", lang = "ar", revision = "688bb321efd4609a4ff1378647faba0a6ce4e48e", threads = 4 }
+
 [[entry]]
 slug = "indicf5"
 kind = "tts"

@@ -27,11 +27,11 @@ def test_entry_kwargs_keeps_other_models_untouched():
 def test_rescan_endpoint(tmp_path):
     seen = []
     fake = NS(attach=lambda *a: None, detach=lambda: None, close=lambda: None, rag_events=lambda: [],
-              rescan=lambda entries: seen.append([e.slug for e in entries]), catalog=lambda: [{"slug": "x"}])
+              rescan=lambda entries: seen.append([e.slug for e in entries if e.engine != "tinyasr"]), catalog=lambda: [{"slug": "x"}])
     with TestClient(create_app(Settings.load(env={"VOICE_RUNS_ROOT": str(tmp_path / "none")}), session_factory=lambda s: fake)) as client:
         r = client.post("/api/catalog/rescan")
     assert r.status_code == 200 and r.json() == [{"slug": "x"}]
-    base = [e.slug for e in load_entries(CATALOG, tmp_path / "none")]  # + bangla-llm where its GGUF exists (VM)
+    base = [e.slug for e in load_entries(CATALOG, tmp_path / "none") if e.engine != "tinyasr"]  # + bangla-llm where its GGUF exists (VM)
     assert base[:14] == ["whisper-turbo-bn", "fish-transcribe-2-pro-free", "bangla-ctc-small", "indicf5", "chatterbox-bangla",
                          "cosyvoice3-bengali", "cosyvoice3-base", "fish-s3-pro-free", "gpt-6-luna", "gpt-oss-120b",
                          "nemotron-3-5-lightning", "deepseek-v4-1-flash-1017", "qwen3-5-9b",

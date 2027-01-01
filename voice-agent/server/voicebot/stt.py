@@ -34,12 +34,13 @@ def install_whisper_fixes(install: Callable[[], None] = whisper_fixes.install,
 # faster_whisper/ctranslate2, so ctranslate2 uses the venv's cuBLAS (whisper_fixes.load_torch_first explains why).
 whisper_fixes.load_torch_first()
 install_whisper_fixes()
-# The OpenRouter cloud engine (catalog engine "openrouter") and the small CPU model ("bangla_ctc"), registered in
+# The OpenRouter cloud engine (catalog engine "openrouter") and the CPU models ("bangla_ctc", "tinyasr"), registered in
 # RealtimeSTT's factory in this process and in the spawned STT child alike.
-from voicebot.bn import ctc_stt, openrouter_stt  # noqa: E402
+from voicebot.bn import ctc_stt, openrouter_stt, tinyasr_stt  # noqa: E402
 
 openrouter_stt.register()
 ctc_stt.register()
+tinyasr_stt.register()
 
 
 def _torch_dir() -> Path | None:
