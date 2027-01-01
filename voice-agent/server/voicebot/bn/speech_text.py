@@ -115,6 +115,28 @@ _SQFT_RE = re.compile(rf"(?<![{_BN_CHAR}])বর্গ\s?ফুট")
 # After other sounds (পার্কিংসহ) it is right as it is.
 _N_SAHO_RE = re.compile(rf"(?<=ন)সহ(?![{_BN_CHAR}])")
 
+# An ending written with a hyphen ("সেক্টর তিন-এ", "লিস্টিং-এ") loses its "e" or gets a gap before it in most takes; joined
+# the way it is said ("তিনে", "লিস্টিংয়ে") it is mostly right. Letter names keep the hyphen: "এ-তে" is not "এতে" ("in this").
+_ENDING_RE = re.compile(rf"(?<![{_BN_CHAR}-])([{_BN_CHAR}]+)[-‐‑–](এর|এ|তে|র|কে)(?![{_BN_CHAR}-])")
+_LETTER_NAMES = set("এ বি সি ডি ই এফ জি এইচ আই জে কে এল এম এন ও পি কিউ আর এস টি ইউ ভি এক্স ওয়াই জেড".split())
+
+
+def _join_ending(match: re.Match[str]) -> str:
+    word, ending = match.groups()
+    if word in _LETTER_NAMES:
+        return match.group(0)
+    last = word[-1]
+    if ending in ("তে", "র", "কে"):
+        return word + ending
+    if "ক" <= last <= "হ" or last in "ড়ঢ়য়ৎ়":   # a consonant takes the vowel sign
+        return word + ("ে" if ending == "এ" else "ের")
+    if last in "ইউংঃঁ":
+        return word + ("য়ে" if ending == "এ" else "য়ের")
+    if ending == "এর":
+        return word + "র"
+    return word + ("য়" if last == "া" else "তে")
+
+
 # The LLM sometimes leaves out the space after a comma, and the voice then runs over it. Not inside a number.
 _TIGHT_COMMA_RE = re.compile(r",(?=[^\s\d,\"'”’)\]])")
 
@@ -208,6 +230,16 @@ def _labelled_number_in_english(match: re.Match[str]) -> str:
     return match.group("label") + _english_in_bengali(words)
 
 
+# "সেক্টর ছয়-এ": even joined ("ছয়ে") the "e" is lost after some numbers (5, 6, 9), so it is said "ছয় নম্বর সেক্টরে".
+_SECTOR_NUMBERS = {_bn_words(n) for n in range(1, 100)}
+_SECTOR_RE = re.compile(rf"(?<![{_BN_CHAR}])সেক্টর ([{_BN_CHAR}]+)[-‐‑–](?:এ|তে)(?![{_BN_CHAR}-])")
+
+
+def _number_before_sector(match: re.Match[str]) -> str:
+    number = match.group(1)
+    return f"{number} নম্বর সেক্টরে" if number in _SECTOR_NUMBERS else match.group(0)
+
+
 def to_speech(text: str) -> str:
     """Rewrites one sentence/clause of Bangla text for the TTS voice. Pure and fast."""
     text = _LABELLED_NUMBER_RE.sub(_labelled_number_in_english, text)
@@ -222,6 +254,8 @@ def to_speech(text: str) -> str:
 def for_f5(text: str) -> str:
     """to_speech's text with the words IndicF5 says wrong respelt for it. Not for any other voice model: the TTS engine
     calls this for its F5 models (voicebot.bn.tts_worker)."""
+    text = _SECTOR_RE.sub(_number_before_sector, text)
+    text = _ENDING_RE.sub(_join_ending, text)
     text = _SQFT_RE.sub("বর্গোফুট", text)
     text = _N_SAHO_RE.sub("শহ", text)
     text = _OPTION_RE.sub("অপ্শন", text)
