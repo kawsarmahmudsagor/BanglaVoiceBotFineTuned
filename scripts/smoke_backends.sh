@@ -2,7 +2,7 @@
 # End-to-end smoke test of the training backends through the API: ingest a tiny dataset, train 20 steps, evaluate,
 # export, then warm-start a second run from the first. Run it on the VM with the stack and worker up (scripts/dev.sh).
 #
-#   bash scripts/smoke_backends.sh [backend...]     default: unsloth hf nemo f5 cosyvoice chatterbox qwen-asr
+#   bash scripts/smoke_backends.sh [backend...]     default: unsloth hf nemo f5 cosyvoice chatterbox qwen-asr tinyasr
 #
 # Env: API (default http://localhost:8000/api), SKIP_BACKENDS (space-separated, for a backend skipped at its VM
 # gate), RUN_TIMEOUT (seconds per run, default 3600), INGEST_TIMEOUT (default 600).
@@ -20,7 +20,7 @@ PY=python3
 command -v "$PY" >/dev/null 2>&1 || PY=python
 command -v "$PY" >/dev/null 2>&1 || { echo "python3 or python is required" >&2; exit 2; }
 
-if [ "$#" -gt 0 ]; then BACKENDS=("$@"); else BACKENDS=(unsloth hf nemo f5 cosyvoice chatterbox qwen-asr); fi
+if [ "$#" -gt 0 ]; then BACKENDS=("$@"); else BACKENDS=(unsloth hf nemo f5 cosyvoice chatterbox qwen-asr tinyasr); fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -45,6 +45,7 @@ spec_for() {
     cosyvoice) echo 'FunAudioLLM/Fun-CosyVoice3-0.5B-2512|tts|full|apache-2.0|true|["cosyvoice-dir"]|{"components":["llm","flow"]}' ;;
     chatterbox) echo 'BosonLab/chatterbox-bangla|tts|lora|mit|true|["chatterbox-dir"]|{"batch_size":4}' ;;
     qwen-asr)  echo 'SayedShaun/Qwen3-ASR-0.6B-Bengali|asr|full|apache-2.0|true|["safetensors"]|{"batch_size":2}' ;;
+    tinyasr)   echo 'TelegramMessenger/TinyASR|asr|full|apache-2.0|true|["tzf"]|{"qat_steps":20,"max_duration":50}' ;;
     *) return 1 ;;
   esac
 }

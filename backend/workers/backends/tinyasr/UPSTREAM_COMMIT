@@ -1,0 +1,3 @@
+b7d623af542d6100cbe0e982bf69ca36dbc5fe83
+# https://github.com/k2-fsa/icefall, main HEAD on 2027-01-01 (Apache-2.0). Not a pip package: scripts/setup_venvs.sh clones it
+# into .upstream/. The tinyasr trainer itself comes from the Hugging Face repo at the revision in mlops_backend/models.py.

@@ -34,6 +34,7 @@ def test_model_part():
     assert model_part("openai/whisper-small", "hf", "full") == "Whisper"
     assert model_part("Qwen/Qwen3-ASR-0.6B", "qwen-asr", "full") == "Qwen3-ASR"
     assert model_part("nvidia/x", "nemo", None) == "FastConformer"
+    assert model_part("TelegramMessenger/TinyASR", "tinyasr", "full") == "tinyasr"
     assert model_part("org/foo-bar", "x", None) == "foo-bar"
 
 

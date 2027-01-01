@@ -1,0 +1,145 @@
+{
+  "name": "tinyasr",
+  "label": "tinyasr (small CPU ASR)",
+  "tasks": {
+    "asr": {
+      "methods": [
+        "full"
+      ],
+      "export_formats": [
+        "tzf"
+      ],
+      "serve_formats": [],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "base_model": {
+            "type": "string",
+            "enum": [
+              "TelegramMessenger/TinyASR"
+            ]
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "full"
+                ]
+              }
+            }
+          },
+          "hparams": {
+            "type": "object",
+            "properties": {
+              "lr_scale": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "default": 0.1,
+                "description": "factor on the trainer's learning rate (0.03). The model's guide uses 0.3, which made general Bangla clearly worse in our test"
+              },
+              "epochs": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 50,
+                "default": 1
+              },
+              "max_steps": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "float training steps; overrides epochs. The guide uses 5000"
+              },
+              "max_duration": {
+                "type": "integer",
+                "minimum": 50,
+                "maximum": 3000,
+                "default": 300,
+                "description": "seconds of audio per batch; 300 needs about 16-19 GB of GPU memory with clips of up to 30 s"
+              },
+              "cooldown_steps": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1500,
+                "description": "last steps, with the learning rate falling to almost zero"
+              },
+              "save_steps": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 500,
+                "description": "checkpoint and validation interval"
+              },
+              "average_last": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10,
+                "default": 4,
+                "description": "checkpoints averaged before int4 training"
+              },
+              "qat_steps": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 1500,
+                "description": "int4 quantization-aware steps (0: quantize without them)"
+              },
+              "qat_lr_scale": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "default": 0.105
+              },
+              "mix_weights": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "description": "factor per value of the dataset's channel column: 2 draws those clips twice as often, 0 leaves them out"
+              },
+              "keep_checkpoints": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 2
+              },
+              "seed": {
+                "type": "integer"
+              },
+              "eval": {
+                "type": "object",
+                "properties": {
+                  "baseline": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "max_samples": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 2000,
+                    "description": "eval-phase samples (generated / transcribed / synthesized)"
+                  },
+                  "max_val_samples": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 2000,
+                    "description": "validation rows used during training (seeded subset)"
+                  }
+                }
+              },
+              "prepare": {
+                "type": "object"
+              }
+            }
+          },
+          "export": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "tzf"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

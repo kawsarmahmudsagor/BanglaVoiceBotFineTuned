@@ -1,0 +1,70 @@
+id: tinyasr-bn
+task: asr
+name: tinyasr Bangla (34 MB, CPU)
+hf_repo: TelegramMessenger/TinyASR
+params: 64M
+role: primary
+license:
+  id: apache-2.0
+  commercial_ok: true
+  url: https://huggingface.co/TelegramMessenger/TinyASR
+  notes: Apache-2.0 code and weights. The authors trained mainly on YODAS v3 (CC BY).
+bangla:
+  status: native
+  evidence: >-
+    One model per language pack; this is the Bangla-only one. Scored on our VM (2027-01-01, bn_normalize asr): FLEURS bn
+    test WER 13.5% (our best Whisper turbo run r-6ffa943b: 15.4%), Bengali.AI clean test 1,000 clips 8.5% (9.7%), Sonya and Lina
+    clips 23.3% (16.2%; English words come out in Latin letters).
+  url: https://github.com/dkaraush/tinyasr
+runtime:
+  engine: custom
+  streaming: true
+description: |
+  A Zapformer transducer of 64M parameters, shipped as int4 (34 MB) with its own Rust library. It needs no GPU: about 20 times
+  faster than real time on one CPU thread of the VM. It writes punctuation. Both voice agents can run it (engine `tinyasr`).
+dataset:
+  format: asr
+  required_fields: [file, text]
+  optional_fields: [channel, region, noise, speaker]
+  example: "clips/0001.wav,আমার অর্ডারটা কবে পৌঁছাবে জানাবেন?"
+  recommended:
+    hours: "50-500"
+    sample_rate: "16000"
+    clip_seconds: "1-30"
+    speakers: "100+ for speaker variety"
+  notes: |
+    Keep the punctuation in the transcripts: the model writes it, and clips without an end mark teach it to leave the mark
+    out. Mono audio at any rate. Double quotes are removed (the sign is the model's end-of-utterance token). A `channel` column
+    lets the recipe weight groups of clips (`hparams.mix_weights`). Mix general speech with narrow-domain clips.
+finetune:
+  methods: [full]
+  frameworks: [icefall, k2]
+  targets:
+    - "All weights, from the original float32 checkpoint with a fresh optimizer: the only method the model's guide describes."
+    - "Then the average of the last checkpoints, a short int4 quantization-aware phase, and the .tzf.gz export. One run does all of it."
+  hyperparams:
+    lr_scale: 0.1
+    max_duration: 300
+    cooldown_steps: 1500
+    average_last: 4
+    qat_steps: 1500
+  metrics: [wer, cer]
+  pitfalls:
+    - "Keep the tokenizer. Characters it lacks make the trainer drop the clip; prepare lists them."
+    - "The guide's lr_scale 0.3 is too high for the Bangla model: after 1,500 steps FLEURS WER was 16.8% (shipped 13.4%), with 0.1 it was 14.2%, and numbers were better too."
+    - "max_duration 300 needs 16-19 GB of GPU memory when clips reach 30 s."
+    - "A run's eval scores the exported int4 model in the native library, so its WER is what the agents get."
+recipe_template:
+  backend: tinyasr
+  method: {type: full}
+  hparams:
+    lr_scale: 0.1
+    max_steps: 5000
+    max_duration: 300
+  export: [tzf]
+sources:
+  - title: tinyasr repository
+    url: https://github.com/dkaraush/tinyasr
+  - title: Models and training guide
+    url: https://huggingface.co/TelegramMessenger/TinyASR
+verified: 2027-01-01

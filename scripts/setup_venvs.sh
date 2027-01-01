@@ -36,6 +36,21 @@ for pyproject in backend/workers/backends/*/pyproject.toml; do
     fi
   fi
 
+  if [ "$name" = "tinyasr" ]; then
+    # icefall (the trainer's base library) is not a pip package either; the backend puts it on the trainer's path itself.
+    commit=$(head -n 1 "$dir/UPSTREAM_COMMIT" | tr -d '[:space:]')
+    up="$dir/.upstream/icefall"
+    if [ "$(git -C "$up" rev-parse HEAD 2>/dev/null || true)" != "$commit" ]; then
+      echo "== icefall @ ${commit}"
+      [ -d "$up/.git" ] || { rm -rf "$up"; git clone --quiet https://github.com/k2-fsa/icefall.git "$up"; }
+      git -C "$up" fetch --quiet origin
+      git -C "$up" checkout --quiet "$commit"
+    fi
+    # The eval runs the exported model in tinyasr's own library.
+    [ -f "${TINYASR_LIB:-$HOME/.cache/tinyasr/libtinyasr.so}" ] || bash voice-agent/scripts/build_tinyasr.sh \
+      || echo "WARNING: tinyasr's library was not built; the eval phase of tinyasr runs will fail" >&2
+  fi
+
   echo "== uv sync --project ${dir}"
   uv sync --project "$dir"
 

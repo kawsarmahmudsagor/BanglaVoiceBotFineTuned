@@ -36,6 +36,8 @@ def model_part(base_model: str, backend: str, method: str | None) -> str:
         name = "CosyVoice"
     elif "qwen3-asr" in b or k == "qwen-asr":
         name = "Qwen3-ASR"
+    elif k == "tinyasr":
+        name = "tinyasr"
     elif "whisper" in b:
         name = "Whisper turbo" if "turbo" in b else "Whisper"
     elif k == "nemo" or "fastconformer" in b:

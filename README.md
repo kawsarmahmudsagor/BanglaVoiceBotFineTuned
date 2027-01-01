@@ -95,7 +95,7 @@ The Catalog page lists base models you can fine-tune, in three sections: LLM, ST
 
 ## Training backends
 
-Real training runs in six backends under `backend/workers/backends/`, each with its own uv environment:
+Real training runs in these backends under `backend/workers/backends/`, each with its own uv environment:
 
 | Backend | Tasks and models |
 |---|---|
@@ -105,6 +105,7 @@ Real training runs in six backends under `backend/workers/backends/`, each with 
 | `f5` | TTS (IndicF5) |
 | `cosyvoice` | TTS (CosyVoice 3, experimental for Bangla) |
 | `qwen-asr` | ASR (Qwen3-ASR 0.6B Bengali; transformers 5, full fine-tune) |
+| `tinyasr` | ASR (tinyasr Bangla, 34 MB int4 CPU model; full fine-tune, averaging and int4 training with the authors' trainer) |
 
 Setup on the VM:
 
@@ -139,6 +140,7 @@ Upload formats are validated at ingest (`file,text` for ASR; `file,text,speaker`
 | `f5` | f5 | `file`, `text`, `speaker` | `<split>/raw.arrow` (audio path, text, duration), `duration.json`, `vocab.txt` (base vocabulary plus new characters appended) and one reference clip per speaker |
 | `cosyvoice` | cosyvoice | `file`, `text`, `speaker` | Kaldi lists, speaker embeddings, speech tokens, and parquet shards that embed the source audio bytes; one reference clip per speaker |
 | `qwen-asr` | qwen-asr | `file`, `text` | 16 kHz mono WAV copies of the clips plus `<split>.jsonl` (`audio` relative to the cache, `text`, `duration`); clips over 30 s or transcripts over `max_label_tokens` (448) tokens are skipped. The cache key includes the base model, so switching between the two base models re-prepares the WAV copies |
+| `tinyasr-cuts` | tinyasr | `file`, `text`, `channel` | lhotse cuts pointing at the source files: `train/<channel>.jsonl.gz`, `<split>.jsonl.gz` and `groups.json`; transcripts keep their punctuation (no `bn_normalize`); clips outside 1-30 s or with characters the tokenizer lacks are skipped |
 
 Text goes through `bn_normalize` first. Rows that cannot be converted are skipped and listed on the run page; a run fails if more than 5% are skipped (`hparams.prepare.max_skip_share`).
 
